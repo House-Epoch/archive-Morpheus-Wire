@@ -3,7 +3,7 @@
 //   createConversation(user, project), listConversations(user, project), getConversation(user, project, id?) (legacy transcript/state is the default),
 //   setConversationWorkspace(user, project, id, canonicalReadback) (host calls this only after canonical readback),
 //   getProjects(user) -> { [project_id]: { name?, archived?, created_at?, opened_at?, updated } },
-//   setProject(user, project_id, { name?, archived?, created_at?, opened_at?, making? }) (created_at/opened_at are server-only ISO strings; making is comic, storyboard, video or null),
+//   setProject(user, project_id, { name?, archived?, created_at?, opened_at?, making?, mode? }) (mode is build or make: the project working mode, Phase 7), (created_at/opened_at are server-only ISO strings; making is comic, storyboard, video or null),
 //   getComicOrder(user, project, workspace) -> string[] | null, setComicOrder(user, project, workspace, media_ids[]) (a person's comic page order),
 //   putSource(user, project, { name, text }), getSource(user, project) -> { name, text, words, at } | null (the attached script),
 //   putAttachment(user, project, { name, type, bytes }) -> { id, name, type, size, kind, words?, convert_error? }, getAttachment(user, project, id) -> { name, type, size, kind, bytes } | null (a chat file),
@@ -113,6 +113,11 @@ function patchEntry(current, patch) {
     if (patch.making === null) delete next.making;
     else if (MAKING.includes(patch.making)) next.making = patch.making;
     else throw bad('invalid_making');
+  }
+  if (patch && 'mode' in patch) {
+    if (patch.mode === null) delete next.mode;
+    else if (patch.mode === 'build' || patch.mode === 'make') next.mode = patch.mode;
+    else throw bad('invalid_mode');
   }
   if (patch && 'cover_media_id' in patch) {
     if (patch.cover_media_id === null) delete next.cover_media_id;

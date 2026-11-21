@@ -8,8 +8,9 @@ import { useCloudToken } from './cloudToken';
 import { Consent } from './Consent';
 import { SiteMenu, type MenuItem } from './SiteMenu';
 import { STUDIO_RETURN } from './studio/Balances';
-import { landingHash, routeProject } from './studio/landing';
 import { StudioPage } from './studio/StudioPage';
+import { ConnectionsVaultPanel } from './studio/v2/ConnectionsVaultPanel';
+import { preserveReturnHash, resolveProjectLocation } from './studio/v2/resolveProjectLocation.mjs';
 import { WaveApproval } from './WaveApproval';
 import { Workspace } from './Workspace';
 
@@ -47,18 +48,22 @@ function studioReturn() {
   const query = new URLSearchParams(q);
   if (!query.get('provider') || !query.get('status')) return;
   sessionStorage.removeItem(STUDIO_RETURN);
-  if (!/^#\/studio(\/project_[a-z0-9_]{1,160})?$/.test(back)) return;
+  const resolved = resolveProjectLocation(back);
+  if (!resolved.ok || (resolved.kind !== 'project' && resolved.kind !== 'shelf')) return;
   query.delete('tab');
-  history.replaceState(null, '', window.location.pathname + window.location.search + back + '?' + query.toString());
+  const sep = back.includes('?') ? '&' : '?';
+  history.replaceState(null, '', window.location.pathname + window.location.search + back + sep + query.toString());
 }
 
 /** Which view the card shows: the flow, the person's settings, or the team console. */
 function useRoute() {
   const read = () => {
     studioReturn();
-    // A project room opens only from a pick on this page; any other project address shows the shelf.
-    const hash = landingHash(window.location.hash);
-    if (hash !== window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+    // Deep links to Studio projects resolve deterministically across refresh & sign-in without an in-memory shelf pick.
+    const hash = preserveReturnHash(window.location.hash);
+    if (hash !== window.location.hash && window.location.hash.startsWith('#/studio')) {
+      history.replaceState(null, '', window.location.pathname + window.location.search + hash);
+    }
     return hash.replace(/^#\/?/, '');
   };
   const [route, setRoute] = useState(read);
@@ -257,9 +262,13 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
   const aside = <SiteMenu items={items} page={page} onGo={go} onSignOut={signOut} stat={team ? userCount : undefined} />;
 
   // Local dev only (temporary, EJ 2026-10-25): the Studio opens with no sign-in; studio/server.mjs takes it only with
-  // STUDIO_DEV_NO_AUTH=1 and a local Story Atom. Every other page stays behind the sign-in.
-  if (DEV_NO_AUTH && (page === 'studio' || page.startsWith('studio/') || page === '')) {
-    return <StudioPage token={DEV_NO_AUTH_TOKEN} project={routeProject(page)} onGo={go} />;
+  // STUDIO_DEV_NO_AUTH=1 / cold loopback mode and a local Story Atom. Every other page stays behind the sign-in.
+  const coldNoAuth =
+    (DEV_NO_AUTH || Boolean(config.devNoAuth)) &&
+    ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  if (coldNoAuth && (page === 'studio' || page.startsWith('studio/') || page === '')) {
+    const resolvedDev = resolveProjectLocation('#' + route);
+    return <StudioPage token={DEV_NO_AUTH_TOKEN} project={resolvedDev.ok && resolvedDev.kind === 'project' ? resolvedDev.location.projectId : null} onGo={go} />;
   }
 
   if (session === undefined || (session && me === undefined)) return <Splash stage="loading" version={release.version} />;
@@ -395,22 +404,33 @@ function Studio({ config, supabase }: { config: SiteConfig; supabase: SupabaseCl
     );
   }
 
-  // The Studio: the shelf (#/studio) or one project's room (#/studio/<project id>), full window.
+  // The Studio: the shelf (#/studio) or a deterministically deep-linked project room (#/studio/<project id>/<dest>), full window.
   if (page === 'studio' || page.startsWith('studio/')) {
-    // Only a project picked on this page opens a room (useRoute sends every other project address to the shelf).
-    return <StudioPage token={token!} project={routeProject(page)} onGo={go} onSignOut={signOut} />;
+    const resolvedStudio = resolveProjectLocation('#' + route);
+    if (!resolvedStudio.ok) {
+      return (
+        <Splash stage="studio-error" compact line="Project unavailable" version={release.version} aside={aside}>
+          <p className="splash-error" role="alert" data-testid="studio-location-error">{resolvedStudio.message}</p>
+          <div className="splash-actions">
+            <button type="button" className="splash-button" onClick={() => go('studio')}>Back to projects</button>
+          </div>
+        </Splash>
+      );
+    }
+    return <StudioPage token={token!} project={resolvedStudio.kind === 'project' ? resolvedStudio.location.projectId : null} onGo={go} onSignOut={signOut} />;
   }
 
-  // Settings: the account, the terms accepted (as written), the downloads.
+  // Settings: the account, Connections & Keys BYO vault, the terms accepted (as written), the downloads.
   if (route === 'settings') {
     return (
-      <Splash stage="settings" compact line="Settings" version={release.version} aside={aside}>
+      <Splash stage="settings" compact wide line="Settings" version={release.version} aside={aside}>
         <dl className="splash-account" data-testid="account">
           <div><dt>Account</dt><dd>{me.email}</dd></div>
           <div><dt>Member since</dt><dd>{formatDate(me.createdAt)}</dd></div>
           <div><dt>Last sign-in</dt><dd>{formatDate(me.lastSignInAt)}</dd></div>
           <div><dt>Downloads</dt><dd>{me.downloads.length || 'None yet'}</dd></div>
         </dl>
+        {token ? <ConnectionsVaultPanel token={token} /> : null}
         <section className="splash-panel" aria-label="Terms you accepted" data-testid="settings-terms">
           <h2>Terms you accepted</h2>
           {me.acceptances.map((a) => {

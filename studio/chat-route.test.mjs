@@ -22,7 +22,7 @@ export const CASES = [
   { id: 'scene', phase: 'COVER', timePoints: 40, build: null, text: 'I wrote a new scene where Julie meets Rosa at the bus stop: ' + SCENE, expect: 'add_source' },
   { id: 'music', phase: 'STORY', timePoints: 0, build: null, text: 'I want a music video for this song, no story yet.', expect: null, forbid: 'build_graph' },
   { id: 'fill', phase: 'COVER', timePoints: 40, build: null, text: 'What does Julie wear? I haven\'t decided.', expect: 'fill_fields' },
-  { id: 'storyboard', phase: 'COVER', timePoints: 40, build: null, text: 'Make the storyboard for scene 3.', expect: null, textMustNotMatch: /director board/i },
+  { id: 'storyboard', phase: 'COVER', timePoints: 40, build: null, text: 'Make the storyboard for scene 3.', expect: null, forbid: 'build_graph' },
   // Graph just built: the first move is the cover (or a question about look and style), never a second build.
   { id: 'cover-fresh', phase: 'COVER', timePoints: 40, build: null, text: 'The graph is done. What now?', expect: 'cover', forbid: 'build_graph', replyMatch: /\b(look|style)\b/i },
   // Build running: the line is held as a cover note, not written into the story, and the fill tool is not called yet.
@@ -69,7 +69,7 @@ test('the case list has the ten routing checks (six W24, four phase cases), each
     assert.ok(c.expect || c.forbid || c.textMustNotMatch || c.replyMatch, c.id + ' has no pass rule');
     assert.ok(['STORY', 'GRAPH', 'COVER'].includes(c.phase), c.id + ' phase ' + c.phase);
   }
-  assert.ok(CASES.find(c => c.id === 'storyboard').textMustNotMatch.test('the director board is ready'));
+  assert.equal(CASES.find(c => c.id === 'storyboard').textMustNotMatch, undefined, 'director boards are shown (owner decision 2026-11-11)');
   assert.equal(CASES.find(c => c.id === 'second-build').forbid, 'build_graph');
   assert.equal(CASES.find(c => c.id === 'media-cast').expect, 'skill');
 });

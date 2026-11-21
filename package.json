@@ -16,23 +16,28 @@
     "dev:studio": "vite --mode studio",
     "studio": "node --env-file=.env studio/server.mjs",
     "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
-    "test:studio": "node --test \"studio/*.test.mjs\" \"studio/skills/*/*.test.mjs\""
+    "test:studio": "node --test --test-concurrency=4 \"studio/*.test.mjs\" \"studio/chat-tools/*.test.mjs\"",
+    "test": "node --test --test-concurrency=4 \"studio/*.test.mjs\" \"studio/**/*.test.mjs\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.117.3",
     "archiver": "8.0.0",
-    "d3-force": "^3.0.0",
     "express": "^5.3.0",
     "gpt-tokenizer": "^4.1.0",
     "mammoth": "^1.13.0",
-    "motion": "^14.6.0",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "^6.4.299",
-    "pixi.js": "^8.22.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "sharp": "0.35.5",
-    "word-extractor": "^1.0.4"
+    "word-extractor": "^1.0.4",
+    "@morpheus/contracts": "file:vendor/morpheus/morpheus-contracts-1.0.0-063eeb5705c91bb8.tgz",
+    "@morpheus/skills": "file:vendor/morpheus/morpheus-skills-1.0.2-4ef7117f8767a745.tgz",
+    "@morpheus/runtime": "file:vendor/morpheus/morpheus-runtime-1.0.0-d1985c1eb67cf0f5.tgz",
+    "@morpheus/media": "file:vendor/morpheus/morpheus-media-2.0.0-fb3ef76b4f57bfcd.tgz",
+    "@storyatom/story-atom": "file:vendor/morpheus/storyatom-story-atom-0.1.0-1d1f2a547d7b8e35.tgz",
+    "@spatiallang/engine": "file:vendor/morpheus/spatiallang-engine-0.2.2-c6827d2521cbfdb6.tgz",
+    "postgres": "^4.1.1"
   },
   "devDependencies": {
     "@types/react": "^19.2.5",

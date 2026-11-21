@@ -164,6 +164,10 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [deleting, setDeleting] = useState<StudioProject | null>(null);
+  const [deleteName, setDeleteName] = useState('');
+  const deleteDialog = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => { if (deleting && !deleteDialog.current?.open) deleteDialog.current?.showModal(); }, [deleting]);
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -229,6 +233,20 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
   };
 
   const q = query.trim().toLowerCase();
+  const removeProject = async (project: StudioProject) => {
+    setSaving(true); setError('');
+    try {
+      await studio(token, '/projects/' + encodeURIComponent(project.project_id), { method: 'DELETE', body: JSON.stringify({ confirm_project_id: project.project_id }) });
+      setProjects(all => (all ?? []).filter(p => p.project_id !== project.project_id));
+      setDeleting(null); setDeleteName('');
+    } catch (error) { setError(error instanceof Error && error.message.toLowerCase().includes('project_has_active') ? 'A build or media job is still active. Stop it before deleting this project.' : 'The project could not be deleted. Please try again.'); }
+    finally { setSaving(false); }
+  };
+  const deleteProject = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!deleting || deleteName !== deleting.name) return;
+    await removeProject(deleting);
+  };
   const archivedCount = (projects ?? []).filter(p => p.archived).length;
   const shown = sortProjects((projects ?? []).filter(p => (showArchived || !p.archived) && (!q || p.name.toLowerCase().includes(q))), projects ?? [], sort);
   const chooseSort = (v: SortKey) => { setSort(v); try { localStorage.setItem(SORT_KEY, v); } catch { /* storage unavailable */ } };
@@ -265,16 +283,14 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
           </>
         ) : loadFailed ? (
           <div className="st-empty st-empty-shelf" data-testid="shelf-error" role="alert">
-            <strong>Couldn't load your projects</strong>
-            <p>Your projects are safe. Check your connection and try again.</p>
-            {retrying ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Trying…</p>
+            <strong>Projects unavailable</strong>
+            {retrying ? <p className="st-retry-line"><span className="st-spin" aria-hidden="true" />Retrying…</p>
               : retryAt ? <Countdown at={retryAt} /> : null}
-            <button type="button" className="cc-btn-quiet" disabled={retrying} onClick={() => { setFailures(0); load(); }}>Try again</button>
+            <button type="button" className="cc-btn-quiet" disabled={retrying} onClick={() => { setFailures(0); load(); }}>Retry</button>
           </div>
         ) : projects !== null && !projects.length && !naming ? (
           <div className="st-empty st-empty-shelf">
-            <strong>No projects yet</strong>
-            <p>A project holds one story: its script, graph, video and comic.</p>
+            <strong>No projects</strong>
             <button type="button" className="splash-button" onClick={() => setNaming(true)}>New project</button>
           </div>
         ) : projects !== null && projects.length && !shown.length && !naming ? (
@@ -282,13 +298,11 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
             {q ? (
               <>
                 <strong>No projects match “{query.trim()}”</strong>
-                <p>Try a different name.</p>
                 <button type="button" className="splash-button" onClick={() => setQuery('')}>Clear search</button>
               </>
             ) : (
               <>
-                <strong>No projects to show</strong>
-                <p>Archived projects are hidden.</p>
+                <strong>No active projects</strong>
                 <button type="button" className="splash-button" onClick={() => setShowArchived(true)}>Show archived</button>
               </>
             )}
@@ -327,6 +341,7 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
                       <div className="st-menu" role="menu">
                         <button type="button" role="menuitem" autoFocus data-testid={'tape-rename-' + p.project_id} onClick={() => { setMenu(null); setRenaming(p.project_id); }}>Rename</button>
                         <button type="button" role="menuitem" data-testid={'tape-archive-' + p.project_id} onClick={() => { setMenu(null); void patch(p.project_id, { archived: !p.archived }); }}>{p.archived ? 'Unarchive' : 'Archive'}</button>
+                        <button type="button" role="menuitem" data-testid={'tape-delete-' + p.project_id} disabled={saving} onClick={() => { setMenu(null); void removeProject(p); }}>Delete</button>
                       </div>
                     ) : null}
                   </>
@@ -339,6 +354,16 @@ export function StudioShelf({ token, onOpen }: { token: string; onOpen: (id: str
           for (let i = 0; i < cells.length; i += size) rows.push(cells.slice(i, i + size));
           return rows.map((r, i) => <div className="st-row" key={i}>{r}<span className="st-plank" aria-hidden="true" /></div>);
         })() : null}
+        {deleting ? <dialog ref={deleteDialog} aria-labelledby="delete-project-title" className="st-delete-dialog" onCancel={e=>{if(saving)e.preventDefault();else setDeleting(null);}}>
+          <form onSubmit={deleteProject} className="st-empty">
+            <h2 id="delete-project-title">Delete {deleting.name}</h2>
+            <p>Deletes story, conversations, and media. Cannot be undone.</p>
+            {error ? <p role="alert" className="splash-error">{error}</p> : null}
+            <label>Project name<input autoFocus value={deleteName} onChange={e=>setDeleteName(e.target.value)} disabled={saving}/></label>
+            <button type="submit" className="splash-button" disabled={saving || deleteName!==deleting.name}>{saving?'Deleting…':'Delete project'}</button>
+            <button type="button" className="splash-link" disabled={saving} onClick={()=>setDeleting(null)}>Cancel</button>
+          </form>
+        </dialog> : null}
       </section>
     </div>
   );

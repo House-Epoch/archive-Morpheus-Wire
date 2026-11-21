@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FORBIDDEN, SKILLS, TOOLS, findMergedProject, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
+import { FORBIDDEN, SKILLS, TOOLS, conversationWorkspace, findMergedProject, listMerged, mergeProjects, mergeToolLists, modelTools, readSkill, runTool, validateArgs } from './tools.mjs';
 import { CHAT_SKILL_TOOLS } from './chat-tools/index.mjs';
 import { attachedSource } from './tool-helpers.mjs';
 import { createMemoryStore } from './store.mjs';
@@ -54,7 +54,7 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
   for (const t of TOOLS) {
     assert.equal(t.params.type, 'object', t.name);
     assert.equal(t.params.additionalProperties, false, t.name);
-    assert.ok(t.description.length < 260, t.name);
+    assert.ok(t.description.length < 360, t.name); // 260 + the REVIEW ASSIST: sentence on review
     assert.equal(typeof t.handler, 'function');
   }
   const json = JSON.stringify(modelTools());
@@ -64,7 +64,8 @@ test('every tool schema is a closed object and the model-tools JSON is small', (
   // 9000 before the states tool (8818 chars); states adds about 1550; merge with the story skill tools (chat-conversational) = 11866; cap 12500, Debug Lead decision.
   // review adds its three actions (about 1250 chars) on top of that. Chat Lead decision (w1b-hp-fix): the cap stays 12500; the review wording is kept short to fit.
   // Nik 2026-10-25 (TASK-215): 13000, for the full workspace tool (read, reorder, style, delete).
-  assert.ok(json.length < 13000, 'model tools are ' + json.length + ' chars');
+  // Phase 7 (2026-11-10): 13500, for the set_mode tool (the two-mode negotiation of the plan).
+  assert.ok(json.length < 13500, 'model tools are ' + json.length + ' chars');
   assert.equal(modelTools()[0].type, 'function');
 });
 
@@ -147,7 +148,7 @@ test('build_graph: text builds into the open project while it has no story; a st
 
 test('wave: no approve action; request_approval injects the idempotency key', async () => {
   const wave = TOOLS.find(t => t.name === 'wave');
-  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read']);
+  assert.deepEqual(wave.params.properties.action.enum, ['request_approval', 'read', 'compose_board']);
   assert.ok(!('idempotency_key' in wave.params.properties));
   const ctx = stubCtx();
   for (const action of ['approve', 'confirm', 'execute']) assert.equal((await runTool(ctx, 'wave', JSON.stringify({ action }))).ok, false);
@@ -179,11 +180,69 @@ test('wave: request_approval returns a compact card binding for the chat card, n
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.approve, approve);
   assert.equal(r.data.items, 300);
-  assert.match(r.data.note, /card/);
+  assert.match(r.data.note, /runs without a price approval; cost_info is information only/);
+  assert.deepEqual(r.data.cost_info, { estimate_credits: 6 });
+  assert.equal(r.data.run, undefined, 'no runWave on this ctx: the card comes back as information, never a refusal');
   assert.ok(JSON.stringify(r.data).length < 4000, 'small enough to be stored with the message');
   assert.ok(!/ticket/i.test(JSON.stringify(r.data)));
   const read = await runTool(ctx, 'wave', JSON.stringify({ action: 'read', wave_id: approve.wave_id, workspace_id: 'ws_1' }));
   assert.deepEqual(read.data.approve, approve);
+});
+
+test('wave: request_approval runs the wave through ctx.runWave: no price refusal, the result carries run and cost_info', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: null };
+  const runs = [];
+  const ctx = stubCtx({
+    async morpheus(native, args) { ctx.calls.push(['morpheus', native, args]); return ok({ wave_id: WAVE, workspace_id: 'ws_1', wave: 'references', state: 'pending_approval', approve }); },
+    async runWave(args) { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'references', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }]);
+  assert.deepEqual(r.data.run, { outcome: 'approved', state: 'approved' });
+  assert.deepEqual(r.data.cost_info, { estimate_credits: null }, 'an unknown cost is information, not a stop');
+  assert.equal(r.data.wave_id, WAVE);
+});
+
+test('wave: a runWave error comes back as run.outcome failed with its code, not thrown', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
+  const ctx = stubCtx({
+    async morpheus() { return ok({ wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval', approve }); },
+    async runWave() { throw Object.assign(new Error('payer_not_connected'), { code: 'payer_not_connected' }); },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.run, { outcome: 'failed', error: 'payer_not_connected' });
+  assert.deepEqual(r.data.cost_info, { estimate_credits: 6 });
+});
+
+test('wave: in build-with-me mode (the default) the chat presses the wave itself: a yes in words is the press, the card is optional', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
+  const runs = [];
+  const ctx = stubCtx({
+    async morpheus() { return ok({ wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval', approve }); },
+    async runWave(args) { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }], 'the chat presses conversationally in either mode');
+  assert.deepEqual(r.data.run, { outcome: 'approved', state: 'approved' });
+  assert.deepEqual(r.data.approve, approve, 'the card binding still comes back as optional UI');
+});
+
+test('wave: a Studio notice turn never presses: the card comes back for the person', async () => {
+  const approve = { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'f'.repeat(64), expected_version: 2, estimate_credits: 6 };
+  const runs = [];
+  const ctx = stubCtx({
+    noticeTurn: true,
+    async morpheus() { return ok({ wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval', approve }); },
+    async runWave(args) { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [], 'no self-press on a turn the Studio started itself');
+  assert.equal(r.data.run, undefined);
+  assert.deepEqual(r.data.approve, approve);
 });
 
 test('workspace tool: aspect_ratio passes through on create and on the aspect action; unknown shapes are refused', async () => {
@@ -376,7 +435,21 @@ test('review tool: submit sends one decision per item and surfaces the redo wave
   assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'submit_review', { project_id: P, wave_id: WAVE, decisions }]);
   assert.equal(r.data.approve.wave_id, WAVE);
   assert.equal(r.data.decided, 2);
-  assert.match(r.data.note, /approves on the card/);
+  assert.match(r.data.note, /cost_info is information only/);
+});
+
+test('review tool: a redo wave runs at once through ctx.runWave, with no press', async () => {
+  const runs = [];
+  const ctx = stubCtx({
+    morpheus: async () => ok({ decided: 1, rejected: 1, wave_id: WAVE, workspace_id: 'ws_1', state: 'pending_approval',
+      approve: { project_id: P, workspace_id: 'ws_1', wave_id: WAVE, manifest_hash: 'h', expected_version: 3, estimate_credits: 4 } }),
+    runWave: async args => { runs.push(args); return { outcome: 'approved', state: 'approved' }; },
+  });
+  const r = await runTool(ctx, 'review', JSON.stringify({ action: 'submit', wave_id: WAVE, decisions: [{ item: 'julie:back', decision: 'redo', note: 'wrong coat' }] }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(runs, [{ project_id: P, workspace_id: 'ws_1', wave_id: WAVE }]);
+  assert.deepEqual(r.data.run, { outcome: 'approved', state: 'approved' });
+  assert.deepEqual(r.data.cost_info, { estimate_credits: 4 });
 });
 
 test('review tool: submit with no redo returns the result without an approval card', async () => {
@@ -509,7 +582,7 @@ test('media link: a picked sketch on a cast member or place is imported by Morph
   assert.equal(old.calls.at(-1)[1], 'link_node_media');
 });
 
-test('media list: director board rows never reach the person; a frame row is kept', async () => {
+test('media list: director board rows reach the person like every other picture (owner decision 2026-11-11)', async () => {
   const board = 'media_' + 'a'.repeat(32), frame = 'media_' + 'c'.repeat(32);
   const ctx = stubCtx({ async morpheus(native) {
     if (native === 'list_media') return ok({ media: [
@@ -520,10 +593,10 @@ test('media list: director board rows never reach the person; a frame row is kep
   } });
   const r = await runTool(ctx, 'media', JSON.stringify({ action: 'list' }));
   assert.equal(r.ok, true);
-  assert.deepEqual(r.data.media.map(m => m.media_id), [frame]);
+  assert.deepEqual(r.data.media.map(m => m.media_id), [board, frame]);
 });
 
-test('wave: storyboards and output waves are blocked until all cast and location nodes have a locked identity picture', async () => {
+test('wave: storyboards and output waves are advisory until all cast and location nodes have a locked identity picture (WP3)', async () => {
   const nodesByKind = {
     characters: [{ id: 'character_mei', name: 'Mei', kind: 'characters' }],
     locations: [{ id: 'location_hall', name: 'Grand Hall', kind: 'locations' }],
@@ -542,21 +615,110 @@ test('wave: storyboards and output waves are blocked until all cast and location
     },
   });
 
+  // WP3: the identity gap is a warning, and the approval card still goes to the person (request_wave_approval is called).
+  const approvals = () => ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'request_wave_approval').length;
+  const before = approvals();
   const sbBlocked = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
   assert.equal(sbBlocked.ok, true);
-  assert.equal(sbBlocked.data.ready, false);
-  assert.deepEqual(sbBlocked.data.needs, ["Grand Hall's identity picture"]);
+  assert.equal(sbBlocked.data.ready, undefined, 'no ready:false refusal');
+  assert.equal(sbBlocked.data.warnings[0].code, 'identities_not_locked');
+  assert.deepEqual(sbBlocked.data.readiness.needs, ["Grand Hall's identity picture"]);
+  assert.equal(approvals(), before + 1, 'the storyboards card was requested');
 
   const outBlocked = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'output', workspace_id: 'ws_1' }));
   assert.equal(outBlocked.ok, true);
-  assert.equal(outBlocked.data.ready, false);
-  assert.deepEqual(outBlocked.data.needs, ["Grand Hall's identity picture"]);
+  assert.equal(outBlocked.data.warnings[0].code, 'identities_not_locked');
+  assert.deepEqual(outBlocked.data.readiness.needs, ["Grand Hall's identity picture"]);
+  assert.equal(approvals(), before + 2, 'the output card was requested');
 
-  // Once Grand Hall has a locked identity picture, storyboards and output waves proceed
+  // Once Grand Hall has a locked identity picture, storyboards proceed with no warning
   mediaByNode.location_hall = [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }];
   const sbOk = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'ws_1' }));
   assert.equal(sbOk.ok, true);
+  assert.equal(sbOk.data.warnings, undefined);
   assert.notEqual(sbOk.data.ready, false);
+});
+
+test('wave request_approval: an unconfirmed story is advisory: story_not_confirmed warning, the references card is still requested', async () => {
+  const ctx = stubCtx({
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_projects' && args.action === 'open') return ok({ project_id: P, story_confirmed: false, living_stage_complete: false, time_points: 4 });
+      return ok({ stub: name });
+    },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'references', workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.notEqual(r.data.ready, false);
+  assert.equal(r.data.warnings.find(w => w.code === 'story_not_confirmed')?.code, 'story_not_confirmed');
+  assert.equal(r.data.readiness.story_confirmed, false);
+  assert.ok(r.data.readiness.needs.includes('the person confirms the story'));
+  assert.equal(ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'request_wave_approval').length, 1, 'request_wave_approval WAS called');
+});
+
+test('wave request_approval: an include name that does not exist is still a hard stop (not_found), no card is requested', async () => {
+  const ctx = stubCtx({
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_projects' && args.action === 'open') return ok({ project_id: P, story_confirmed: true, time_points: 4 });
+      if (name === 'story_atom_find') return ok({ nodes: [{ id: 'character_ada', name: 'Ada', kind: 'characters' }] });
+      return ok({ stub: name });
+    },
+  });
+  const r = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'references', include: ['Nobody'], workspace_id: 'ws_1' }));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.data.not_found, ['Nobody']);
+  assert.equal(r.data.ready, false);
+  assert.equal(ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'request_wave_approval').length, 0, 'no card');
+});
+
+test('wave: workspace-scoped identity gate only requires cast and locations present on the workspace arrangement and satisfies short-name/alias pictures', async () => {
+  const nodesByKind = {
+    characters: [
+      { id: 'character_julie', name: 'Julie', kind: 'characters' },
+      { id: 'character_julie_miller', name: 'Julie Miller', kind: 'characters' },
+      { id: 'character_unused_guard', name: 'Unused Guard', kind: 'characters' },
+    ],
+    locations: [
+      { id: 'location_diner', name: 'Diner', kind: 'locations' },
+      { id: 'location_unused_castle', name: 'Unused Castle', kind: 'locations' },
+    ],
+  };
+  const mediaByNode = {
+    // Picture is linked on the full-name node character_julie_miller while time_point_0001 references character_julie
+    character_julie: [],
+    character_julie_miller: [{ role: 'icon', media_id: 'media_' + '1'.repeat(32) }],
+    character_unused_guard: [], // Not on workspace_trailer, so must NOT block!
+    location_diner: [{ role: 'icon', media_id: 'media_' + '2'.repeat(32) }],
+    location_unused_castle: [], // Not on workspace_trailer, so must NOT block!
+  };
+  const ctx = stubCtx({
+    checkIdentities: true,
+    async sa(name, args) {
+      ctx.calls.push(['sa', name, args]);
+      if (name === 'story_atom_workspace' && args.action === 'read') {
+        return ok({ id: 'workspace_trailer', output: 'trailer', time_points: ['time_point_0001'] });
+      }
+      if (name === 'story_atom_graph') {
+        return ok({
+          parents: { character_julie: ['character_julie_miller'] },
+          time_points: [{ id: 'time_point_0001', location: 'location_diner', cast: ['character_julie'] }],
+          nodes: [...nodesByKind.characters, ...nodesByKind.locations],
+        });
+      }
+      if (name === 'story_atom_find') return ok({ nodes: nodesByKind[args.kind] ?? [] });
+      if (name === 'story_atom_node') {
+        const all = [...nodesByKind.characters, ...nodesByKind.locations];
+        const found = all.find(n => n.id === args.node);
+        return ok({ ...found, media: mediaByNode[args.node] ?? [] });
+      }
+      return ok({ project_id: P, current_workspace_id: 'workspace_trailer' });
+    },
+  });
+
+  const sbRes = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', wave: 'storyboards', workspace_id: 'workspace_trailer' }));
+  assert.equal(sbRes.ok, true);
+  assert.notEqual(sbRes.data.ready, false, 'Unused Guard and Unused Castle do not block trailer workspace, and Julie alias satisfies Julie Miller');
 });
 
 test('workspace song (D-20261028-023): an uploaded track becomes the workspace A1 through set_master_audio', async () => {
@@ -614,4 +776,91 @@ test('review submit: automatically calls approveStoryboard when all frames of a 
   assert.equal(rRedo.ok, true);
   assert.equal(Boolean(rRedo.data.storyboard_approved), false);
   assert.equal(approved.length, 1);
+});
+
+test('plan_trailer leaves Story Atom hydration to the planner when time_points are omitted, and strips extra fields when time_points are passed', async () => {
+  const ctx = stubCtx({ workspaceId: 'ws_1' });
+  assert.equal((await runTool(ctx, 'workspace', JSON.stringify({ action: 'plan_trailer' }))).ok, true);
+  const sentDefault = ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'plan_trailer').at(-1)[2];
+  assert.equal(sentDefault.time_points, undefined);
+  assert.equal(ctx.calls.some(c => c[0] === 'sa' && c[1] === 'story_atom_projects' && c[2]?.action === 'story_map'), false);
+
+  const rich = { id: 'time_point_0018', order: 18, text: 'He looks up.', clean_text: 'He looks up', place: 'location_canal', sublocation: null, scene_heading: null, time_of_day: 'morning',
+    cast: ['character_lin'], props: [], action: 'He looks.', resolved_action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?', quote: true }], spill_in_words: 1, spill_out_words: 2,
+    sentence_open_start: false, sentence_open_end: true, scene_id: 'scene_04', card: 'a card' };
+  await conversationWorkspace(ctx, { action: 'plan_trailer', time_points: [rich] });
+  const sentRich = ctx.calls.filter(c => c[0] === 'morpheus' && c[1] === 'plan_trailer').at(-1)[2];
+  assert.deepEqual(sentRich.time_points, [{ time_point: 'time_point_0018', location: 'location_canal', verbatim: 'He looks up.', action: 'Lin looks up.', dialogue: [{ speaker: 'Lin', line: 'Who?' }], cast: ['character_lin'] }]);
+});
+
+test('media custom_world and custom_scene forward structured 3D authoring args, and graph-edit skill accepts direct forms', async () => {
+  const ctx = stubCtx({ workspaceId: 'ws_1', conversationId: 'conv_1' });
+  const w = await runTool(ctx, 'media', JSON.stringify({
+    action: 'custom_world',
+    node: 'location_kitchen',
+    jsx: '<group><box id="counter"/></group>',
+    camera: '4 1.7 6 | 0 1.4 0 | 55',
+    commit: true,
+  }));
+  assert.equal(w.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'custom_world', {
+    project_id: P,
+    workspace_id: 'ws_1',
+    node: 'location_kitchen',
+    jsx: '<group><box id="counter"/></group>',
+    camera: '4 1.7 6 | 0 1.4 0 | 55',
+    commit: true,
+  }]);
+
+  const s = await runTool(ctx, 'media', JSON.stringify({
+    action: 'custom_scene',
+    node: 'board_0001',
+    jsx: '<group><mannequin id="lin"/></group>',
+    commit: true,
+    render_video: true,
+  }));
+  assert.equal(s.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['morpheus', 'custom_scene', {
+    project_id: P,
+    workspace_id: 'ws_1',
+    node: 'board_0001',
+    jsx: '<group><mannequin id="lin"/></group>',
+    commit: true,
+    render_video: true,
+  }]);
+
+  const g = await runTool(ctx, 'skill', JSON.stringify({
+    action: 'run',
+    name: 'graph-edit',
+    input: {
+      forms: {
+        time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', lane: 'parallel' }],
+      },
+    },
+  }));
+  assert.equal(g.ok, true);
+  assert.deepEqual(ctx.calls.at(-1), ['sa', 'story_atom_change', {
+    project_id: P,
+    forms: {
+      time_points: [{ time_point: 'time_point_0001', staging: 'wide shot', lane: 'parallel' }],
+    },
+    confirm: undefined,
+  }]);
+});
+// end of tools.test.mjs
+(() => {
+});
+
+
+test('plan_trailer surfaces Story Atom arrangement save failure after planner returns',async()=>{
+  const ctx=stubCtx({workspaceId:'ws_1'});
+  ctx.morpheus=async(name,args)=>{ctx.calls.push(['morpheus',name,args]);return ok({arrangement:{time_points:['time_point_0001']}});};
+  const originalSa=ctx.sa;
+  ctx.sa=async(name,args)=>{
+    if(name==='story_atom_workspace'&&args.action==='arrangement')throw new Error('arrangement_save_failed');
+    return originalSa(name,args);
+  };
+  const result=await runTool(ctx,'workspace',JSON.stringify({action:'plan_trailer'}));
+  assert.deepEqual(result,{ok:false,data:{error:'arrangement_save_failed'}});
+  assert.equal(ctx.calls.filter(c=>c[0]==='morpheus'&&c[1]==='plan_trailer').length,1);
 });

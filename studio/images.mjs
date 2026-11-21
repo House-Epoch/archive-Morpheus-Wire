@@ -53,6 +53,9 @@ export function imagePrice({ quality, resolution } = {}) {
   throw bad('unsupported_option');
 }
 
+/** imagePrice where the table has no row: null (information only), never a refusal. */
+const priceOrNull = r => { try { return imagePrice(r); } catch { return null; } };
+
 const MSG = {
   unconfirmed: 'The result could not be confirmed. Nothing more will be charged without you.',
   refs: 'A reference image could not be read.',
@@ -140,8 +143,9 @@ export const HF_IMAGE_PARAMS = Object.freeze({ model: 'nano_banana_2_1', thinkin
  * hold); the route's real price is recorded beside it as cost_credits, so charging can be switched on without a new route.
  */
 /**
- * A cast picture edit (Nik 2026-10-30, option A: "1.a."): Morpheus Wire's cast_edit route, Nano Banana 2.1 at 1:1, 1k, high thinking,
- * always paid on the person's own Higgsfield account whatever their saved payer, and approved by the card's "Make this change" press.
+ * A cast picture edit (Nik 2026-10-30, option A: "1.a."): Morpheus Wire's cast_edit route, Nano Banana 2.1 at 1:1, 1k, high thinking.
+ * chat-13 (Nik, D2): it runs as a Morpheus Wire job on the provider selected in the person's account - provider 'higgsfield' for
+ * their Higgsfield account, no provider (Morpheus Wire's own hosted route) for the Morpheus Wallet - never moved to another route.
  */
 export const CAST_EDIT = Object.freeze({ route: 'cast_edit', tool: 'generate_image', aspect_ratio: '1:1' });
 
@@ -210,7 +214,7 @@ export function createImages({
     image_id: r.id, project_id: r.project_id, status: r.status, prompt: r.prompt,
     aspect_ratio: r.aspect_ratio, resolution: r.resolution, quality: r.quality, route: r.route || null,
     // The Higgsfield card shows Morpheus Wire's estimate for its frozen job, and the manifest hash the person's press must carry.
-    estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : imagePrice(r),
+    estimate_credits: r.payer === 'higgsfield' ? (typeof r.job_estimate === 'number' ? r.job_estimate : null) : priceOrNull(r),
     manifest_hash: r.payer === 'higgsfield' ? (r.manifest_hash || null) : null,
     credits_spent: typeof r.credits_spent === 'number' ? r.credits_spent : null, payer: r.payer || 'wallet',
     // The Higgsfield card's real price (Morpheus Wire's estimate for the job that ran), recorded although the Studio charged nothing.
@@ -284,15 +288,15 @@ export function createImages({
     const person = people.get(rec.id);
     let pressed;
     try { pressed = await press({ owner: rec.user, person, project_id: rec.project_id, job_id: rec.job_id, manifest_hash: rec.manifest_hash, expected_version: rec.job_version }); }
-    catch (error) { return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
+    catch (error) { await releaseHold(rec); return finish(rec, 'failed', pressFailure(error)); } // not approved: nothing was submitted
     const ref = { project_id: rec.project_id, job_id: rec.job_id };
     let job;
     try { job = await mwCall(person, 'execute_provider_job', { ...ref, expected_version: pressed.version }); }
-    catch (error) { return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
+    catch (error) { await releaseHold(rec); return finish(rec, 'failed', jobFailure(error)); } // refused before the claim: nothing was submitted
     await note({ kind: 'provider', user: rec.user, provider: 'higgsfield', endpoint: 'morpheus:execute_provider_job', image_id: rec.id, job_id: rec.job_id, quality: rec.quality, resolution: rec.resolution });
     const deadline = Date.now() + timeoutMs;
     while (job.state !== 'ingested') {
-      if (job.state === 'provider_failed') return finish(rec, 'failed', MSG.jobFailed);
+      if (job.state === 'provider_failed') { await releaseHold(rec); return finish(rec, 'failed', MSG.jobFailed); }
       if (job.state === 'cancelled' || job.state === 'needs_reconciliation' || Date.now() > deadline) return finish(rec, 'unconfirmed', MSG.unconfirmed);
       try {
         job = job.state === 'response_received'
@@ -312,15 +316,17 @@ export function createImages({
     } catch { saved = null; }
     // credits: what the Studio charged (nothing, for now); cost_credits: the job's real price, kept for when charging is switched on.
     const cost_credits = typeof rec.job_estimate === 'number' ? rec.job_estimate : null;
+    const spent = rec.hold_id ? (cost_credits ?? priceOrNull(rec) ?? 0) : null;
+    if (rec.hold_id) await wallet.settle(rec.user, rec.hold_id, spent);
     await note({ kind: 'provider_result', user: rec.user, provider: 'higgsfield', image_id: rec.id, status: 'completed', credits: 0, cost_credits, payer: 'higgsfield' });
     return finish(rec, 'done', saved ? null : (media_id ? MSG.jobUnsaved : MSG.unconfirmed), {
-      credits_spent: null, cost_credits, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
+      credits_spent: spent, cost_credits, media_id, media_error: saved || !media_id ? null : 'delivery_unavailable',
       file: saved ? rec.id + saved.ext : null, content_type: saved ? saved.type : null,
     });
   }
 
   async function run(rec) {
-    if (rec.payer === 'higgsfield') return runJob(rec);
+    if (rec.payer === 'higgsfield' || rec.job_id) return runJob(rec);
     const client = higgsfield;
     // b) references
     rec.image_urls = [];
@@ -359,7 +365,8 @@ export function createImages({
       return finish(rec, 'failed', MSG[result.status] || MSG.failed);
     }
     // f) completed
-    const price = imagePrice(rec);
+    // An unknown price is not charged (the hold is released at 0); it never fails the completed job.
+    const price = priceOrNull(rec) ?? 0;
     let saved = null;
     try {
       const got = await download(result.images?.[0]?.url);
@@ -384,11 +391,11 @@ export function createImages({
       okUser(user);
       const { project_id, prompt, aspect_ratio = '1:1', resolution = '1k', quality = 'high', reference_media_ids = [], route: cardRoute = null } = opts;
       if (cardRoute !== null && cardRoute !== CAST_EDIT.route) throw bad('invalid_route');
-      // A cast edit is paid on the person's own Higgsfield account, never the wallet (CAST_EDIT).
+      // A cast edit is a Morpheus Wire job on the account's selected provider (CAST_EDIT); the wallet's job needs no business key.
       const castEdit = cardRoute === CAST_EDIT.route;
       if (castEdit && aspect_ratio !== CAST_EDIT.aspect_ratio) throw bad('invalid_aspect_ratio');
-      const { payer, usable } = await payerOf(user, person, castEdit ? { payer: 'higgsfield' } : {});
-      payerRoute(payer, { usable });
+      const { payer, usable } = await payerOf(user, person);
+      if (!(castEdit && payer === 'wallet')) payerRoute(payer, { usable });
       if (typeof project_id !== 'string' || !project_id || project_id.length > 200) throw bad('invalid_project');
       if (typeof prompt !== 'string' || prompt.length < 1 || prompt.length > 5000) throw bad('invalid_prompt');
       if (!ASPECTS.includes(aspect_ratio)) throw bad('invalid_aspect_ratio');
@@ -405,7 +412,7 @@ export function createImages({
         reference_media_ids: refs.map(r => r.media_id), credits_spent: null, error: null, file: null, ...(castEdit ? { route: CAST_EDIT.route } : {}),
         created: new Date().toISOString(), finished: null,
       };
-      if (payer === 'higgsfield') {
+      if (castEdit || payer === 'higgsfield' || (!higgsfield && typeof mw === 'function')) {
         // The card is frozen as a Morpheus Wire job now: prepare_provider_job is not a spend, and the person's Approve press
         // is what executes it. Refused here (no card) when the job route is not set or Morpheus cannot prepare it.
         // Nano Banana 2.1 at 1k is 1.5 credits on Morpheus Wire's PRICE_TABLE; the card shows Morpheus's estimate.
@@ -417,7 +424,7 @@ export function createImages({
         let job;
         try {
           job = await mwCall(person, 'prepare_provider_job', {
-            project_id, provider: 'higgsfield', route: frozenOn.route, tool: frozenOn.tool || 'generate_image', prompt,
+            project_id, ...(payer === 'higgsfield' ? { provider: 'higgsfield' } : {}), route: frozenOn.route, tool: frozenOn.tool || 'generate_image', prompt,
             // 'auto' is no ratio on Morpheus Wire: the route leaves it to the model.
             arguments: { params: { ...HF_IMAGE_PARAMS, ...(aspect_ratio === 'auto' ? {} : { aspect_ratio }) } },
             inputs: refs.map(r => ({ role: 'image_references', media_id: r.media_id, ...(r.node ? { node: r.node } : {}) })),
@@ -456,14 +463,12 @@ export function createImages({
       const rec = await load(user, id);
       // Only the card's owner presses it: the session person must be the person the card belongs to.
       if (person && typeof person === 'object' && person.id !== rec.user) throw fail(404, 'not_found');
-      // The payer is read before the status check below, which then runs synchronously with the status change.
-      const { payer, usable } = await payerOf(user, person, rec.route === CAST_EDIT.route ? { payer: 'higgsfield' } : {});
-      const route = payerRoute(payer, { usable });
+      // The card runs on the provider it was made for: a changed selection never refuses the press (chat-13, D3). A frozen
+      // Morpheus Wire job carries its provider and holds nothing; only a direct (Flare) wallet card keeps its passive hold.
+      const route = { payer: rec.payer || 'wallet', wallet: !rec.job_id && (rec.payer || 'wallet') === 'wallet' };
       if (rec.status !== 'awaiting_approval') throw fail(409, 'not_awaiting_approval');
-      // The card the person approved named one payer; a changed choice needs a new card, not this approval.
-      if ((rec.payer || 'wallet') !== route.payer) throw fail(409, 'payer_changed');
       // The press approves the manifest the person was shown; a different or missing hash is a different card.
-      if (route.payer === 'higgsfield' && manifest_hash !== rec.manifest_hash) throw fail(409, 'card_changed');
+      if (rec.payer === 'higgsfield' && manifest_hash !== rec.manifest_hash) throw fail(409, 'card_changed');
       rec.status = 'running'; // synchronous with the check above: a second approve cannot slip in
       people.set(id, person);
       try {

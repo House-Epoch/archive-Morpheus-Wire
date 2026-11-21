@@ -6,8 +6,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createRunJournal, findRun } from './run-journal.mjs';
-import { fileStateStore } from './skill/graph-note.mjs';
-import { Investigator } from './skill/investigator.mjs';
+import { fileStateStore } from './graph-edit-mcp.mjs';
+class Investigator { constructor({ project, sink }) { this.project = project; this.sink = sink; this.timeline = []; } _log(e) { const r = { at: new Date().toISOString(), project: this.project, ...e }; this.timeline.push(r); this.sink?.(r); } }
 import { CACHE_BUCKET, TABLES, cachedMediaFile, createSupabaseLogSink, createSupabaseRunJournal, createSupabaseStateStore } from './state-supabase.mjs';
 import { studioBackend } from './db/client.mjs';
 
@@ -277,4 +277,14 @@ test('cachedMediaFile: a media id outside the safe pattern is refused before any
   const client = fakeSupabase();
   await assert.rejects(() => cachedMediaFile({ client, user: 'u1', project: 'project_x', media_id: '../x', dir: '/tmp/none', download: async () => null }), { status: 400 });
   assert.equal(client.calls.length, 0);
+});
+
+test('run journal triedBuild: true once this person ran a build on this project, false for anyone or anything else', async () => {
+  const client = fakeSupabase();
+  const journal = createSupabaseRunJournal({ client });
+  assert.equal(await journal.triedBuild('u1', 'project_x'), false, 'nothing saved yet');
+  await journal.save(run({ status: 'failed' }));
+  assert.equal(await journal.triedBuild('u1', 'project_x'), true);
+  assert.equal(await journal.triedBuild('u2', 'project_x'), false, 'another person');
+  assert.equal(await journal.triedBuild('u1', 'project_y'), false, 'another project');
 });

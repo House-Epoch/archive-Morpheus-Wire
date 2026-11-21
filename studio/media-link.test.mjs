@@ -115,11 +115,11 @@ test('link: role enum is exactly the live Morpheus link_node_media roles', () =>
   assert.deepEqual(LINK_ROLES, ['reference', 'icon', 'state', 'sheet', 'frame', 'clip', 'comic_page', 'cover', 'style_ref', 'audio_track', 'voiceover', 'assembly']);
   const media = TOOLS.find(t => t.name === 'media');
   assert.deepEqual(media.params.properties.role.enum, LINK_ROLES);
-  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link']);
-  assert.match(media.params.properties.role.description, /icon = base picture, in its dot \(never a state\)/);
+  assert.deepEqual(media.params.properties.action.enum, ['list', 'delivery', 'link', 'import_workspace', 'ground', 'edit_image', 'custom_world', 'custom_scene']);
+  assert.match(media.params.properties.role.description, /icon = base picture \(never a state\)/);
   assert.match(media.params.properties.role.description, /state = another look\./);
-  assert.match(media.params.properties.role.description, /frame = a time point frame\./);
-  assert.match(media.description, /Never say ids\./);
+  assert.match(media.params.properties.role.description, /frame = time point frame\./);
+  assert.match(media.description, /never say ids/i);
 });
 
 test('link: node and workspace_id accept live-schema ids; node pattern rejects capitals and spaces', async () => {
@@ -129,6 +129,19 @@ test('link: node and workspace_id accept live-schema ids; node pattern rejects c
   assert.equal(calls[0][1].node, 'hero_face_2');
   assert.equal(calls[0][1].workspace_id, 'ws_main_cut');
   assert.equal((await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA, node: 'Hero', role: 'icon' }))).data.error, 'invalid_arguments');
+  assert.equal(calls.length, 1);
+});
+
+test('import_workspace: sends the arguments Morpheus import_workspace_media takes', async () => {
+  const { ctx, calls } = chatCtx();
+  const r = await runTool(ctx, 'media', JSON.stringify({ action: 'import_workspace', media_id: MEDIA, node: 'time_point_0001', role: 'frame', time_point: 'time_point_0001', workspace_id: 'ws_trailer', from_workspace_id: 'ws_film' }));
+  assert.equal(r.ok, true);
+  assert.equal(calls[0][0], 'import_workspace_media');
+  const { project_id, idempotency_key, ...sent } = calls[0][1];
+  assert.ok(project_id && idempotency_key);
+  assert.deepEqual(sent, { workspace_id: 'ws_trailer', source_workspace_id: 'ws_film', media_id: MEDIA, node: 'time_point_0001', role: 'frame', time_point: 'time_point_0001' });
+  const missing = await runTool(ctx, 'media', JSON.stringify({ action: 'import_workspace', workspace_id: 'ws_trailer', from_workspace_id: 'ws_film' }));
+  assert.equal(missing.ok, false);
   assert.equal(calls.length, 1);
 });
 
@@ -166,7 +179,7 @@ test('link: rebase is sent only when true', async () => {
   assert.equal('rebase' in calls[2][1], false);
   const media = TOOLS.find(t => t.name === 'media');
   assert.equal(media.params.properties.rebase.type, 'boolean');
-  assert.match(media.params.properties.rebase.description, /pictures made from the old one go stale/);
+  assert.match(media.params.properties.rebase.description, /replaces base look/);
 });
 
 test('link: project comes from the open project, or fails with project_id_required', async () => {
@@ -276,10 +289,15 @@ test('link: a style reference goes to the story look node whatever node the chat
   };
   const r = await runTool(ctx, 'media', JSON.stringify({ action: 'link', media_id: MEDIA_S, node: 'media_style', role: 'style_ref' }));
   assert.equal(r.ok, true, JSON.stringify(r.data));
-  assert.equal(links.length, 1);
-  assert.equal(links[0][1].node, 'media_style_look');
-  assert.equal(links[0][1].role, 'style_ref');
-  assert.equal(links[0][1].workspace_id, 'workspace_film');
+  // The style reference is composed from the one picture (compose_style_sheet, a single picture), then linked.
+  const composed = links.filter(([name]) => name === 'compose_style_sheet');
+  assert.equal(composed.length, 1);
+  assert.equal(composed[0][1].pictures.length, 1);
+  const linked = links.filter(([name]) => name !== 'compose_style_sheet');
+  assert.equal(linked.length, 1);
+  assert.equal(linked[0][1].node, 'media_style_look');
+  assert.equal(linked[0][1].role, 'style_ref');
+  assert.equal(linked[0][1].workspace_id, 'workspace_film');
 });
 
 test('media list: each picture the person attached carries its file name', async () => {
@@ -332,14 +350,19 @@ test('wave: a call with no wave name is the references wave, its names become re
     },
     morpheus: async (native, args) => { sent.push([native, args]); return ok({ items: [], estimate_credits: 0 }); },
   };
+  // WP3: an unconfirmed story is advisory: the references card is still requested, with a story_not_confirmed warning.
   const first = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
-  assert.match(JSON.stringify(first.data), /confirms the story/);
-  assert.equal(sent.length, 0);
-  confirmed = true;
-  await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
+  assert.equal(first.data.warnings[0].code, 'story_not_confirmed');
+  assert.match(first.data.warnings[0].message, /confirm/);
   assert.equal(sent.length, 1);
   assert.equal(sent[0][1].wave, 'references');
   assert.deepEqual(sent[0][1].include, ['character_ada:']);
+  confirmed = true;
+  const second = await runTool(ctx, 'wave', JSON.stringify({ action: 'request_approval', include: ['Ada'] }));
+  assert.equal(second.data.warnings, undefined);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1][1].wave, 'references');
+  assert.deepEqual(sent[1][1].include, ['character_ada:']);
 });
 
 test('link: a reference with no picture named is the record\'s own icon', async () => {

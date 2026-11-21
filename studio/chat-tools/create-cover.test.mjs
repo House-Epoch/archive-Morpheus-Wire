@@ -1,12 +1,13 @@
+import '../test-fast-image-gate.mjs';   // first: no real 10 s image spacing in tests
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { TOOLS, candidatesFor } from './create-cover.mjs';
+import { TOOLS, candidatesFor, COVER_NEEDS } from './create-cover.mjs';
 import { createFileStore, createMemoryStore } from '../store.mjs';
-import { COVER_NEEDS } from '../skills/create-cover/index.mjs';
+
 
 const P = 'project_julie_opening';
 const tool = TOOLS.find(t => t.name === 'cover');
@@ -643,11 +644,15 @@ test('cover sketch: portrait options from the locked look, cast and place; refus
   assert.match(sent[0].prompt, /Hero \(tall, grey coat\)/);
   assert.match(sent[0].prompt, /Hall \(a lantern-lit hall\)/);
   assert.match(sent[0].prompt, /movie cover poster in portrait format with the project title/);
+  // WP3: not ready is advisory: the sketch still goes out, with a cover_needs warning and readiness, never a refusal.
   const bare = fakeCtx({ graph: [look, N('character_x', 'characters', 'X', {}, { time_points: 3 })], overview: { time_points: 3 } });
-  bare.explore = async () => { throw new Error('not called'); };
+  const bareSent = [];
+  bare.explore = async options => { bareSent.push(...options); return options.map((o, i) => ({ id: 'ex_' + String(i).padStart(12, '0'), label: o.label })); };
   const no = await run(bare, { action: 'sketch' });
-  assert.equal(no.ready, false);
-  assert.match(no.tell, /^Before cover options: /);
+  assert.ok(bareSent.length > 0, 'the sketch is still drawn');
+  assert.equal(no.warnings.find(w => w.code === 'cover_needs')?.code, 'cover_needs');
+  assert.equal(no.readiness.ready, false);
+  assert.ok(Array.isArray(no.readiness.needs) && no.readiness.needs.length > 0);
 });
 
 test('cover set from a picked option keeps the person\'s style picture as the look', async () => {
@@ -663,7 +668,7 @@ test('cover set from a picked option keeps the person\'s style picture as the lo
   assert.deepEqual(cover, { media_id: 'media_' + '9'.repeat(32) });
 });
 
-test('style_ref: the composed six-cell sheet becomes the style reference, the clean pick stays as a reference', async () => {
+test('style_ref: the one chosen picture is composed into the style reference, the clean pick stays as a reference', async () => {
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
   const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
@@ -677,15 +682,32 @@ test('style_ref: the composed six-cell sheet becomes the style reference, the cl
   await ctx.store.appendChat('u1', P, [{ role: 'tool', name: 'fill_fields', ok: true, structured: { type: 'style', explore: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'ex_00000000000' + i, label: 'cell ' + i })) } }]);
   const r = await run(ctx, { action: 'style_ref', explore_id: 'ex_000000000001' });
   assert.equal(r.linked, true);
-  // Morpheus Wire composes the sheet: the chosen sketch first, then the trial's other five, as base64 PNGs, for the workspace.
+  // Morpheus Wire gets ONE picture: the chosen sketch, as base64 PNG, for the workspace (the trial's other cells are never sent).
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0].workspace_id, 'workspace_film');
   assert.equal(uploads[0].selected_by_person, true);
-  assert.equal(uploads[0].pictures.length, 6);
+  assert.equal(uploads[0].pictures.length, 1);
   assert.equal(uploads[0].pictures[0].mime_type, 'image/png');
   assert.equal(uploads[0].pictures[0].data_base64, png.toString('base64'));
   const roles = ctx.links.map(([, args]) => [args.role, args.media_id]);
   assert.deepEqual(roles, [['style_ref', SHEET], ['reference', CLEAN]]);
+});
+
+test('style_ref: several approved ids (older cards) still send ONE picture, the first, to compose_style_sheet', async () => {
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 64, height: 48, channels: 3, background: '#888' } }).png().toBuffer();
+  const look = N('media_style_the_story_look', 'media_style', 'The story look', {});
+  const ctx = fakeCtx({ graph: [look], overview: { time_points: 3, current_workspace_id: 'workspace_film' } });
+  const SHEET = 'media_' + 'b'.repeat(32), asked = [], fetched = [];
+  ctx.exploreMedia = async () => ({ media_id: 'media_' + 'a'.repeat(32) });
+  ctx.exploreBytes = async id => { fetched.push(id); return png; };
+  const link = ctx.morpheus;
+  ctx.morpheus = async (native, args) => (native === 'compose_style_sheet' ? (asked.push(args), { structuredContent: { media_id: SHEET } }) : link(native, args));
+  const ids = [1, 2, 3, 4, 5, 6].map(i => 'ex_00000000000' + i);
+  await run(ctx, { action: 'style_ref', explore_id: ids[0], explore_ids: ids });
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].pictures.length, 1);
+  assert.deepEqual([...new Set(fetched)], [ids[0]]);
 });
 
 // EJ: the look's pictures stay current when its words change after them (rebase), and a picture a newer one replaced is never the look again
@@ -857,7 +879,7 @@ test('identity = image: referencesNeeds is empty when a cast member or place alr
   assert.deepEqual(needs, []);
 });
 
-test('cover cannot be sketched or set until every main character has a locked identity picture (even when written appearance is present)', async () => {
+test('cover: a sketch before every main character has a locked identity picture is advisory (cover_needs); set stays refused until then', async () => {
   const STYLE = 'media_' + '1'.repeat(32), HERO_PIC = 'media_' + '2'.repeat(32), RIVAL_PIC = 'media_' + '3'.repeat(32), COVER_PIC = 'media_' + '9'.repeat(32);
   const look = N('media_style_the_story_look', 'media_style', 'The story look', { style_line: 'warm film photograph; tone: wistful', genre: 'drama', tone: 'wistful' });
   look.media = [{ role: 'style_ref', media_id: STYLE }];
@@ -875,8 +897,10 @@ test('cover cannot be sketched or set until every main character has a locked id
   assert.ok(p1.needs.includes("Min-jun's identity picture"));
   assert.match(p1.next_step, /Step 2 \(Main Character Identity — Min-jun\)/);
 
+  // WP3: the sketch is advisory while Min-jun has no identity picture: drawn, with a cover_needs warning.
   const sk1 = await run(ctx, { action: 'sketch' });
-  assert.equal(sk1.ready, false, 'sketch refused while Min-jun has no identity picture');
+  assert.equal(sk1.warnings?.some(w => w.code === 'cover_needs'), true, 'sketch carries cover_needs while Min-jun has no identity picture');
+  assert.equal(sk1.readiness?.ready, false);
 
   const set1 = await run(ctx, { action: 'set', explore_id: 'ex_0123456789ab' });
   assert.equal(set1.linked, false, 'set refused while Min-jun has no identity picture');

@@ -11,17 +11,18 @@ import {
 } from './socratic-workspace-chat.mjs';
 import { createConversationService } from './conversation-runtime.mjs';
 
-test('timeMathForRuntime and parseRuntimeSeconds enforce 1 beat = 25 words = 5 seconds = 1 time point', () => {
+test('timeMathForRuntime and parseRuntimeSeconds enforce 1 beat = 25 words = 8 seconds = 1 time point', () => {
   assert.equal(parseRuntimeSeconds('2:30'), 150);
   assert.equal(parseRuntimeSeconds('90 seconds'), 90);
   assert.equal(parseRuntimeSeconds('3 minutes'), 180);
   const math = timeMathForRuntime(150);
   assert.deepEqual(math, {
     runtime_seconds: 150,
-    target_time_points: 30,
-    target_beats: 30,
-    target_words: 750,
+    target_time_points: 19,
+    target_beats: 19,
+    target_words: 475,
   });
+  assert.equal(timeMathForRuntime(60).target_time_points, 8);
   assert.equal(timeMathForRuntime(null), null);
 });
 
@@ -139,7 +140,7 @@ test('buildHubAndSpokePrompt mounts 00_HUB.md + active phase spoke with visual-f
     const prompt = buildHubAndSpokePrompt(spoke);
     assert.match(prompt, /ROLE & CORE MISSION/);
     assert.match(prompt, /VISUAL-FIRST SOCRATIC ELICITATION/);
-    assert.match(prompt, /gpt-image-2/);
+    assert.match(prompt, /Nano Banana 2.1/);
     assert.doesNotMatch(prompt, /\bdirector\b/i);
     assert.ok(prompt.length < 4500, `Prompt length ${prompt.length} for ${spoke} stays well under cap`);
   }

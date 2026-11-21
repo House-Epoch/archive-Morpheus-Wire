@@ -2,46 +2,60 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { studio } from './api';
 import { refreshWallet } from './Balances';
 import { StateBadge } from './ChatMessage';
-import { PAYER_NAMES, type PayerId } from './payer-status';
 
 type Binding = { project_id: string; workspace_id: string; wave_id: string };
 type WaveView = {
-  state: string; title?: string; project_name?: string; workspace_name?: string; estimate_credits: number | null; payer?: PayerId;
-  items: { label: string; credits: number }[]; can_approve: boolean; expires_at: number | null;
+  state: string;
+  title?: string;
+  project_name?: string;
+  workspace_name?: string;
+  items: { label: string; video_prompt?: string }[];
+  can_approve: boolean;
+  expires_at: number | null;
   outcome?: 'approved' | 'unconfirmed' | 'stale' | 'not_pending';
 };
 
 const STATE_WORDS: Record<string, string> = {
-  pending: 'This is waiting for your approval.', approved: 'Approved.', declined: 'Not approved.', cancelled: 'This was cancelled.',
-  expired: 'This approval timed out. Review it again.', running: 'This is already running.', done: 'This is already finished.', failed: 'This did not finish.',
+  pending: 'Waiting for approval',
+  approved: 'Approved',
+  declined: 'Not approved',
+  cancelled: 'Cancelled',
+  expired: 'Expired',
+  running: 'Running',
+  done: 'Complete',
+  failed: 'Failed',
 };
-const stateWords = (s: string) => STATE_WORDS[s] ?? 'This is no longer waiting for approval.';
+const stateWords = (s: string) => STATE_WORDS[s] ?? 'Closed';
 type Badge = { tone: 'amber' | 'cyan' | 'mint' | 'red' | 'muted'; label: string };
 const waveBadge = (view: WaveView | null, failed: boolean, declined: boolean): Badge | null => {
   if (declined) return { tone: 'muted', label: 'Not approved' };
   if (!view) return failed ? { tone: 'muted', label: 'Checking' } : null;
   if (view.state === 'approved' || view.state === 'done' || view.outcome === 'approved') return { tone: 'mint', label: 'Approved' };
   if (view.outcome === 'unconfirmed') return { tone: 'muted', label: 'Checking' };
-  if (view.state === 'pending') return { tone: 'amber', label: 'Needs your approval' };
+  if (view.state === 'pending') return { tone: 'amber', label: 'Needs approval' };
   if (view.state === 'running') return { tone: 'cyan', label: 'Running' };
-  if (view.state === 'failed') return { tone: 'red', label: "Didn't finish" };
+  if (view.state === 'failed') return { tone: 'red', label: 'Failed' };
   return { tone: 'muted', label: 'Not approved' };
 };
 const imageBadge = (status: string | undefined): Badge | null => {
-  if (status === 'awaiting_approval') return { tone: 'amber', label: 'Needs your approval' };
-  if (status === 'running') return { tone: 'cyan', label: 'Making…' };
-  if (status === 'declined') return { tone: 'muted', label: 'Not made' };
+  if (status === 'awaiting_approval') return { tone: 'amber', label: 'Needs approval' };
+  if (status === 'running') return { tone: 'cyan', label: 'Generating' };
+  if (status === 'declined') return { tone: 'muted', label: 'Not generated' };
   if (status === 'unconfirmed') return { tone: 'muted', label: 'Checking' };
   return null;
 };
-/** One short, plain line describing an image: no tool prefix, no ids, trimmed with an ellipsis. */
+/** Short plain caption without internal IDs. */
 const caption = (prompt: string | undefined, max = 90) => {
-  const t = (prompt ?? '').replace(/^\s*generate_image\s*:\s*/i, '').replace(/\b(?:img|image|proj|project|wave|ws)[_-][A-Za-z0-9_-]{6,}\b/gi, '').replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{12,}\b/gi, '').replace(/\s+/g, ' ').trim();
+  const t = (prompt ?? '')
+    .replace(/^\s*generate_image\s*:\s*/i, '')
+    .replace(/\b(?:img|image|proj|project|wave|ws)[_-][A-Za-z0-9_-]{6,}\b/gi, '')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{12,}\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
 };
-const credits = (n: number) => Number.isFinite(n) ? String(Number(n.toFixed(2))) + (n === 1 ? ' credit' : ' credits') : '— credits';
 
-/** A spend the agent asked for: nothing is spent until the person approves, and a second click can never go through. */
+/** Generation wave approval card (BYO provider execution, zero platform wallet/credit chrome). */
 export function WaveCard({ token, binding }: { token: string; binding: Binding }) {
   const [view, setView] = useState<WaveView | null>(null);
   const [message, setMessage] = useState('');
@@ -55,7 +69,7 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
     setBusy(true); setFailed(false);
     studio<WaveView>(token, '/waves/preview', { method: 'POST', body })
       .then(v => { setView(v); sent.current = false; setMessage(keep ?? ''); })
-      .catch(() => { setFailed(true); setMessage('We could not load this estimate.'); })
+      .catch(() => { setFailed(true); setMessage('Batch unavailable'); })
       .finally(() => setBusy(false));
   }, [token, body]);
   useEffect(() => { preview(); }, [preview]);
@@ -66,14 +80,14 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
     studio<WaveView>(token, '/waves/approve', { method: 'POST', body })
       .then(v => {
         setView(v); refreshWallet();
-        if (v.outcome === 'approved') setMessage('Approved. Nothing else is spent without you.');
-        else if (v.outcome === 'unconfirmed') setMessage('We could not confirm it yet. Check again before trying anything else.');
-        else if (v.outcome === 'stale') { setMessage('This estimate changed. Review the new one.'); sent.current = false; preview('This estimate changed. Review the new one.'); }
+        if (v.outcome === 'approved') setMessage('Approved');
+        else if (v.outcome === 'unconfirmed') setMessage('Unconfirmed. Check again.');
+        else if (v.outcome === 'stale') { setMessage('Batch changed'); sent.current = false; preview('Batch changed'); }
         else setMessage(stateWords(v.state));
       })
       .catch(e => {
-        if (e instanceof Error && e.message === 'preview_expired') { sent.current = false; preview('This approval timed out. Review it again.'); }
-        else { setMessage('That did not go through. Check again before trying anything else.'); setView(v => v ? { ...v, outcome: 'unconfirmed' } : v); }
+        if (e instanceof Error && e.message === 'preview_expired') { sent.current = false; preview('Approval expired'); }
+        else { setMessage('Unconfirmed. Check again.'); setView(v => v ? { ...v, outcome: 'unconfirmed' } : v); }
       })
       .finally(() => setBusy(false));
   };
@@ -82,35 +96,32 @@ export function WaveCard({ token, binding }: { token: string; binding: Binding }
   const unconfirmed = view?.outcome === 'unconfirmed';
   const showButtons = view && !done && !unconfirmed && !local && view.outcome !== 'not_pending' && !failed;
   return (
-    <div className="st-approve" role="group" aria-label="Approve spending" data-testid="wave-card">
-      <div className="st-card-head"><strong>{view?.title || 'Approve spending'}</strong>{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(waveBadge(view, failed, !!local))}</div>
-      {!view && !failed ? <p role="status">Loading the estimate…</p> : null}
-      {view && view.items.length ? <ul className="st-items">{view.items.map((it, i) => <li key={i}>{it.label} · {credits(it.credits)}</li>)}</ul> : null}
-      {view && typeof view.estimate_credits === 'number' ? <p>Estimate: {credits(view.estimate_credits)}</p> : null}
-      {view?.payer ? <p data-testid="wave-payer">Paid by {PAYER_NAMES[view.payer]}</p> : null}
+    <div className="st-approve" role="group" aria-label="Approve generation" data-testid="wave-card">
+      <div className="st-card-head"><strong>{view?.title || 'Generation batch'}</strong>{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(waveBadge(view, failed, !!local))}</div>
+      {!view && !failed ? <p role="status">Loading…</p> : null}
+      {view && view.items.length ? <ul className="st-items">{view.items.map((it, i) => <li key={i}>{it.label}{it.video_prompt ? <details className="st-video-prompt" data-testid="wave-video-prompt"><summary>Video plan</summary><p>{it.video_prompt}</p></details> : null}</li>)}</ul> : null}
       {showButtons ? (
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={busy} onClick={() => setLocal('declined')}>Not yet</button>
           <button type="button" className="splash-button" disabled={busy || !view.can_approve} onClick={approve} data-testid="approve-wave">Approve</button>
         </div>
       ) : null}
-      {local ? <p role="status">Nothing was approved.</p> : null}
-      {done && !message ? <p role="status" className="st-approve-done">Approved.</p> : null}
+      {local ? <p role="status">Not approved</p> : null}
+      {done && !message ? <p role="status" className="st-approve-done">Approved</p> : null}
       {message && !local ? <p role="status" className={done ? 'st-approve-done' : undefined}>{message}</p> : null}
       {view?.outcome === 'not_pending' && !message ? <p role="status">{stateWords(view.state)}</p> : null}
       {(unconfirmed || failed) && !local ? <div className="cc-actions"><button type="button" className="cc-btn-quiet" disabled={busy} onClick={() => preview()}>Check again</button></div> : null}
-      {showButtons ? <small>Nothing is spent until you approve.</small> : null}
     </div>
   );
 }
 
 type ImageView = {
   image_id: string; status: 'awaiting_approval' | 'running' | 'done' | 'failed' | 'unconfirmed' | 'declined';
-  prompt: string; aspect_ratio?: string; resolution?: string; quality?: string; estimate_credits?: number | null;
-  payer?: PayerId; manifest_hash?: string | null; credits_spent: number | null; error: string | null; has_file: boolean;
+  prompt: string; aspect_ratio?: string; resolution?: string; quality?: string;
+  manifest_hash?: string | null; error: string | null; has_file: boolean;
 };
 
-/** One image the agent proposed: approve it, wait while it is made, then see it. */
+/** Single image generation approval and preview card. */
 export function ImageCard({ token, imageId, onRetry }: { token: string; imageId: string; onRetry?: () => void }) {
   const [view, setView] = useState<ImageView | null>(null);
   const [message, setMessage] = useState('');
@@ -121,7 +132,7 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
   const path = '/images/' + encodeURIComponent(imageId);
 
   const load = useCallback(() => studio<ImageView>(token, path).then(setView), [token, path]);
-  useEffect(() => { load().catch(() => setMessage('We could not load this image.')); }, [load]);
+  useEffect(() => { load().catch(() => setMessage('Image unavailable')); }, [load]);
 
   const status = view?.status;
   useEffect(() => {
@@ -141,7 +152,7 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
     fetch('/studio-api' + path + '/file', { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' })
       .then(r => { if (!r.ok) throw Error('file'); return r.blob(); })
       .then(b => { if (live) { url = URL.createObjectURL(b); setSrc(url); } })
-      .catch(() => { if (live) setMessage('We could not show the image.'); });
+      .catch(() => { if (live) setMessage('Image unavailable'); });
     return () => { live = false; if (url) URL.revokeObjectURL(url); setSrc(''); };
   }, [hasFile, token, path]);
 
@@ -149,13 +160,12 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
   const approve = () => {
     if (sent.current) return;
     sent.current = true; setBusy(true); setMessage('');
-    // A Higgsfield card's press carries the manifest hash the person was shown; the server refuses any other.
     const body = view?.manifest_hash ? JSON.stringify({ manifest_hash: view.manifest_hash }) : undefined;
     studio<ImageView>(token, path + '/approve', { method: 'POST', body })
       .then(v => { setView(v); refreshWallet(); })
       .catch(e => {
-        setMessage(e instanceof Error && e.message === 'insufficient_credits' ? 'Not enough credits.' : 'That did not go through. Check again before trying anything else.');
-        if (!(e instanceof Error && e.message === 'insufficient_credits')) load().catch(() => undefined);
+        setMessage(e instanceof Error && e.message === 'missing_byo_connection' ? 'Connect a Higgsfield key in Connections & Keys.' : 'Request unconfirmed. Check again.');
+        if (!(e instanceof Error && e.message === 'missing_byo_connection')) load().catch(() => undefined);
         else sent.current = false;
       })
       .finally(() => setBusy(false));
@@ -163,28 +173,25 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
   const decline = () => {
     setBusy(true); setMessage('');
     studio<ImageView>(token, path + '/decline', { method: 'POST' })
-      .then(setView).catch(() => setMessage('That did not go through. Try again.'))
+      .then(setView).catch(() => setMessage('Decline failed'))
       .finally(() => setBusy(false));
   };
 
   return (
     <div className="st-approve st-image-card" data-testid="image-card">
-      <div className="st-card-head"><strong>Your image</strong>{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(imageBadge(status))}</div>
+      <div className="st-card-head"><strong>Image</strong>{(b => b ? <StateBadge tone={b.tone} label={b.label} /> : null)(imageBadge(status))}</div>
       {!view && !message ? <p role="status">Loading…</p> : null}
       {view && status === 'awaiting_approval' ? (
         <>
           <p className="st-clamp">{view.prompt}</p>
           {view.resolution || view.quality ? <p>Size: {[view.resolution, view.quality].filter(Boolean).join(' · ')}</p> : null}
-          {typeof view.estimate_credits === 'number' ? <p>Cost: about {credits(view.estimate_credits)}</p> : null}
-          {view.payer ? <p data-testid="image-payer">Paid by {PAYER_NAMES[view.payer]}</p> : null}
-          <small>Nothing is spent until you approve.</small>
           <div className="cc-actions">
             <button type="button" className="cc-btn-quiet" disabled={busy} onClick={decline}>Not yet</button>
             <button type="button" className="splash-button" disabled={busy} onClick={approve} data-testid="approve-image">Approve</button>
           </div>
         </>
       ) : null}
-      {status === 'running' ? <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Usually under a minute.</p> : null}
+      {status === 'running' ? <p role="status" className="st-wait"><span className="st-spin" aria-hidden="true" />Generating</p> : null}
       {status === 'done' ? (
         <>
           {src ? <img src={src} alt={view?.prompt} data-testid="chat-image" style={{ maxWidth: '100%' }} onClick={openFull} /> : null}
@@ -196,19 +203,16 @@ export function ImageCard({ token, imageId, onRetry }: { token: string; imageId:
             </div>
           ) : null}
           {!view?.has_file && view?.error ? <p role="status">{view.error}</p> : null}
-          {typeof view?.credits_spent === 'number' ? <p className="st-image-used">Used {credits(view.credits_spent)}</p> : null}
         </>
       ) : null}
       {status === 'failed' ? (
         <>
-          <p role="status" className="st-image-fail"><strong>Couldn't make this image.</strong></p>
-          <p>Something went wrong while making it, and no credits were used.</p>
-          {onRetry ? null : <p>Ask Morpheus to try again.</p>}
+          <p role="status" className="st-image-fail"><strong>Image failed</strong></p>
           {onRetry ? <div className="st-image-actions"><button type="button" className="cc-btn-quiet" onClick={onRetry}>Try again</button></div> : null}
         </>
       ) : null}
-      {status === 'unconfirmed' ? <p role="status">We could not confirm it yet.</p> : null}
-      {status === 'declined' ? <p role="status">Not made.</p> : null}
+      {status === 'unconfirmed' ? <p role="status">Unconfirmed</p> : null}
+      {status === 'declined' ? <p role="status">Not generated</p> : null}
       {message ? <p role="alert" className="splash-error">{message}</p> : null}
     </div>
   );

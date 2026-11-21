@@ -85,19 +85,20 @@ export function receiptOut(receipt) {
 export const TOOLS = [
   {
     name: 'graph_note',
-    description: 'Story details and corrections for a built graph. note: their words, unchanged; path direct (small, simple) or inbox (larger, complex). receipt, status, start. Not for new scenes.',
+    description: 'Story details and corrections once built. note: their words; path direct or inbox. receipt, status, start.',
     params: obj({
       action: { type: 'string', enum: ACTIONS },
-      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'For note: their words.' },
-      kind: { type: 'string', enum: KINDS, description: 'For note: correction if the graph is wrong.' },
-      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'For receipt: note_id.' },
-      path: { type: 'string', enum: PATHS, description: 'For note: your choice.' },
-      run: { type: 'string', maxLength: 120, description: 'For receipt: an inbox note\'s run.' },
+      text: { type: 'string', minLength: 1, maxLength: NOTE_MAX, description: 'Their words.' },
+      kind: { type: 'string', enum: KINDS, description: 'correction if wrong.' },
+      id: { type: 'string', pattern: '^inbox_\\d+$', description: 'note_id.' },
+      path: { type: 'string', enum: PATHS, description: 'direct or inbox.' },
+      forms: { type: 'object' },
+      run: { type: 'string', maxLength: 120, description: 'inbox run.' },
       project_id: PID_NOTE,
     }, []),
     async handler(ctx, a) {
       // A note sent with its words and no action is a note (loop 8: the person's details were refused for a missing action).
-      if (a.action === undefined && typeof a.text === 'string' && a.text.trim()) a = { ...a, action: 'note' };
+      if (a.action === undefined && ((typeof a.text === 'string' && a.text.trim()) || (a.forms && typeof a.forms === 'object'))) a = { ...a, action: 'note' };
       if (!ACTIONS.includes(a.action)) throw new Error('invalid_action');
       const project = needProject(ctx, a);
       if (a.action === 'status') return progress(await ctx.graphNote.status(project));
@@ -120,12 +121,32 @@ export const TOOLS = [
       const kind = a.kind ?? 'note';
       if (!KINDS.includes(kind)) throw new Error('invalid_kind');
       const text = typeof a.text === 'string' ? a.text : '';
+      if (a.forms && typeof a.forms === 'object' && !text.trim()) {
+        const out = await sa(ctx, 'story_atom_change', { project_id: project, forms: a.forms });
+        const changed = Boolean((out?.written ?? 0) > 0 || (Array.isArray(out?.written_entries) && out.written_entries.length > 0));
+        return { path: 'direct', accepted: true, changed, written: out?.written ?? null, rejected: out?.rejected ?? null,
+          tell: changed ? 'Added.' : 'That note did not change the story.' };
+      }
       if (!text.trim()) throw new Error('text_required');
       if (text.length > NOTE_MAX) throw new Error('text_too_long');
-      if (a.path !== undefined) {
-        if (!PATHS.includes(a.path)) throw new Error('invalid_path');
-        const out = await noteInStoryAtom(ctx, project, a.path, { text, kind });
+      if (a.path !== undefined || (a.forms && typeof a.forms === 'object')) {
+        const chosenPath = a.path ?? 'direct';
+        if (!PATHS.includes(chosenPath)) throw new Error('invalid_path');
+        const notePayload = {
+          text,
+          kind,
+          ...(a.forms && typeof a.forms === 'object' ? { forms: a.forms } : {}),
+          ...(typeof a.about === 'string' && a.about.trim() ? { about: a.about.trim() } : {}),
+          ...(Array.isArray(a.time_points) && a.time_points.length ? { time_points: a.time_points } : {}),
+        };
+        const out = await noteInStoryAtom(ctx, project, chosenPath, notePayload);
         if (out) return out;
+        if (a.forms && typeof a.forms === 'object') {
+          const directOut = await sa(ctx, 'story_atom_change', { project_id: project, forms: a.forms });
+          const changed = Boolean((directOut?.written ?? 0) > 0 || (Array.isArray(directOut?.written_entries) && directOut.written_entries.length > 0));
+          return { path: 'direct', accepted: true, changed, written: directOut?.written ?? null, rejected: directOut?.rejected ?? null,
+            tell: changed ? 'Added.' : 'That note did not change the story.' };
+        }
       }
       // A note waits for a running loop; if none is running, start it first (start is idempotent).
       const before = await ctx.graphNote.status(project);

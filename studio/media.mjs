@@ -114,7 +114,7 @@ export async function deliveryLink(tools, project, media_id) {
   const d = data(result);
   const url = d.url || result?._meta?.delivery_url || result?._meta?.url;
   if (!url) throw Object.assign(new Error('delivery_unavailable'), { status: 502 });
-  return { url, mime_type: d.mime_type ?? null, expires_at: Date.now() + (Number(d.expires_in) || 300) * 1000 };
+  return { url, mime_type: d.mime_type ?? null, expires_at: Date.now() + (Number(d.expires_in) || 604800) * 1000 };
 }
 
 const coded = (code, status, cause) => Object.assign(new Error(code), { status, ...(cause ? { cause } : {}) });
@@ -122,6 +122,15 @@ const coded = (code, status, cause) => Object.assign(new Error(code), { status, 
 // "is not available" for a tool it does not list, and the server answers "unknown_tool" or "This connection lacks media:...".
 const MEDIA_REFUSED = /is not available|unknown_tool|lacks .*media:/;
 const stepFailed = (code, cause) => MEDIA_REFUSED.test(cause?.message || '') ? coded('media_upload_unavailable', 503, cause) : coded(code, 502, cause);
+const TRANSIENT_UPLOAD = /upstream_timeout|timed? ?out|\b50[234]\b|bad gateway|service unavailable/i;
+async function callUploadStep(fn) {
+  try { return await fn(); }
+  catch (cause) {
+    if (!TRANSIENT_UPLOAD.test(String(cause?.message || ''))) throw cause;
+    await new Promise(r => setTimeout(r, 350));
+    return fn();
+  }
+}
 
 /**
  * Store bytes as a Morpheus Wire media item: reserve_media_upload, PUT the bytes to the signed upload URL that the reserve
@@ -134,7 +143,7 @@ export async function uploadMedia(tools, project, { bytes, mime_type, filename, 
   if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > UPLOAD_MAX) throw coded('upload_invalid', 400);
   if (!UPLOAD_MIME.includes(mime_type) || !UPLOAD_FILENAME.test(filename || '') || filename.includes('..')) throw coded('upload_invalid', 400);
   let reserved;
-  try { reserved = await tools.call('reserve_media_upload', { project_id: project, idempotency_key: idempotency_key + ':reserve', filename, mime_type, size: bytes.length }); }
+  try { reserved = await callUploadStep(() => tools.call('reserve_media_upload', { project_id: project, idempotency_key: idempotency_key + ':reserve', filename, mime_type, size: bytes.length })); }
   catch (cause) { throw stepFailed('upload_reserve_failed', cause); }
   // Morpheus Wire answers the Studio host (tier 2, chat_exposed surface) in markdown with no structuredContent, so the reserved media_id
   // is read from the text when the structured data has none (live 2026-10-25: reserve succeeded, the Studio recorded upload_reserve_failed).
@@ -147,11 +156,17 @@ export async function uploadMedia(tools, project, { bytes, mime_type, filename, 
   const target = reserved?._meta?.upload;
   if (typeof target?.signedUrl !== 'string' || !target.signedUrl) throw coded('upload_capability_missing', 502);
   let put;
-  try { put = await fetchImpl(target.signedUrl, { method: 'PUT', headers: { 'Content-Type': mime_type }, body: bytes, signal: AbortSignal.timeout(120000) }); }
+  try {
+    put = await callUploadStep(() => fetchImpl(target.signedUrl, { method: 'PUT', headers: { 'Content-Type': mime_type }, body: bytes, signal: AbortSignal.timeout(120000) }));
+    if (put && (put.status === 502 || put.status === 503 || put.status === 504)) {
+      await new Promise(r => setTimeout(r, 350));
+      put = await fetchImpl(target.signedUrl, { method: 'PUT', headers: { 'Content-Type': mime_type }, body: bytes, signal: AbortSignal.timeout(120000) });
+    }
+  }
   catch (cause) { throw coded('upload_put_failed', 502, cause); }
   if (!put.ok) throw Object.assign(coded('upload_put_failed', 502), { upload_status: put.status });
   let final;
-  try { final = data(await tools.call('finalize_media_upload', { project_id: project, idempotency_key: idempotency_key + ':finalize', media_id })); }
+  try { final = data(await callUploadStep(() => tools.call('finalize_media_upload', { project_id: project, idempotency_key: idempotency_key + ':finalize', media_id }))); }
   catch (cause) { throw stepFailed('upload_finalize_failed', cause); }
   if (final.status !== undefined && final.status !== 'ready') throw coded('upload_not_ready', 409);
   const size = imageSize(bytes) || {};

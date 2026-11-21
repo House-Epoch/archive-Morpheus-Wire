@@ -1,7 +1,7 @@
 // Card decisions (Nik 2026-10-29): the person's Approve / Not this press on a reviewable card.
 //   approveOnCard({ ctx, store, user, project, body, runTool }) -> { decision: 'approve', card, result?, already? }
 //     Written straight to the story by this server, with no chat turn: the same write the chat would make (cover style_ref for the
-//     style reference sheet; media link, role icon, for a cast member, place or prop picture). The card is stamped approved and the
+//     style reference (one picture); media link, role icon, for a cast member, place or prop picture). The card is stamped approved and the
 //     write is recorded in the conversation, so the chat's next turn reads it.
 //   rejectStamp(entries, raw) -> the stamp a person's chat message carries when they answer Not this with what to change (chat.mjs
 //     stores it on their message; the chat then makes the change). On a character's card, "Make this change" is paid: true, the
@@ -22,8 +22,8 @@ export function findCard(entries, ids) {
     const shown = e?.role === 'tool' && Array.isArray(e.structured?.explore) ? e.structured.explore : null;
     if (!shown?.length) continue;
     const kind = e.structured.type === 'style' ? 'style' : 'single';
-    // The card shows six for the look and one for anything else (ExploreCard); the press names what was on screen, in its order.
-    const onCard = (kind === 'style' ? shown.slice(0, 6) : shown.slice(0, 1)).map(x => x?.id);
+    // The card shows one picture, for the look and for anything else (ExploreCard); the press names what was on screen, in its order.
+    const onCard = shown.slice(0, 1).map(x => x?.id);
     if (onCard.join(',') !== want) continue;
     const name = kind === 'style' ? STORY_LOOK : String(e.structured.node_name ?? '').trim();
     return name ? { kind, name, ids: onCard, ...(e.structured.type === 'cast' ? { cast: true } : {}) } : null;
@@ -34,7 +34,18 @@ export function findCard(entries, ids) {
 /** The decision already recorded for this card, if any (a second press answers the first one). */
 export function decisionOf(entries, card) {
   const key = card.ids.join(',');
-  return [...(entries || [])].reverse().find(e => e?.role === 'user' && e.card_decision?.card === key)?.card_decision ?? null;
+  const list = Array.isArray(entries) ? entries : [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (e?.role !== 'user' || e.card_decision?.card !== key) continue;
+    // Ignore a past 'approve' stamp whose recorded tool result reported linked: false (Break 5).
+    if (e.card_decision.decision === 'approve') {
+      const toolRow = list.slice(i + 1, i + 4).find(r => r?.role === 'tool');
+      if (toolRow?.structured?.linked === false) continue;
+    }
+    return e.card_decision;
+  }
+  return null;
 }
 
 const idsOf = raw => {
@@ -58,7 +69,9 @@ export async function approveOnCard({ ctx, store, user, project, body, runTool }
     ? ['cover', { action: 'style_ref', explore_id: card.ids[0], explore_ids: card.ids }]
     : ['media', { action: 'link', name: card.name, explore_id: card.ids[0], role: 'icon', project_id: project }];
   const out = await runTool({ ...ctx, personApproved: true }, name, JSON.stringify(args));
-  if (!out.ok) throw Object.assign(bad(502, 'approve_failed'), { detail: String(out.data?.error ?? '').slice(0, 200) });
+  if (!out.ok || out.data?.linked === false) {
+    throw Object.assign(bad(502, 'approve_failed'), { detail: String(out.data?.tell ?? out.data?.error ?? '').slice(0, 200) });
+  }
   const data = out.data && typeof out.data === 'object' ? out.data : { value: out.data };
   const text = JSON.stringify(data);
   const id = 'board_' + randomUUID().replace(/-/g, '').slice(0, 12);

@@ -2,7 +2,7 @@
 // (born_from between same-type nodes, same_as) into a single canonical node, and
 // nests "PLACE / AREA" places inside their parent place as sub-areas.
 // Pure: no DOM, no React, never mutates its input.
-import type { Graph } from '../vendor/graph-navigator/graph-navigator.js';
+import type { Graph } from './navigator';
 
 type GNodeT = Graph['nodes'][number];
 type GEdgeT = Graph['edges'][number];

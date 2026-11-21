@@ -1,8 +1,8 @@
 export const LEGACY_CONVERSATION_ID = 'conversation_legacy';
 export const WORKSPACE_PILLARS = Object.freeze(['output', 'aspect_ratio', 'scope', 'media_style']);
-const OUTPUTS = ['film', 'trailer', 'social', 'comic', 'music_video'];
+const OUTPUTS = ['film', 'trailer', 'social', 'comic', 'music_video', 'product_showcase', 'custom'];
 const ASPECTS = ['16:9', '9:16', '1:1', '4:5', '2:3', '3:2', '21:9', '4:3', '3:4'];
-const LABELS = { film: 'Film', trailer: 'Trailer', social: 'Social', comic: 'Comic', music_video: 'Music video' };
+const LABELS = { film: 'Film', trailer: 'Trailer', social: 'Social', comic: 'Comic', music_video: 'Music video', product_showcase: 'Product showcase', custom: 'Custom' };
 const STYLE_LABELS = {
   real: 'Live Action', live_action: 'Live Action', photorealistic: 'Live Action',
   anime: 'Anime', comic: 'Comic Book', comic_book: 'Comic Book', noir: 'Noir', '3d': '3D Animation',

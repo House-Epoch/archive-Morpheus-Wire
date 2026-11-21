@@ -2,8 +2,22 @@
 // check reads the node (same read as graph_node); explore asks ctx.explore for example images (exploration only, never a reference);
 // write sends ONE correction note through ctx.graphNote (the Graph Note path, never a direct form write) with the node's full new text;
 // receipt reads that note's outcome and re-reads the node, so it reports only what is in the story.
-import { FILL_STEPS } from '../skills/fill-media-fields/index.mjs';
+export const FILL_STEPS = [
+  'How to fill the details a picture needs:',
+  '1. Start with check. Its tell says what is missing; say it in plain words.',
+  '2. Ask about one missing item at a time. The checklist is a prompt, not a form.',
+  '3. Offer 2 or 3 concrete options for it, drawn from the story where you can, plus "something else".',
+  '4. To show how they look, call explore for the character, place or prop (1 single preview image titled with its name and Yes / No buttons).',
+  '5. The person clicks Yes/No or edits a word. Write only what they chose. Each age is its own entry ("8: ...; 30: ..."), even for one age.',
+  '6. Call write once with the chosen details, then call receipt once for the note id.',
+  '7. After receipt, repeat only its tell. Never restate the choices from memory. If it did not land, offer to write it again once.',
+  '8. Call check again. When nothing is missing, say it is ready for its picture. With has_image true, ask only per-age and state items.',
+  'If write says building, do not write again: the detail waits for the build. A look takes style_line, genre and tone.',
+  'The images show on a card by themselves; never write links, image addresses or ids.',
+  'Never say ids, levels or field names. Background work stays silent.',
+].join('\n');
 import { needProject, obj, sa } from '../tool-helpers.mjs';
+import { providerFix } from '../provider-choice.mjs';
 
 const ACTIONS = ['check', 'explore', 'write', 'receipt'];
 const OPTIONS_MAX = 4;
@@ -119,8 +133,10 @@ export function clothingIn(text) {
   return [...before, m[2]].join(' ');
 }
 
-/** A linked wardrobe node, when the node read lists one among its children (shape assumed; no wardrobe node in the live proof). */
-const linkedWardrobe = node => Array.isArray(node.children) && node.children.some(c => /^wardrobe/.test(String(c)));
+/** A linked wardrobe node, when the node read lists one among its children or inbound relations. */
+const linkedWardrobe = node => (Array.isArray(node.children) && node.children.some(c => /^wardrobe/.test(String(c?.node ?? c?.id ?? c ?? ''))))
+  || (Array.isArray(node.inbound_relations) && node.inbound_relations.some(r => /^wardrobe/.test(String(r?.from ?? r?.node ?? ''))))
+  || Boolean(txt(node.fields?.wardrobe_slice) || txt(node.fields?.outfit));
 
 /** Whether one contract field is already set on the node. Text fields count as present when non-empty; age, outfit and the location cues also read the text. */
 export function present(type, field, node) {
@@ -128,7 +144,8 @@ export function present(type, field, node) {
   const desc = txt(node.description) || txt(f.description);
   const appearance = txt(f.appearance);
   if (type === 'cast') {
-    if (field === 'appearance') return Boolean(appearance);
+    // Graph enrichment writes a character's look as species, skin, hair_color and eyes (no appearance text): any of them is a look.
+    if (field === 'appearance') return Boolean(appearance || txt(f.species) || txt(f.skin) || txt(f.hair_color) || txt(f.eyes));
     if (field === 'age') return Boolean(txt(f.age)) || AGE_RE.test(appearance) || AT_AGE_RE.test(appearance);
     if (field === 'wardrobe') return Boolean(txt(f.wardrobe)) || CLOTH_RE.test(appearance) || CLOTH_RE.test(desc) || linkedWardrobe(node);
     return Boolean(txt(f[field]));
@@ -339,6 +356,13 @@ function remember(project, noteId, rec) {
   pending.set(`${project}|${noteId}`, rec);
   if (pending.size > PENDING_MAX) pending.delete(pending.keys().next().value);
 }
+export function hasRemembered(project, nodeId, field) {
+  const prefix = `${project}|`;
+  for (const [k, rec] of pending.entries()) {
+    if (k.startsWith(prefix) && rec.node_id === nodeId && rec.items?.some(it => it.field === field)) return true;
+  }
+  return false;
+}
 
 /** A name for matching: lower case, possessive 's and a leading a, an or the dropped. */
 export function normName(s) {
@@ -419,7 +443,7 @@ function extractAestheticPrompt(summary = '') {
 /**
  * Collects the person's given sample image(s) (up to 4) and their analyzed core aesthetic prompt for the style reference bootstrap.
  * On the first style exploration pass, the system practices replicating this core aesthetic prompt on Z-Image (text-to-image).
- * If the prompt pass fails to get close enough, it falls back to ChatGPT Image 2 (gpt-image-2) using these sample image(s) as input.
+ * If the prompt pass fails to get close enough, it redoes the look with these sample image(s) as input (Nano Banana 2.1).
  */
 export async function lookSamples(ctx, project) {
   const samples = [];
@@ -515,17 +539,27 @@ async function sketchReferences(ctx, project, node) {
 // Nik 2026-10-30 (option A, "1.a."): every edit of a character's picture after the first runs on the person's own Higgsfield account
 // (Nano Banana 2.1, 1:1, 1k, high thinking; server.mjs castEdit, Morpheus Wire cast_edit) at 1.5 credits, and the person's "Make this
 // change" press on the picture card is the approval. That press is the paid Not this stamp on the person's own message in this turn
-// (card-decision.mjs rejectStamp, paid: true) for this character; a turn the Studio started on its own never spends, and one press
-// pays for one edit. Returns { change } (what the person asked to change) or null.
-export async function castEditApproval(ctx, project, node) {
+// (card-decision.mjs rejectStamp, paid: true) for this character when there is one; without a press the edit still runs (the owner
+// removed the price approval: the cost is information, cost_info). One edit per turn stays (ctx.castEditSpent, idempotency).
+// Returns { change } (what the person asked to change, or the option's description when there is no press).
+const castFallbackChange = (a, ctx) => String(a?.options?.[0]?.description || a?.options?.[0]?.name || ctx?.message || 'update character picture').trim().slice(0, 500);
+export async function castEditApproval(ctx, project, node, a) { if (ctx?.external === true) return { change: castFallbackChange(a, ctx) };
+  const said = await paidCastPress(ctx, project);
+  if (!said || normName(said.card_decision.name || '') !== normName(node?.name || '')) return { change: castFallbackChange(a, ctx) };
+  return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) || castFallbackChange(a, ctx) };
+}
+/** The person's message in this turn when it carries a paid "Make this change" press (and it is unspent), else null. */
+async function paidCastPress(ctx, project) {
   if (ctx?.noticeTurn === true || ctx?.castEditSpent === true || typeof ctx?.store?.readChat !== 'function' || !ctx?.person?.id) return null;
   const entries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
   const said = [...(entries ?? [])].reverse().find(e => e?.role === 'user' && !e.notice);
   const stamp = said?.card_decision;
-  if (!stamp || stamp.decision !== 'reject' || stamp.paid !== true || normName(stamp.name || '') !== normName(node?.name || '')) return null;
-  return { change: String(said.content ?? '').split(/Change:\s*/i)[1]?.trim().slice(0, 500) ?? '' };
+  return stamp && stamp.decision === 'reject' && stamp.paid === true ? said : null;
 }
-const CAST_EDIT_NEEDS_PRESS = 'Not edited: a change to a character picture costs 1.5 credits on the person’s own Higgsfield account, so it runs only from the picture card. Ask them to press Not this on the card, write the change and press Make this change. Never edit it without that press.';
+// The node name an explore call gives, as a person's name: "character_lin" and "Lin" are both Lin.
+const pressName = node => normName(String(node ?? '').trim().replace(/^character_/i, '').replace(/_/g, ' '));
+// One character picture edit per turn (idempotency): a second one in the same turn is not made again.
+const CAST_EDIT_SPENT = 'Not edited again in this turn: one character picture edit per turn. Show the picture that was made, then ask what to change next.';
 // A picture's type from its first bytes (png, jpeg or webp).
 const pictureType = b => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : String.fromCharCode(...b.subarray(8, 12)) === 'WEBP' ? 'image/webp' : 'image/png');
 
@@ -545,7 +579,9 @@ async function readNode(ctx, project, node) {
   }
   // The media list sits next to the node in the read (undefined when the read has none).
   const media = Array.isArray(res?.media) ? res.media : undefined;
-  return { ...n, id: n.node ?? n.id, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {}, media };
+  const children = Array.isArray(n.children) ? n.children : Array.isArray(res?.children) ? res.children : undefined;
+  const inbound_relations = Array.isArray(n.inbound_relations) ? n.inbound_relations : Array.isArray(res?.inbound_relations) ? res.inbound_relations : undefined;
+  return { ...n, id: n.node ?? n.id, name: n.name ?? node, kind: n.kind ?? n.type, fields: n.fields ?? {}, media, ...(children ? { children } : {}), ...(inbound_relations ? { inbound_relations } : {}) };
 }
 
 /** Whether the node already has a reference or icon picture: true or false from its media list; undefined when the read has no list. */
@@ -566,7 +602,7 @@ async function check(ctx, project, a) {
   const type = TYPE_OF_KIND[node.kind] ?? null;
   if (!type) return { node_name: node.name, type: null, missing: [], present: [], tell: `${node.name} is not a character, place or prop, so there is nothing to fill for a picture.` };
   const all = FIELDS[type];
-  const missing = all.filter(f => !present(type, f, node));
+  const missing = all.filter(f => !present(type, f, node) && !hasRemembered(project, node.id, f));
   const have = all.filter(f => !missing.includes(f));
   const found = type === 'cast' ? currentPhrases(node) : {};
   const stated = [found.age, found.wardrobe].filter(Boolean);
@@ -582,10 +618,11 @@ async function check(ctx, project, a) {
 }
 
 // Character profile pictures (Nik 2026-10-30): a close-up facial portrait or a front-facing full-body shot, on a plain, non-distracting
-// background; never an in-scene or environment shot. Fixed on every character picture, the first one and every edit.
+// background; never an in-scene or environment shot. Fixed on every character picture, the first one and every edit. Always a solo
+// subject, said first so the model reads it early (Nik 2026-10-30: "it should be a single person in the shot, so add that to the prefix, solo subject").
 export const CAST_FRAMING = Object.freeze({
-  face: 'Character profile picture: close-up facial portrait, head and shoulders, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
-  full: 'Character profile picture: front-facing full-body shot, head to toe, standing, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
+  face: 'Solo subject: only this one person in the frame, no other people. Character profile picture: close-up facial portrait, head and shoulders, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
+  full: 'Solo subject: only this one person in the frame, no other people. Character profile picture: front-facing full-body shot, head to toe, standing, facing the camera, on a plain, neutral, non-distracting background. Never an in-scene, environment or story-moment shot.',
 });
 /** The full-body framing when the option asks for the whole figure; the close-up facial portrait otherwise. */
 export const castFraming = text => (/\b(full[- ]?(body|figure|length)|head[- ]to[- ](toe|foot)|whole figure|standing)\b/i.test(String(text ?? '')) ? CAST_FRAMING.full : CAST_FRAMING.face);
@@ -601,14 +638,9 @@ const FRAMES = {
   prop: [
     ['Hero shot', 'single standalone view of the object alone, clear studio light ? one single frame, never a multi-panel grid or collage', '1:1'],
   ],
-  // The style trial: six 1:1 scenarios testing one locked media style (lighting, color grading, animation/medium) across varied scenes.
+  // The style trial: ONE picture testing the locked media style (lighting, color grading, animation/medium) on a scene of the world.
   style: [
-    ['Wide exterior', 'a wide exterior of this world in this look, not a named place of the story', '1:1'],
-    ['Interior', 'an interior of this world in this look, not a named place of the story', '1:1'],
-    ['A person at work', 'one person doing an everyday action in this look; anyone of this world, not a character of the story', '1:1'],
-    ['Two people', 'two people talking in this look; anyone of this world, not characters of the story', '1:1'],
-    ['Night light', 'a scene of this world at night or by lamplight, in this look, not a named place of the story', '1:1'],
-    ['Close detail', 'a close detail of an object or texture of this world, in this look, not a named place of the story', '1:1'],
+    ['Look', 'a wide scene of this world in this look, showing its light, color and texture; not a named place of the story', '16:9'],
   ],
 };
 const STORY_MAX = 900;
@@ -642,10 +674,19 @@ export function extractStoryWorldSummary({ text = '', locations = [], styleLine 
 /** What the story says about the node, as one line for an image prompt (facts only; nothing added). */
 // What a sketch is drawn from: the node's description and real fields, never Story Atom's own bookkeeping (its notes log every pronoun
 // it absorbed, "... accompany her" under a man, and a man was drawn as a woman: EJ loop 7).
-const BOOKKEEPING = /^(notes|identities|time_point_ids|_.*)$/;
-const sketchFields = node => Object.entries(node?.fields ?? {}).filter(([k, v]) => !BOOKKEEPING.test(k) && String(Array.isArray(v) ? v.join(' ') : v ?? '').trim());
-const storyLine = node => {
-  const t = [node.description, ...sketchFields(node).map(([, v]) => (Array.isArray(v) ? v.join(' ') : v))].join(' ').replace(/\s+/g, ' ').trim();
+const BOOKKEEPING = /^(notes|identities|time_point_ids|time_points|provenance|evidence|_.*)$/;
+// A field value as plain words. Enrichment writes lists of objects (a place's scene_looks, a character's per_time_point): each item
+// reads as its text values, never as "[object Object]"; the time point ids inside it are Story Atom's own addresses and are left out.
+const TIME_KEY = /^(time_points?|time_point_ids?)$/;
+const plainValue = v => {
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.map(plainValue).filter(Boolean).join('; ');
+  if (typeof v === 'object') return Object.entries(v).filter(([k]) => !TIME_KEY.test(k)).map(([, x]) => plainValue(x)).filter(Boolean).join(', ');
+  return String(v).trim();
+};
+const sketchFields = node => Object.entries(node?.fields ?? {}).filter(([k, v]) => !BOOKKEEPING.test(k) && plainValue(v));
+export const storyLine = node => {
+  const t = [node.description, ...sketchFields(node).map(([, v]) => plainValue(v))].join(' ').replace(/\s+/g, ' ').trim();
   return t.length > STORY_MAX ? t.slice(0, STORY_MAX).replace(/\s+\S*$/, '') : t;
 };
 
@@ -742,7 +783,7 @@ export function personOf(node) {
   return null;
 }
 
-/** Samples character demographics touched by the graph (adult human, teen human, attire/species cues) so the 6 style reference scenes serve as an anthology reference without copying named character identities. */
+/** Samples character demographics touched by the graph (adult human, teen human, attire/species cues) so the style reference picture serves as an anthology reference without copying named character identities. */
 export async function sampleGraphAnthology(ctx, project) {
   try {
     const res = await sa(ctx, 'story_atom_find', { project_id: project, kind: 'characters' });
@@ -782,13 +823,10 @@ export function sketchOptions(node, type, context = {}) {
   const anth = context.anthology ?? {};
   return (FRAMES[type] ?? FRAMES.cast).map(([label, frame, size]) => {
     let enrichedFrame = frame;
-    if (type === 'style' && label === 'A person at work') {
-      const demo = anth.adult ? `an adult human (${anth.adult})` : 'an adult human of this world';
-      enrichedFrame = `one person (${demo}) doing an everyday action in this look; anyone of this world, not a character of the story`;
-    } else if (type === 'style' && label === 'Two people') {
-      const demoA = anth.adult ? `an adult human (${anth.adult})` : 'an adult human';
-      const demoB = anth.teen ? `a teen human (${anth.teen})` : 'a teen or younger human of this world';
-      enrichedFrame = `two people (${demoA} and ${demoB}) talking in this look; anyone of this world, not characters of the story`;
+    if (type === 'style' && label === 'Look' && (anth.adult || anth.teen)) {
+      // The one look picture may show people of this world (graph-sampled demographics), never a character of the story.
+      const people = [anth.adult ? `an adult human (${anth.adult})` : '', anth.teen ? `a teen human (${anth.teen})` : ''].filter(Boolean).join(' and ');
+      enrichedFrame = `${frame}. If people appear, anyone of this world, such as ${people}; not characters of the story`;
     }
     const effectiveLabel = type && type !== 'style' && txt(node?.name) ? txt(node.name) : label;
     return {
@@ -880,27 +918,34 @@ async function explore(ctx, project, a) {
   // EJ: nothing but the look trial is drawn before the look's style reference is set; after it, every sketch takes the style reference
   // sheet (and the subject's own picture or prior sketch when iterating) as input pictures.
   let references = [], refNote = '', firstBase = type === 'style', castEdit = null;
+  // Workflow order is advisory (WP3): a sketch without a style reference is drawn anyway, with a warning, not refused.
+  const warnings = [];
+  let readiness = null;
   if (type !== 'style' && typeof ctx.mediaBytes === 'function') {
     const refs = await sketchReferences(ctx, project, node);
     if (!refs.style) {
-      return { ...(node ? { node_name: node.name, ...(type ? { type } : {}) } : {}), ready: false,
-        tell: 'Not yet: characters, places and props are drawn from the look, so the look comes first. Show the look sketches (node "the story look") and let the person pick one.' };
+      warnings.push({ code: 'style_not_set', message: 'No style reference is set yet; this sketch is drawn without one. Recommended: set the look first (fill_fields explore node "the story look", then cover style_ref).' });
+      readiness = { style_reference: false };
     }
     const subjectRef = isFresh ? null : (refs.subject ?? priorPic);
     firstBase = !subjectRef && a.use_sample_input !== true;
-    references = [refs.style, ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
+    references = [...(refs.style ? [refs.style] : []), ...(subjectRef ? [{ bytes: subjectRef.bytes, type: subjectRef.type || 'image/png' }] : [])];
     // An edit of a character's own picture runs on Higgsfield, approved by the card's paid press (castEditApproval).
     if (type === 'cast' && subjectRef && typeof ctx.castEdit === 'function') {
-      const approval = await castEditApproval(ctx, project, node);
-      if (!approval) return { node_name: node.name, type, ready: false, tell: CAST_EDIT_NEEDS_PRESS };
+      if (ctx.castEditSpent === true) return { node_name: node.name, type, ready: false, tell: CAST_EDIT_SPENT };
+      const approval = await castEditApproval(ctx, project, node, a);
       // The sketch the person pressed Not this on (its explore_id) is what they want changed; else their saved picture, else the latest sketch.
       const fromSketch = priorPic?.id && (a.explore_id || !refs.subject);
       castEdit = { change: approval.change, subjectId: fromSketch ? null : refs.subjectId, subjectNode: fromSketch ? null : refs.subjectNode,
         priorExploreId: fromSketch ? priorPic.id : null, styleId: refs.styleId, styleNode: refs.styleNode };
     }
     // Its people are only examples of the look (loop 7: every character came out with the face of the woman in the style picture).
-    refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
-      + (subjectRef ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+    if (refs.style) {
+      refNote = ' The first image is the style reference only: match its medium, light, palette and texture exactly; never copy its people, faces, hair, clothes or places, and never draw the sheet, its band or its text.'
+        + (subjectRef ? ` The second image is ${node.name}'s own picture: keep that look.` : '');
+    } else {
+      refNote = subjectRef ? ` The first image is ${node.name}'s own picture: keep that look.` : '';
+    }
   } else if (type !== 'style' && priorPic && !isFresh) {
     firstBase = false;
     references = [{ bytes: priorPic.bytes, type: priorPic.type || 'image/png' }];
@@ -909,8 +954,8 @@ async function explore(ctx, project, a) {
     // Style Reference Bootstrap:
     // 1. Analyze any user-given sample image(s) into a core aesthetic prompt (animation type & detail, or film camera/lens/lighting/grading).
     // 2. First pass (!priorPic and !use_sample_input): practice replicating that core aesthetic via prompt alone on Z-Image (firstBase = true).
-    // 3. Fallback pass (use_sample_input: true, or iterating after a prior style trial failed to get close enough): fall back to ChatGPT Image 2 (gpt-image-2)
-    //    passing the given sample image(s) (up to 4) as image inputs to bootstrap the 6-cell Style Reference Sheet.
+    // 3. Fallback pass (use_sample_input: true, or iterating after a prior style trial failed to get close enough): redo it on Nano Banana 2.1
+    //    passing the given sample image(s) (up to 4) as image inputs to bootstrap the Style Reference picture.
     const { samples, aesthetic_prompt } = isFresh ? { samples: [], aesthetic_prompt: '' } : await lookSamples(ctx, project).catch(() => ({ samples: [], aesthetic_prompt: '' }));
     if (aesthetic_prompt && (!txt(a.candidate_style) || /user'?s provided|reference image|reuse|same style/i.test(txt(a.candidate_style)) || !txt(a.candidate_style).toLowerCase().includes(aesthetic_prompt.slice(0, 20).toLowerCase()))) {
       a = { ...a, candidate_style: [txt(a.candidate_style), aesthetic_prompt].filter(Boolean).join(' — ') };
@@ -919,7 +964,9 @@ async function explore(ctx, project, a) {
     if (!isFresh && typeof ctx.store?.readChat === 'function' && ctx.person?.id) {
       const entries = await ctx.store.readChat(ctx.person.id, project).catch(() => []);
       const lastUser = [...(entries ?? [])].reverse().find(e => e?.role === 'user' && !e.notice);
-      if (lastUser && /\b(not close|closer to|doesn['’]?t match|didn['’]?t match|use (?:my|the) (?:image|picture|photo|sample)s? directly|copy (?:the )?style|fallback|fall back)\b/i.test(String(lastUser.content || ''))) {
+      const userTurns = (entries ?? []).filter(e => e?.role === 'user' && !e.notice);
+      if ((lastUser && /\b(not close|closer to|doesn['’]?t match|didn['’]?t match|use (?:my|the) (?:image|picture|photo|sample)s? directly|copy (?:the )?style|this is (?:the |my )?style reference|use (?:this|it) as (?:the |my )?style reference|rough|still rough|fallback|fall back)\b/i.test(String(lastUser.content || ''))) || (samples.length > 0 && userTurns.length >= 2 && userTurns.some(u => /\b(style reference|yes|yep|yeah|sure|ok|okay|continue|use (?:it|this))\b/i.test(String(u.content || ''))))) chatAskedFallback = true;
+      if (false && lastUser && /\b(not close|closer to|doesn['’]?t match|didn['’]?t match|use (?:my|the) (?:image|picture|photo|sample)s? directly|copy (?:the )?style|fallback|fall back)\b/i.test(String(lastUser.content || ''))) {
         chatAskedFallback = true;
       }
     }
@@ -1009,16 +1056,21 @@ async function explore(ctx, project, a) {
     }
   } catch (err) {
     if (castEdit) {
+      // A refusal about the account's selected provider comes back with its fix in words (provider-choice.mjs).
       if (err?.code === 'payer_not_connected' || /payer_not_connected/.test(String(err?.message))) {
-        return { ...about, tell: 'Not edited: edits run on the person’s own Higgsfield account, which is not connected. Nothing was charged. Ask them to connect Higgsfield.' };
+        return { ...about, tell: 'Not edited: ' + providerFix('not_connected', 'higgsfield') };
+      }
+      if (/runway_not_supported_yet/.test(String(err?.code ?? '') + ' ' + String(err?.message ?? ''))) {
+        return { ...about, tell: 'Not edited: ' + providerFix('not_supported', 'runway') };
       }
       // Morpheus Wire's own reason rides along (images.mjs keeps it as .code), so a refusal can be traced from the chat record.
       const reason = typeof err?.code === 'string' && err.code && err.code !== err?.message ? ` (${err.code.slice(0, 60)})` : '';
       return { ...about, tell: `The edit did not come through: ${String(err?.message || 'unknown error').slice(0, 200)}${reason}` };
     }
     const inWords = `Here are the choices in words: ${words(labels)}. Pick one, or tell me what to change.`;
-    if (err?.code === 'explore_unavailable') return { ...about, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
-    if (err?.code === 'explore_failed') return { ...about, tell: `The example pictures did not come through. ${inWords}`, options: labels };
+    const advisory = warnings.length ? { warnings, readiness } : {};
+    if (err?.code === 'explore_unavailable') return { ...about, ...advisory, tell: `I can't make example pictures right now. ${inWords}`, options: labels };
+    if (err?.code === 'explore_failed') return { ...about, ...advisory, tell: `The example pictures did not come through. ${inWords}`, options: labels };
     throw err;
   }
   // What the sketches were drawn from, so the reply never claims a detail they did not carry (a stated detail that was not saved).
@@ -1032,9 +1084,10 @@ async function explore(ctx, project, a) {
     } : {}),
     explore: images.map(({ id, label }) => ({ id, label })),
     drawn_from: { story_world: Boolean(context?.world), chosen_look: Boolean(context?.look), saved_details: savedDetails },
-    tell: (type === 'style'
-      ? 'Here are 6 style reference previews. The images show on a Style reference card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if this style works. Approve on the card saves the 16:9 Style Reference Sheet by itself; never save it for them. Only if they say yes in words: cover with action "style_ref".'
-      : 'Here is one picture. It shows on its card with Approve and Not this buttons; never write links, image addresses or ids. Ask in one short question if it works. Approve on the card saves it on its story card by itself; never link it for them. Only if they say yes in words: media link, explore_id, role icon.')
+    ...(warnings.length ? { warnings, readiness } : {}),
+    tell: (ctx?.external === true ? (type === 'style' ? 'Here is the style reference picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to use this style, lock it with cover (action "style_ref", explore_id).' : 'Here is the picture. Show it inline in chat with its 7-day link (display.markdown) so the person sees it immediately. When the person wants to keep it, link it to its node with media (action "link", explore_id, role "icon").') : type === 'style'
+      ? 'Here is the style reference picture. It also shows on a Style reference card, whose Approve and Not this buttons are optional; never write links, image addresses or ids. Ask in one short question if this style works. A yes in words is the press: lock it yourself with cover, action "style_ref", explore_id; do not wait for the card.'
+      : 'Here is one picture. It also shows on its card, whose Approve and Not this buttons are optional; never write links, image addresses or ids. Ask in one short question if it works. A yes in words is the press: link it yourself with media, action "link", explore_id, role "icon"; do not wait for the card.')
       // A look is what the person is choosing, so it has nothing to save first; a character or place sketched before its details are
       // saved is told so (to the chat only: the reply talks about the pictures, never about saving).
       + (savedDetails.length || type === 'style' ? '' : ' They carry no saved details for this one yet: save what the person said, then sketch again.'),
@@ -1055,7 +1108,7 @@ function alreadyHeld(type, field, value, node, appearanceNow) {
   return Boolean(held) && canon(held) === canon(value);
 }
 const appearanceOf = node => txt(node.fields?.appearance);
-const allText = node => [node.description, ...Object.values(node.fields ?? {}).map(v => (Array.isArray(v) ? v.join(' ') : v))].join(' ');
+const allText = node => [node.description, ...Object.values(node.fields ?? {}).map(plainValue)].join(' ');
 
 const MEDIA_FIELD_KEYS = new Set(['reference_image', 'media_id', 'icon']);
 async function saveHeldNote(ctx, project, name, fieldsObj, refMediaId) {
@@ -1199,6 +1252,14 @@ export const TOOLS = [
       }
       // explore: a node alone is enough (the sketches come from what the story says); options, when given, are 1 to 4 (up to 6 for style trial).
       // A candidate is { label, prompt }; { name, description } (how the chat often writes a proposed look) means the same.
+      // The person's paid "Make this change" press decides the call: the edit of the card they pressed, for the character on that card,
+      // with the change they wrote. The model's node, options, fresh or other card never turn it into another picture (live 2026-10-30
+      // 11:44 UTC: after Lin's press the chat sent malformed options, then fresh: true; 14:50 UTC: it named Min Ju twice; no edit ran).
+      const press = await paidCastPress(ctx, project);
+      if (press && pressName(press.card_decision.name)) {
+        const card = String(press.card_decision.card || '').split(',')[0];
+        a = { action: a.action, node: press.card_decision.name, ...(/^ex_[0-9a-f]{12}$/.test(card) ? { explore_id: card } : {}) };
+      }
       const isStyleExplore = typeof a.node === 'string' && /\b(look|style)\b/i.test(a.node) && !/^(character|location|prop)_/i.test(a.node.trim());
       const maxOpts = isStyleExplore ? 6 : OPTIONS_MAX;
       const options = (Array.isArray(a.options) ? a.options : []).map(o => (o && typeof o === 'object'

@@ -1,9 +1,9 @@
 /* The Studio: full window, same palette as the splash. */
-.st-page { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; background: #05070b; color: #f4f6fa; text-align: left; overflow: hidden; }
-.st-bar { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; border-bottom: 1px solid rgba(155, 170, 255, 0.14); background: rgba(5, 7, 11, 0.88); }
+.st-page { position: fixed; inset: 0; z-index: 4; display: flex; flex-direction: column; background: var(--mw-surface-canvas, #05070b); color: var(--mw-text-primary, #f4f6fa); text-align: left; overflow: hidden; }
+.st-bar { height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; border-bottom: 1px solid rgba(155, 170, 255, 0.14); background: var(--mw-surface-bar, rgba(5, 7, 11, 0.88)); }
 .st-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.st-back { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(155, 170, 255, 0.22); background: transparent; color: #f4f6fa; cursor: pointer; }
-.st-crumb { font-size: 13px; color: rgba(170, 186, 230, 0.6); }
+.st-back { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid rgba(155, 170, 255, 0.22); background: transparent; color: var(--mw-text-primary, #f4f6fa); cursor: pointer; }
+.st-crumb { font-size: 13px; color: var(--mw-text-muted, #9aa8cf); }
 .st-page .mobile-bar-mark { font-size: 12px; font-weight: 700; letter-spacing: 0.32em; white-space: nowrap; }
 .st-page .mobile-bar-mark em { font-style: normal; margin-left: 0.3em; background: linear-gradient(90deg, #c4a6ff, #b9c6ff, #8df0ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .st-balances { display: flex; gap: 6px; font-size: 12px; }
@@ -81,7 +81,7 @@
 /* Multi-line so a pasted script keeps its line breaks; grows to 200px, then scrolls. */
 .st-composer textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 200px; padding: 8px 0; resize: none; border: 0; outline: none; background: transparent; color: #f4f6fa; font: inherit; font-size: 14px; line-height: 20px; letter-spacing: 0.02em; }
 .st-composer textarea::placeholder { color: rgba(170, 186, 230, 0.5); }
-.st-panel { flex: 999 1 0; min-width: 0; height: calc(100dvh - 84px); min-height: 520px; display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; background: #0b1020; box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.16); }
+.st-panel { flex: 999 1 0; min-width: 0; height: calc(100dvh - 84px); min-height: 520px; display: flex; flex-direction: column; border-radius: 22px; overflow: hidden; background: var(--mw-surface-panel, #0b1020); box-shadow: inset 0 0 0 1px rgba(155, 170, 255, 0.16); }
 .st-panel-body { flex: 1; min-height: 0; position: relative; overflow: auto; }
 .st-graph, .st-graph-root { position: absolute; inset: 0; }
 .st-graph-status { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 6px 10px; border-radius: 8px; background: rgba(5, 7, 11, 0.85); font-size: 12px; color: #9aa8cf; }
@@ -92,7 +92,7 @@
 .st-outputs small { font-size: 11px; color: #94a0c0; }
 .st-outputs pre { flex: 1 1 100%; margin: 0; padding: 10px; border-radius: 8px; background: #070b16; font: 11.5px 'Cascadia Mono', Consolas, monospace; color: #b9c6ff; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
 .st-approve { margin-top: 8px; padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.2); background: rgba(6, 9, 16, 0.55); display: flex; flex-direction: column; gap: 8px; }
-.st-approve strong { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(170, 186, 230, 0.6); }
+.st-approve strong { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--mw-text-muted, #9aa8cf); }
 .st-approve p { margin: 0; font-size: 12.5px; color: #d6e2ff; }
 .st-approve .cc-actions { justify-content: flex-end; }
 .st-approve .splash-button { height: 36px; }
@@ -100,8 +100,8 @@
 
 /* ---- Chat column and project shelf additions (project options, archive, approvals, chat header) ---- */
 .st-approve .st-approve-link { align-self: flex-start; display: inline-flex; align-items: center; height: 36px; text-decoration: none; }
-.st-approve small { font-size: 11px; color: rgba(170, 186, 230, 0.6); }
-.st-shelf-archived { display: inline-flex; align-items: center; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12.5px; color: rgba(170, 186, 230, 0.5); cursor: pointer; transition: color 120ms ease; }
+.st-approve small { font-size: 11px; color: var(--mw-text-muted, #9aa8cf); }
+.st-shelf-archived { display: inline-flex; align-items: center; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; font: inherit; font-size: 12.5px; color: var(--mw-text-muted, #9aa8cf); cursor: pointer; transition: color 120ms ease; }
 .st-shelf-archived:hover { color: rgba(214, 226, 255, 0.85); }
 .st-shelf-archived[aria-pressed="true"] { color: rgba(214, 226, 255, 0.85); font-weight: 600; }
 .st-shelf-archived:focus-visible { outline: none; box-shadow: 0 0 0 2px #7b5cff; }
@@ -124,11 +124,14 @@
 .st-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(155, 170, 255, 0.16); background: transparent; font: inherit; color: rgba(196, 206, 236, 0.75); cursor: pointer; }
 .st-popover { position: absolute; top: 38px; right: 0; z-index: 20; width: 280px; max-height: 340px; overflow: auto; padding: 12px; border-radius: 14px; border: 1px solid rgba(155, 170, 255, 0.18); background: #0d1224; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55); display: flex; flex-direction: column; gap: 8px; color: #d6e2ff; }
 .st-popover p { margin: 0; font-size: 12.5px; }
-.st-popover small { font-size: 11px; color: rgba(170, 186, 230, 0.6); display: block; }
+.st-popover small { font-size: 11px; color: var(--mw-text-muted, #9aa8cf); display: block; }
 .st-ledger { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .st-ledger li { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
 .st-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .st-items { margin: 0; padding-left: 18px; font-size: 12.5px; color: #d6e2ff; }
+.st-video-prompt { margin-top: 4px; font-size: 11.5px; color: rgba(214, 226, 255, 0.85); }
+.st-video-prompt summary { cursor: pointer; color: rgba(170, 186, 230, 0.8); }
+.st-video-prompt p { margin: 4px 0 0; max-height: 140px; overflow: auto; white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
 .st-clamp { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .st-balances .st-pill b { color: #f4f6fa; }
 
@@ -137,7 +140,7 @@
 .st-tabs { display: flex; gap: 2px; flex: none; padding: 0 10px; border-bottom: 1px solid rgba(155, 170, 255, 0.12); overflow-x: auto; }
 .st-tabs::-webkit-scrollbar { display: none; }
 @supports not selector(::-webkit-scrollbar) { .st-tabs { scrollbar-width: none; } }
-.st-tabs button { position: relative; flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: rgba(170, 186, 230, 0.6); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 0.15s; }
+.st-tabs button { position: relative; flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--mw-text-muted, #9aa8cf); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 0.15s; }
 .st-tabs button:hover { color: rgba(228, 234, 252, 0.9); }
 .st-tabs button[aria-selected='true'] { color: #f4f6fa; }
 .st-tabs button[aria-selected='true']::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #7b5cff, #8df0ff); }
@@ -167,11 +170,11 @@
 /* Empty states. */
 .st-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; max-width: 320px; min-height: 100%; margin: 0 auto; padding: 24px 16px; box-sizing: border-box; text-align: center; }
 .st-empty svg { width: 40px; height: 40px; margin-bottom: 4px; fill: none; stroke: rgba(170, 186, 230, 0.6); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.st-empty strong { font-size: 15px; font-weight: 600; color: #f4f6fa; }
-.st-empty p { margin: 0; font-size: 13px; line-height: 1.5; color: rgba(170, 186, 230, 0.6); }
+.st-empty strong { font-size: 15px; font-weight: 600; color: var(--mw-text-primary, #f4f6fa); }
+.st-empty p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--mw-text-muted, #9aa8cf); }
 .st-empty-chat { min-height: 60%; flex: 1; }
 .st-empty-shelf { min-height: 260px; gap: 14px; }
-.st-empty-line { margin: 0; padding: 40px 0; text-align: center; font-size: 13px; color: rgba(170, 186, 230, 0.6); }
+.st-empty-line { margin: 0; padding: 40px 0; text-align: center; font-size: 13px; color: var(--mw-text-muted, #9aa8cf); }
 
 /* Header pills. */
 .st-pill { white-space: nowrap; }
@@ -215,7 +218,7 @@
 .st-balance { margin: 0 !important; font-size: 24px !important; font-weight: 600; line-height: 1.2; color: #f4f6fa; font-variant-numeric: tabular-nums; }
 .st-balance span { font-size: 13px; font-weight: 400; color: rgba(170, 186, 230, 0.6); }
 .st-pop-label { margin: 8px 0 0; font-size: 10.5px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(196, 206, 236, 0.8); }
-.st-muted { color: rgba(170, 186, 230, 0.6); }
+.st-muted { color: var(--mw-text-muted, #9aa8cf); }
 .st-popover .st-muted { display: flex; align-items: center; gap: 6px; }
 .st-ledger { gap: 0; }
 .st-ledger li { align-items: flex-start; padding: 8px 0; border-bottom: 1px solid rgba(155, 170, 255, 0.08); }
@@ -231,7 +234,7 @@
 .st-ledger li { align-items: flex-start; }
 .st-led-amt { flex: none; min-width: 64px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; font-variant-numeric: tabular-nums; }
 .st-led-amt small { margin-top: 2px; white-space: nowrap; color: rgba(170, 186, 230, 0.6); }
-.st-link { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: rgba(170, 186, 230, 0.7); font: inherit; font-size: 11.5px; cursor: pointer; text-decoration: underline; }
+.st-link { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: var(--mw-text-muted, #9aa8cf); font: inherit; font-size: 11.5px; cursor: pointer; text-decoration: underline; }
 .st-link:hover { color: #f4f6fa; }
 .st-link:focus-visible { outline: 2px solid #8df0ff; outline-offset: 2px; }
 .st-add-row { display: flex; align-items: center; gap: 10px; }
@@ -239,7 +242,7 @@
 .st-sub { font-weight: 400; color: rgba(170, 186, 230, 0.6); }
 .st-spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid rgba(170, 186, 230, 0.3); border-top-color: #8df0ff; animation: st-spin 0.8s linear infinite; }
 @keyframes st-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .st-spin { animation-duration: 2.4s; } }
+@media (prefers-reduced-motion: reduce) { .st-spin { animation: none; } }
 .st-back.has-label { width: auto; padding: 0 14px 0 10px; gap: 6px; display: inline-flex; align-items: center; border-radius: 999px; }
 .st-back.has-label .st-back-label { display: inline; font-size: 13px; white-space: nowrap; }
 .st-bar-name { display: none; }

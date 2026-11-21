@@ -1,5 +1,10 @@
 /* Project shelf: typographic covers on a plank. Specific enough to win over studio.css. */
 .st-shelf-page { --plank-h: 26px; }
+.st-delete-dialog { width: min(440px, calc(100vw - 48px)); padding: 28px; border: 1px solid #565b78; border-radius: 16px; color: #eef0ff; background: #121522; }
+.st-delete-dialog::backdrop { background: #05060bba; }
+.st-delete-dialog label { display: grid; gap: 10px; margin: 24px 0; }
+.st-delete-dialog input { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #737991; border-radius: 8px; color: inherit; background: #090c15; }
+.st-delete-dialog .splash-link { margin-left: 16px; }
 .st-shelf-page .st-case { height: auto; flex: none; padding-bottom: 6px; }
 .st-shelf-page .st-row { align-content: start; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 22px; }
 .st-shelf-page .st-item { padding-bottom: var(--plank-h); margin-bottom: 18px; }
@@ -35,7 +40,7 @@
 .st-shelf-page .st-empty-shelf strong { font-size: 15px; line-height: 1.4; }
 .st-shelf-page .st-empty-shelf p { margin: 6px 0 18px; font-size: 13px; line-height: 1.5; color: rgba(200, 210, 240, 0.9); }
 .st-shelf-page .st-empty-shelf .splash-button { height: 40px; }
-.st-shelf-page .st-loading-line { margin: 0; padding: 4px 0 18px; text-align: center; font-size: 13px; color: rgba(170, 186, 230, 0.6); }
+.st-shelf-page .st-loading-line { margin: 0; padding: 4px 0 18px; text-align: center; font-size: 13px; color: var(--mw-text-muted, #9aa8cf); }
 .st-shelf-page .st-skel { border-radius: 6px; }
 .st-shelf-page .st-shelf-head { gap: 10px 12px; min-height: 40px; }
 .st-shelf-page .st-shelf-head h1 { margin-right: auto; }
@@ -84,4 +89,8 @@
 @media (hover: hover) and (pointer: fine) {
   .st-shelf-page .st-label-btn { opacity: 0; transition: opacity 0.15s; }
   .st-shelf-page .st-cover-wrap:hover .st-label-btn, .st-shelf-page .st-cover-wrap:focus-within .st-label-btn, .st-shelf-page .st-label-btn[aria-expanded="true"] { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-shelf-page .st-cover-wrap, .st-shelf-page .st-label-btn { transition: none; }
+  .st-shelf-page .st-cover-wrap:hover, .st-shelf-page .st-cover-wrap:focus-within { transform: none; }
 }

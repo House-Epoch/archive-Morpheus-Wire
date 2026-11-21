@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { Services } from './CloudConnectors';
 
-type Item = { key: string; label: string; stage: string; model: string; fallback: string | null; credits: number; fallback_credits: number | null; seconds?: number; price_source: string };
+type Item = { key: string; label: string; stage: string; model: string; fallback: string | null; credits: number; fallback_credits: number | null; seconds?: number; price_source: string; video_prompt?: { text: string } };
 type Wave = {
   id: string; project_id: string; project_name: string | null; wave: 'references' | 'cover' | 'frames' | 'output'; items: Item[];
   estimate_credits: number; ceiling_credits: number; reserved_credits: number; remaining_credits: number;
@@ -65,7 +65,10 @@ export function WaveApproval({ services, token, wave, service, canGrant }: { ser
       <div className="cc-table-wrap"><table className="cc-table" data-testid="wave-items">
         <thead><tr><th scope="col">Item</th><th scope="col">Model</th><th scope="col" className="cc-num">Credits</th></tr></thead>
         <tbody>{data.items.map(i => (
-          <tr key={i.key}><th scope="row">{i.label}</th><td>{i.model}{i.fallback ? <small> · fallback {i.fallback} ({credits(i.fallback_credits)})</small> : null}</td><td className="cc-num">{credits(i.credits)}</td></tr>
+          <Fragment key={i.key}>
+            <tr><th scope="row">{i.label}</th><td>{i.model}{i.fallback ? <small> · fallback {i.fallback} ({credits(i.fallback_credits)})</small> : null}</td><td className="cc-num">{credits(i.credits)}</td></tr>
+            {i.video_prompt?.text ? <tr><td colSpan={3}><details className="st-video-prompt" data-testid="wave-video-prompt"><summary>Video plan</summary><p>{i.video_prompt.text.slice(0, 2400)}</p></details></td></tr> : null}
+          </Fragment>
         ))}</tbody>
         <tfoot><tr><th scope="row">Estimate</th><td /><td className="cc-num"><b>{credits(data.estimate_credits)}</b></td></tr>
           <tr><th scope="row">Most it can spend</th><td /><td className="cc-num">{credits(data.ceiling_credits)}</td></tr></tfoot>

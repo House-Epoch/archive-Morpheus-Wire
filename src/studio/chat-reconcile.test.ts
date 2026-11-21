@@ -49,3 +49,13 @@ test('the page is returned as it was when nothing is missing', () => {
 test('replyKey keeps letters and digits only', () => {
   assert.equal(replyKey(' **Hi**, there! 3 ?'), 'hithere3');
 });
+
+test('a tool result that landed after its turn reaches the message on the page, so its card shows without a reload', () => {
+  const tool = { id: 'c1', name: 'fill_fields', state: 'skipped', text: 'Still running', structured: null };
+  const page = [{ role: 'assistant', content: 'Is this the look?', tools: [tool], segments: [] }] as any;
+  const late = { ...tool, state: 'ok', text: 'done', structured: { explore: [{ id: 'ex_1', label: 'Look' }] } };
+  const out = reconcileReplies(page, [{ role: 'assistant', content: 'Is this the look?', tools: [late] }] as any);
+  assert.deepEqual(out[0].tools[0], late);
+  const same = reconcileReplies(out, [{ role: 'assistant', content: 'Is this the look?', tools: [late] }] as any);
+  assert.equal(same, out, 'nothing new: the same page back');
+});

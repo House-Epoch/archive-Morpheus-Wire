@@ -11,10 +11,10 @@ const body = { project_id: PROJECT, workspace_id: WS, wave_id: WAVE };
 const A = { id: 'alice' };
 const B = { id: 'bob' };
 
-function setup({ press } = {}) {
+function setup({ press, estimate = 6 } = {}) {
   const calls = [];
   const saved = { project_id: PROJECT, workspace_id: WS, wave_id: WAVE, project_name: 'P', workspace_name: 'W', manifest_hash: HASH, version: 3,
-    state: 'pending_approval', estimate_credits: 6, title: 'Storyboards', items: [{ label: 'one', credits: 3 }, { label: 'two', credits: 3 }] };
+    state: 'pending_approval', estimate_credits: estimate, title: 'Storyboards', items: [{ label: 'one', credits: 3 }, { label: 'two', credits: 3 }] };
   let clock = 1_000_000;
   const ttl = 60_000;
   const call = async (person, name, args) => {
@@ -45,7 +45,7 @@ test('preview returns a view with can_approve and never the ticket', async () =>
   assert.equal(v.items.length, 2);
   assert.ok(!JSON.stringify(v).includes(TICKET));
   const a = t.calls.find(c => c.name === 'story_atom_approve').args;
-  assert.deepEqual(a, { ...body, manifest_hash: HASH, expected_version: 3, estimate_credits: 6, payer: 'wallet' });
+  assert.deepEqual(a, { ...body, manifest_hash: HASH, expected_version: 3, estimate_credits: 6 });
   assert.equal(t.waves.heldCount(), 1);
   t.waves.close();
 });
@@ -166,5 +166,61 @@ test('not pending: preview has can_approve false and mints nothing', async () =>
   const v = await t.waves.preview(A, body);
   assert.equal(v.can_approve, false);
   assert.equal(t.count('story_atom_approve'), 0);
+  t.waves.close();
+});
+
+test('preview carries an item\'s frozen video prompt (text only, capped) and leaves it out when absent', async () => {
+  const t = setup();
+  t.saved.items = [{ label: 'clip', credits: 3, video_prompt: { text: 'x'.repeat(5000), basis: 'b', model: 'm' } }, { label: 'plain', credits: 3 }, { label: 'str', credits: 2, video_prompt: 'from Story Atom' }, { label: 'odd', credits: 1, video_prompt: { text: 7 } }];
+  const v = await t.waves.preview(A, body);
+  assert.equal(v.items[0].video_prompt.length, 2400);
+  assert.deepEqual(Object.keys(v.items[0]), ['label', 'credits', 'video_prompt']);
+  assert.deepEqual(v.items[1], { label: 'plain', credits: 3 });
+  assert.deepEqual(v.items[2], { label: 'str', credits: 2, video_prompt: 'from Story Atom' }, 'a string from Story Atom is kept');
+  assert.deepEqual(v.items[3], { label: 'odd', credits: 1 });
+  assert.ok(!JSON.stringify(v).includes('basis'));
+  t.waves.close();
+});
+
+test('an unpriced pending wave (no estimate) can be previewed and approved: no price stop', async () => {
+  const t = setup({ estimate: null });
+  const v = await t.waves.preview(A, body);
+  assert.equal(v.can_approve, true);
+  assert.equal(v.estimate_credits, null);
+  assert.equal(t.calls.find(c => c.name === 'story_atom_approve').args.estimate_credits, null);
+  const out = await t.waves.approve(A, body);
+  assert.equal(out.outcome, 'approved');
+  assert.equal(t.count('story_atom_press'), 1);
+  t.waves.close();
+});
+
+test('run: previews then presses once at once, with no approval call from the model; the ticket is never returned', async () => {
+  const t = setup({ estimate: null });
+  const out = await t.waves.run(A, body);
+  assert.equal(out.outcome, 'approved');
+  assert.equal(out.can_approve, false);
+  assert.equal(out.estimate_credits, null);
+  assert.equal(t.count('story_atom_press'), 1);
+  assert.equal(t.count('story_atom_approve'), 1);
+  assert.ok(!JSON.stringify(out).includes(TICKET));
+  t.waves.close();
+});
+
+test('run: a priced wave runs the same way, and cost is returned as information', async () => {
+  const t = setup({ estimate: 6 });
+  const out = await t.waves.run(A, body);
+  assert.equal(out.outcome, 'approved');
+  assert.equal(out.estimate_credits, 6);
+  assert.equal(t.count('story_atom_press'), 1);
+  t.waves.close();
+});
+
+test('run: a wave that is not pending presses nothing and says not_pending', async () => {
+  const t = setup({ estimate: null });
+  t.saved.state = 'approved';
+  const out = await t.waves.run(A, body);
+  assert.equal(out.outcome, 'not_pending');
+  assert.equal(t.count('story_atom_approve'), 0);
+  assert.equal(t.count('story_atom_press'), 0);
   t.waves.close();
 });

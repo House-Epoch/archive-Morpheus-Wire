@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Graph } from '../vendor/graph-navigator/graph-navigator.js';
+import type { Graph } from './navigator';
 import type { Shaped } from './identity';
 import { isJsonAnswer, StudioUnavailable } from './api';
 

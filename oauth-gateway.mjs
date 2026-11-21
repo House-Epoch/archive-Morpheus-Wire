@@ -14,12 +14,15 @@ const providerCallbacks = new Set([
   'https://chatgpt.com/connector_platform_oauth_redirect',
   'https://claude.ai/api/mcp/auth_callback',
   'https://claude.com/api/mcp/auth_callback',
+  'https://agent.meta.ai/api/hatch/oauth/callback',
 ]);
 const safeRedirect = value => {
   try {
     const url = new URL(value);
     if (url.username || url.password || url.hash) return null;
     if (url.protocol === 'https:' && providerCallbacks.has(url.href)) return url.href;
+    // Existing ChatGPT connections can retain their connection-specific callback.
+    if (url.origin === 'https://chatgpt.com' && !url.search && /^\/connector\/oauth\/[A-Za-z0-9_-]{1,256}$/.test(url.pathname)) return url.href;
     if (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.port) return url.href;
     return null;
   } catch { return null; }
@@ -30,7 +33,7 @@ export function mountOAuthGateway(app, { supabase, personFor, termsVersion, term
   const storyInternal = (env.STORY_ATOM_INTERNAL_URL || '').replace(/\/+$/, '');
   const serviceToken = env.SERVICE_TOKEN || '';
   const resources = new Set([
-    [env.MORPHEUS_CLOUD_ORIGIN].filter(Boolean).map(v => v.replace(/\/+$/, '') + '/mcp'),
+    [env.MORPHEUS_CLOUD_ORIGIN, env.STORY_ATOM_SDK_ORIGIN || env.MORPHEUS_SDK_ORIGIN || env.CHATGPT_PLUGIN_ORIGIN].filter(Boolean).map(v => v.replace(/\/+$/, '') + '/mcp'),
     env.STORY_ATOM_ORIGIN ? [env.STORY_ATOM_ORIGIN.replace(/\/+$/, '') + '/mcp'] : [],
   ].flat());
   const internalReady = Boolean(storyInternal && serviceToken);

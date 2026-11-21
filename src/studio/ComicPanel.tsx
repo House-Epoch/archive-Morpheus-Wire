@@ -38,9 +38,21 @@ function Skeleton() {
 }
 
 /** The comic as an editor: pages in reading order, reorder them, preview one large, download the finished comic. */
-export function ComicPanel({ token, project, onAsk }: { token: string; project: string; onAsk?: (text: string) => void }) {
+export function ComicPanel({
+  token,
+  project,
+  workspaceId,
+  onWorkspaceChange,
+  onAsk,
+}: {
+  token: string;
+  project: string;
+  workspaceId?: string | null;
+  onWorkspaceChange?: (id: string) => void;
+  onAsk?: (text: string) => void;
+}) {
   const [workspaces, setWorkspaces] = useState<OutputWorkspace[] | null>(null);
-  const [wsId, setWsId] = useState('');
+  const [wsId, setWsId] = useState(workspaceId ?? '');
   const [items, setItems] = useState<ComicPage[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -85,19 +97,30 @@ export function ComicPanel({ token, project, onAsk }: { token: string; project: 
     return () => ro.disconnect();
   }, [ready]);
 
+  const wsGen = useRef(0);
+  useEffect(() => {
+    if (workspaceId && workspaceId !== wsId && (!workspaces || workspaces.some(w => w.id === workspaceId))) {
+      setWsId(workspaceId);
+    }
+  }, [workspaceId, wsId, workspaces]);
+
   useEffect(() => {
     const c = new AbortController();
+    const gen = ++wsGen.current;
     setWorkspaces(null); setLoadFailed(false);
     listWorkspaces(token, project, c.signal)
       .then(list => {
-        if (c.signal.aborted) return;
+        if (c.signal.aborted || gen !== wsGen.current) return;
         const comics = list.filter(w => w.output === 'comic');
         setWorkspaces(comics);
-        setWsId(id => comics.some(w => w.id === id) ? id : comics[0]?.id ?? '');
+        setWsId(id => {
+          if (workspaceId && comics.some(w => w.id === workspaceId)) return workspaceId;
+          return comics.some(w => w.id === id) ? id : comics[0]?.id ?? '';
+        });
       })
-      .catch(() => { if (!c.signal.aborted) { setLoadFailed(true); setWorkspaces([]); } });
+      .catch(() => { if (!c.signal.aborted && gen === wsGen.current) { setLoadFailed(true); setWorkspaces([]); } });
     return () => c.abort();
-  }, [token, project, attempt]);
+  }, [token, project, attempt, workspaceId]);
 
   useEffect(() => {
     setItems(null); setSelected(''); setOverlay(false); setSave('idle'); setNotice('');
@@ -264,7 +287,7 @@ export function ComicPanel({ token, project, onAsk }: { token: string; project: 
   const title = workspaces.length > 1 ? (
     <label className="st-cm-pick st-ce-pick">
       <span className="st-ce-sr">Comic</span>
-      <select value={wsId} onChange={e => setWsId(e.target.value)} aria-label="Choose a comic">
+      <select value={wsId} onChange={e => { setWsId(e.target.value); onWorkspaceChange?.(e.target.value); }} aria-label="Choose a comic">
         {workspaces.map((w, i) => <option key={w.id} value={w.id}>{comicName(w, i)}</option>)}
       </select>
     </label>

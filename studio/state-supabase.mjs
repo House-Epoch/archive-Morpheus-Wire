@@ -51,7 +51,13 @@ export function createSupabaseRunJournal({ client, table = TABLES.runs }) {
     if (error) throw dbError('run_get');
     return data?.state?.id === id ? reviveLoaded(structuredClone(data.state)) : null;
   };
-  return { save, load, get, checkpointFor: state => checkpointView(state, save) };
+  // Whether this person ever ran a build on this project: the table outlives the sweep from memory.
+  const triedBuild = async (user, project) => {
+    const { data, error } = await client.from(table).select('id').eq('user_id', String(user)).eq('project_id', String(project));
+    if (error) throw dbError('run_load');
+    return (data ?? []).length > 0;
+  };
+  return { save, load, get, triedBuild, checkpointFor: state => checkpointView(state, save) };
 }
 
 /**

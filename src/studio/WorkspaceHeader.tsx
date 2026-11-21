@@ -104,7 +104,6 @@ export function WorkspaceHeader({ projectName, conversations, activeId, switchab
               const at = items.indexOf(document.activeElement as HTMLButtonElement);
               items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
             }}>
-            <p className="st-ws-menu-note">Same story and graph; each conversation keeps its own settings.</p>
             {conversations.map(c => (
               <button key={c.id} type="button" role="menuitemradio" aria-checked={c.id === activeId} className={'st-ws-item' + (c.id === activeId ? ' is-chosen' : '')}
                 onClick={() => pick(c.id)}>
@@ -135,10 +134,10 @@ export function WorkspaceHeader({ projectName, conversations, activeId, switchab
         {sheet ? (
           <div className="st-popover st-ws-sheet" role="dialog" aria-label="Style reference" data-testid="studio-style-reference">
             {sheet.state === 'loading' ? <div className="st-ws-sheet-frame is-loading" role="status"><span className="st-sr-only">Loading the style reference</span></div>
-              : sheet.state === 'failed' ? <p className="st-ws-sheet-note">The style reference could not be loaded. Try again in a moment.</p>
+              : sheet.state === 'failed' ? <p className="st-ws-sheet-note">Style reference unavailable</p>
               : <>
-                {sheet.ref.url ? <div className="st-ws-sheet-frame"><img src={sheet.ref.url} alt="Style reference sheet" /></div>
-                  : <p className="st-ws-sheet-note">The style reference sheet is not ready yet.</p>}
+                {sheet.ref.url ? <div className="st-ws-sheet-frame"><img src={sheet.ref.url} alt="Style reference" /></div>
+                  : <p className="st-ws-sheet-note">No style reference set</p>}
                 {sheet.ref.style_line ? <p className="st-ws-sheet-line">{sheet.ref.style_line}</p> : null}
               </>}
             <button type="button" className="st-ws-new" onClick={() => { setSheet(null); onAsk(settings.find(s => s.sheet)?.change ?? 'Change the style.'); }}>Change the style</button>

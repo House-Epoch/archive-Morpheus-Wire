@@ -37,7 +37,7 @@ test('the header renders the sheet popover from the Style cell and loads it thro
   const header = readFileSync(new URL('../src/studio/WorkspaceHeader.tsx', import.meta.url), 'utf8');
   assert.match(header, /s\.sheet \? \(sheet \? closeSheet\(\) : openSheet\(\)\) : onAsk/);
   assert.match(header, /data-testid="studio-style-reference"/);
-  assert.match(header, /<img src=\{sheet\.ref\.url\} alt="Style reference sheet" \/>/);
+  assert.match(header, /<img src=\{sheet\.ref\.url\} alt="Style reference" \/>/);
   const room = readFileSync(new URL('../src/studio/StudioRoom.tsx', import.meta.url), 'utf8');
   assert.match(room, /loadStyleReference=\{\(\) => studio<StyleReference>\(token, '\/projects\/' \+ encodeURIComponent\(project\) \+ '\/style-reference'/);
   const server = readFileSync(new URL('./server.mjs', import.meta.url), 'utf8');

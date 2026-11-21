@@ -42,12 +42,24 @@ const writeJob = (project: string, a: Active | null) => {
 type Status = { text: string; bad?: boolean };
 
 /** The Studio's video editor: library, preview, effects tray and a multi-track timeline. */
-export function EditorPanel({ token, project, onAsk }: { token: string; project: string; onAsk?: (text: string) => void }) {
+export function EditorPanel({
+  token,
+  project,
+  workspaceId,
+  onWorkspaceChange,
+  onAsk,
+}: {
+  token: string;
+  project: string;
+  workspaceId?: string | null;
+  onWorkspaceChange?: (id: string) => void;
+  onAsk?: (text: string) => void;
+}) {
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [media, setMedia] = useState<MediaItem[]>([]);
   const [localMedia, setLocalMedia] = useState(true);
   const [workspaces, setWorkspaces] = useState<{ id: string; name: string; output: string }[]>([]);
-  const [wsId, setWsId] = useState('');
+  const [wsId, setWsId] = useState(workspaceId ?? '');
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [status, setStatus] = useState<Status>({ text: '' });
@@ -105,25 +117,38 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   }, [sheet]);
   useEffect(() => { if (!stacked) setSheet(false); }, [stacked]);
 
-  // Load the timeline, library, renders and workspaces.
+  const loadGen = useRef(0);
+  useEffect(() => {
+    if (workspaceId !== undefined && workspaceId !== null && workspaceId !== wsId) {
+      setWsId(workspaceId);
+    }
+  }, [workspaceId, wsId]);
+
+  // Load the timeline, library, renders and workspaces with generation cancellation guard.
   useEffect(() => {
     let off = false;
+    const gen = ++loadGen.current;
+    const isStale = () => off || gen !== loadGen.current;
     setTimeline(null); setLoadError(''); setSelected(null); dirty.current = false;
     loadEditor(token, project).then(s => {
-      if (off) return;
+      if (isStale()) return;
       setTimeline(s.timeline); setMedia(s.media); setLocalMedia(s.local_media);
-    }).catch(e => { if (!off) setLoadError(editorErrorText(e)); });
+    }).catch(e => { if (!isStale()) setLoadError(editorErrorText(e)); });
     listRenders(token, project).then(r => {
-      if (off) return;
+      if (isStale()) return;
       setRenders(r.renders);
     }).catch(() => {});
     listWorkspaces(token, project).then(w => {
-      if (off) return;
+      if (isStale()) return;
       setWorkspaces(w.workspaces);
-      setWsId(w.workspaces[0]?.id ?? '');
+      if (workspaceId) {
+        setWsId(workspaceId);
+      } else {
+        setWsId(prev => (w.workspaces.some(x => x.id === prev) ? prev : w.workspaces[0]?.id ?? ''));
+      }
     }).catch(() => {});
     return () => { off = true; };
-  }, [token, project, attempt]);
+  }, [token, project, attempt, workspaceId]);
 
   // Signed media links expire; refresh the library now and then.
   useEffect(() => {
@@ -474,7 +499,7 @@ export function EditorPanel({ token, project, onAsk }: { token: string; project:
   const importRow = workspaces.length ? (
     <div className="ed-import">
       <label><span className="ed-sr">From workspace</span>
-        <select value={wsId} onChange={e => setWsId(e.target.value)} aria-label="From workspace">
+        <select value={wsId} onChange={e => { setWsId(e.target.value); onWorkspaceChange?.(e.target.value); }} aria-label="From workspace">
           {workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}
         </select></label>
       <button type="button" className="cc-btn-quiet ed-mini" disabled={!wsId || !!busy} onClick={doImport}>{busy === 'import' ? 'Importing...' : 'Import'}</button>

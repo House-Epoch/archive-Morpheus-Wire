@@ -39,16 +39,17 @@ export function graphFinished(overview) {
 // A run that ended without a graph and with nothing left running: the chat says it stopped and offers Try again (never "being made").
 const STOPPED = new Set(['failed', 'stopped', 'blocked', 'needs_repair', 'interrupted', 'graph_missing']);
 /**
- * A stopped build for a project: its newest run ended in a stopped status, or the project holds a source but no time points
- * (its story never got in, and the run that tried may already be swept from memory). False for an unknown time point count.
+ * A stopped build for a project: its newest run ended in a stopped status, or a build was tried (tried: the run may already be
+ * swept from memory) and the project holds a source but no time points. A source with no try is a story just attached: attaching
+ * saves it before the turn runs, so it alone says nothing stopped. False for an unknown time point count.
  */
-export function buildStopped(builds, { timePoints, hasSource = false } = {}) {
+export function buildStopped(builds, { timePoints, hasSource = false, tried = false } = {}) {
   if (STOPPED.has(builds?.[0]?.status)) return true;
-  return timePoints === 0 && hasSource === true;
+  return timePoints === 0 && hasSource === true && tried === true;
 }
 
 /** What the person makes from the finished story: the choice kept per project (projects, action making). */
-export const MAKING = ['comic', 'storyboard', 'video'];
+export const MAKING = ['comic', 'storyboard', 'video', 'film', 'trailer', 'social', 'music_video', 'product_showcase', 'custom'];
 
 /** The person's runs for one project still held in memory, newest first. */
 export function buildsOf(pregraphs, user, project) {

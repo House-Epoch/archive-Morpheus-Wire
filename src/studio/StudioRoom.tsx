@@ -1,9 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-// The live site's CSP has no 'unsafe-eval'; PixiJS needs this shim to draw the graph under it.
-import 'pixi.js/unsafe-eval';
-import { GraphNavigator, type Graph } from '../vendor/graph-navigator/graph-navigator.js';
-import '../vendor/graph-navigator/graph-navigator.css';
-import '../vendor/graph-navigator/mw-panel.css';
+import { useEffect, useMemo, useReducer, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { loadNavigator, type Graph, type GraphNavigator, type NavigatorModule, type NavigatorMode } from './navigator';
 import './room.css';
 import { ComicPanel } from './ComicPanel';
 import { EditorPanel } from './EditorPanel';
@@ -11,8 +7,44 @@ import { WorkspaceHeader, type StyleReference } from './WorkspaceHeader';
 import { ImageCard, WaveCard } from './SpendCards';
 import { ExploreCard, type CardDecision, type ExploreImage } from './ExploreCard';
 import { readEvents, studio, type ChatFile, type ChatMessage, type StudioProject } from './api';
+import { listWorkspaces, type OutputWorkspace } from './outputs-api';
+import { resolveProjectLocation, serializeProjectLocation } from './v2/resolveProjectLocation.mjs';
+import {
+  createInitialProjectLocationState,
+  createLocationRequestGuard,
+  projectLocationReducer,
+} from './v2/projectLocationState.mjs';
+import { WorkspaceOverview, type OverviewOutputSummary } from './v2/WorkspaceOverview';
+import type { PatchTimePointPayload } from './v2/TimeAnchorControls';
+import type { ComicBalloonPatchItem } from './v2/ComicFlipbookPlayer';
+import {
+  applyReferencePatchApi,
+  approveVideoGateApi,
+  buildSpatialPrevis,
+  buildStyleCollage,
+  buildVoicedFlipbookApi,
+  checkSpatialScene,
+  compileShotPacketApi,
+  dispatchGenerationApi,
+  exifRestampReference,
+  fetchDeliveryScorecard,
+  fetchV2Overview,
+  generateAudioFirstForTp,
+  listHiggsfieldVoices,
+  patchSpatialScene,
+  pollGenerationApi,
+  renderSpatialCaptures,
+  runStoryComprehend,
+  adoptStoryProposal,
+  synthesizeStarterCards,
+  uploadStoryIntake,
+  uploadSuppliedAudioForTp,
+  validateOrthogonalCardsApi,
+  type V2DeliveryScorecard,
+  type V2ProjectOverview,
+} from './v2/v2Api';
 import { shapeIdentities, type Shaped } from './identity';
-import { dropFailure, dropTargetOf, nodeAt, pickPicture, type DropTarget } from './node-drop';
+import { dropFailure, dropTargetOf, mergeFailure, pickPicture, renameFailure, unmergeFailure, type DropTarget } from './node-drop';
 import { BEFORE_RUN, FAILED_STATUSES, buildCardOf, buildPhaseOf, newlyDone, resumeCall, tickerOf, type BuildPhase, type NoticeStep, type SeenKey, type Ticker } from './build-ticker';
 import { CopyReply, KindIcon, MessageView, StateBadge, addText, addTool, replaceText, fileSize, type Message, type ToolChip } from './ChatMessage';
 import { reconcileReplies } from './chat-reconcile';
@@ -67,12 +99,51 @@ type PictureDrop = { phase: 'over'; target: DropTarget | null } | { phase: 'savi
  * The Story Atom Graph Navigator on the project's live graph: the snapshot, then each revision-checked patch. A picture file dropped
  * on a character, place or prop becomes its identity picture (onDropPicture: upload, then studio/node-picture.mjs).
  */
-function GraphPanel({ token, project, onDropPicture }: { token: string; project: string; onDropPicture?: (file: File, target: DropTarget) => Promise<void> }) {
+type GraphPanelProps = {
+  token: string; project: string;
+  lens?: string | null;
+  onLensChange?: (lens: 'focused' | 'detailed' | 'narrative') => void;
+  onDropPicture?: (file: File, target: DropTarget) => Promise<void>;
+  onRename?: (node: string, name: string) => Promise<void>;
+  onMerge?: (node: string, into: string) => Promise<void>;
+  onUnmerge?: (node: string) => Promise<void>;
+  onAddSource?: () => void;
+};
+// The Story Atom navigator module (src/studio/navigator.ts); null until it has loaded. A failed load is retried quietly.
+function useNavigator() {
+  const [mod, setMod] = useState<NavigatorModule | null>(null);
+  useEffect(() => {
+    let live = true, wait = 1000, timer = 0;
+    const tryLoad = () => loadNavigator().then(m => { if (live) setMod(m); }, () => {
+      if (!live) return;
+      timer = window.setTimeout(tryLoad, wait);
+      wait = Math.min(wait * 2, 30000);
+    });
+    tryLoad();
+    return () => { live = false; clearTimeout(timer); };
+  }, []);
+  return mod?.GraphNavigator ?? null;
+}
+
+function GraphPanel({ token, project, lens, onLensChange, onDropPicture, onRename, onMerge, onUnmerge, onAddSource }: GraphPanelProps) {
+  const Navigator = useNavigator();
+  // The navigator is built once per project; the pencil's save reads the current callback.
+  const renameRef = useRef(onRename);
+  renameRef.current = onRename;
+  const mergeRef = useRef(onMerge);
+  mergeRef.current = onMerge;
+  const unmergeRef = useRef(onUnmerge);
+  unmergeRef.current = onUnmerge;
   const box = useRef<HTMLDivElement>(null);
   // 'empty' is the calm state for a stream that has not delivered a snapshot yet: retries run quietly behind it.
   const [phase, setPhase] = useState<'loading' | 'empty' | 'live' | 'reconnecting'>('loading');
   const [nodes, setNodes] = useState(-1);
   const navRef = useRef<GraphNavigator | null>(null);
+  const graphLoaded = useRef(false);
+  const modeRef = useRef<NavigatorMode | null>('focus');
+  const lensChangeRef = useRef(onLensChange); lensChangeRef.current = onLensChange;
+  modeRef.current = lens === 'detailed' ? 'detailed' : lens === 'narrative' ? 'narrative' : !lens || lens === 'focused' ? 'focus' : null;
+  useEffect(() => { if (graphLoaded.current && modeRef.current) navRef.current?.setMode(modeRef.current); }, [lens]);
   const rawRef = useRef<Graph | null>(null);
   const shapedRef = useRef<Shaped | null>(null);
   const [, setDetail] = useState<string | null>(null);
@@ -90,7 +161,7 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
     return () => clearTimeout(t);
   }, [phase, project]);
   useEffect(() => {
-    if (!box.current) return;
+    if (!box.current || !Navigator) return;
     setPhase('loading'); setNodes(-1); setDetail(null);
     shapedRef.current = null; rawRef.current = null; setRange(null);
     let built: GraphNavigator | null = null; // the navigator reports view changes while it is still being built
@@ -99,14 +170,34 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
       const [lo, hi] = built.windowRange();
       setRange(r => r && r[0] === lo && r[1] === hi ? r : [lo, hi]);
     };
-    const nav = built = new GraphNavigator(box.current, {
+    const nav = built = new Navigator(box.current, {
       onWindow: readWindow,
-      onViewChange: readWindow,
+      onViewChange: () => {
+        readWindow();
+        if (built && graphLoaded.current && modeRef.current && modeRef.current !== built.mode) lensChangeRef.current?.(built.mode === 'focus' ? 'focused' : built.mode);
+      },
+      // The pencil beside a node's name in the details panel (studio/node-rename.mjs); the message of a refusal shows under the name.
+      onRename: async (n, name) => {
+        if (!renameRef.current) throw Error('Renaming isn’t available here.');
+        try { await renameRef.current(n.id, name); } catch (error) { throw Error(renameFailure(n.label, error)); }
+      },
+      // A character dragged onto another, then confirmed: the two are one person (studio/node-merge.mjs). A refusal's message shows.
+      onMerge: async (a, into) => {
+        if (!mergeRef.current) throw Error('Marking two characters as one person isn’t available here.');
+        try { await mergeRef.current(a.id, into.id); } catch (error) { throw Error(mergeFailure(a.label, into.label, error)); }
+      },
+      // A name unlinked from its person in the details panel, then confirmed: it is its own person again (studio/node-merge.mjs).
+      onUnmerge: async member => {
+        if (!unmergeRef.current) throw Error('Unlinking isn’t available here.');
+        try { await unmergeRef.current(member.id); } catch (error) { throw Error(unmergeFailure(member.label, error)); }
+      },
       onSelect: sel => {
         if (!sel || sel.type === 'TIME_POINT' || rawRef.current?.timepoints.some(t => t.id === sel.id)) return;
         if (/(^|\.)(dialogue|action)$/i.test(sel.type)) setDetail(sel.id);
       },
-      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point.
+      // The details panel: every name an identity goes by (from the raw graph), and the script behind each time point. names is the
+      // node's own name first, then each other node joined to it as one person, by id (the navigator lists those under Identities,
+      // each with an Unlink), even one that shares the node's name.
       identityOf: id => {
         const shaped = shapedRef.current, raw = rawRef.current;
         if (!shaped || !raw) return null;
@@ -115,7 +206,7 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
         const group = shaped.groups.get(id);
         const own = group?.timepoints ?? raw.edges.filter(e => e.kind === 'time_point' && e.source === id).map(e => e.target);
         return {
-          names: [{ id, label: node.label, timepoints: own }, ...(group?.members.filter(m => m.label !== node.label) ?? [])],
+          names: [{ id, label: node.label, timepoints: own }, ...(group?.members ?? [])],
           areas: (shaped.areas.get(id) ?? []).map(a => ({ id: a.id, label: a.label, timepoints: a.timepoints, members: a.members, present: a.present })),
           disguises: shaped.disguises.filter(d => d.node === id || d.of === id),
         };
@@ -131,7 +222,7 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
         return out;
       },
     });
-    navRef.current = nav;
+    navRef.current = nav; graphLoaded.current = false;
     const el = box.current;
     // Local dev only: browser checks read node positions and counts, and can add a relation to the loaded graph (__inject).
     if (import.meta.env.DEV) (el as HTMLDivElement & { __nav?: GraphNavigator }).__nav = nav;
@@ -144,7 +235,12 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
       rawRef.current = g; shapedRef.current = shaped; setNodes(shaped.graph.nodes.length); setRev(x => x + 1);
       setDetail(d => d && shaped.graph.nodes.some(n => n.id === d) ? d : null);
       if (import.meta.env.DEV) Object.assign(el, { __shaped: shaped, __inject: (edit: (g: Graph) => Graph) => { if (graph) { graph = edit(structuredClone(graph)); paint(); } } });
-      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(readWindow);
+      void (first ? nav.load(shaped.graph) : nav.sync(shaped.graph)).then(() => {
+        if (stop.signal.aborted) return;
+        graphLoaded.current = true;
+        if (modeRef.current) nav.setMode(modeRef.current);
+        readWindow();
+      });
     };
     // Data is applied the moment it arrives; the graph is reshaped and drawn at most once per frame.
     const paint = () => {
@@ -186,17 +282,17 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
       }
     };
     void run();
-    return () => { stop.abort(); cancelAnimationFrame(frame); navRef.current = null; if (box.current) box.current.replaceChildren(); };
-  }, [token, project]);
+    return () => { stop.abort(); cancelAnimationFrame(frame); graphLoaded.current = false; navRef.current = null; if (box.current) box.current.replaceChildren(); };
+  }, [token, project, Navigator]);
 
   // Drag a picture onto a node: the node under the pointer is ringed (the navigator's hover) and named; anywhere else drops nothing.
   const fileDrag = (e: DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
   // The node under the pointer, ringed as the navigator rings a hovered node, when it can take a picture; null elsewhere.
   const targetAt = (e: DragEvent) => {
     const nav = navRef.current;
-    const hit = nav ? nodeAt(nav, e.clientX, e.clientY) : null;
+    const hit = nav ? nav.nodeAt(e.clientX, e.clientY) : null;
     const target = dropTargetOf(hit);
-    if (nav) nav.hover = (target ? hit : null) as typeof nav.hover;
+    if (nav) nav.hover = target ? hit : null;
     return target;
   };
   const unring = () => { if (navRef.current) navRef.current.hover = null; };
@@ -243,11 +339,14 @@ function GraphPanel({ token, project, onDropPicture }: { token: string; project:
         </p>
       ) : null}
       {phase === 'loading' ? (
-        <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Opening your story graph…</p>{slow ? <p className="st-wait-slow">This is taking longer than usual.</p> : null}</div></div>
+        <div className="st-fill st-graph-overlay"><div role="status"><p className="st-wait"><span className="st-spin" aria-hidden="true" />Loading graph…</p>{slow ? <p className="st-wait-slow">Still loading…</p> : null}</div></div>
       ) : phase === 'reconnecting' ? <p className="st-graph-status" role="status">Reconnecting…</p> : null}
       {phase === 'empty' || (phase === 'live' && nodes === 0) ? (
         <div className="st-fill st-graph-overlay" data-testid="graph-empty">
-          <div className="st-empty"><strong>No story yet</strong><p>Send Morpheus a script in the chat and your graph appears here.</p></div>
+          <div className="st-empty">
+            <strong>No story</strong>
+            {onAddSource ? <button type="button" className="splash-button" onClick={onAddSource}>Add source</button> : null}
+          </div>
         </div>
       ) : null}
     </div>
@@ -418,21 +517,21 @@ function ApproveRun({ token, run, project, status, offer, catchUp, onOpen, onNot
     : phase === 'partial' ? <StateBadge tone="mint" label="First part done" />
     : phase === 'declined' ? <StateBadge tone="muted" label="Not approved" />
     : <StateBadge tone="red" label="Didn't finish" />;
-  const line = starting ? 'Starting your story'
-    : phase === 'building' ? 'Building your story. Watch it grow in the graph.'
-    : phase === 'done' ? 'Your story graph is ready.'
-    : phase === 'partial' ? 'The first part is done.'
-    : phase === 'declined' ? 'Not started.'
-    : phase === 'failed' ? (stopped ? 'This step stopped.' : DIDNT_FINISH) : '';
+  const line = starting ? 'Starting'
+    : phase === 'building' ? 'Building graph'
+    : phase === 'done' ? 'Graph ready'
+    : phase === 'partial' ? 'First part complete'
+    : phase === 'declined' ? 'Not approved'
+    : phase === 'failed' ? (stopped ? 'Stopped' : DIDNT_FINISH) : '';
   const lineClass = [starting ? 'st-approve-wait' : '', phase === 'done' || phase === 'partial' || phase === 'building' || phase === 'declined' ? 'st-approve-done' : phase === 'failed' ? 'splash-error' : ''].filter(Boolean).join(' ');
   return (
     <div className="st-approve" role="group" aria-label="Build the graph" data-testid="build-card">
-      <div className="st-card-head"><strong>Build the graph</strong>{badge}</div>
+      <div className="st-card-head"><strong>Build graph</strong>{badge}</div>
       {phase === 'waiting' ? <>
-        <p>{offer ? 'Your story is ready to continue. Picks up where it stopped. Uses credits.' : 'Your story is ready. Builds the story graph from it. Uses credits.'}</p>
+        <p>{offer ? 'Continue graph build' : 'Build story graph'}</p>
         <div className="cc-actions">
           <button type="button" className="cc-btn-quiet" disabled={declining} onClick={decline}>Not yet</button>
-          <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">{offer ? 'Continue building' : 'Approve'}</button>
+          <button type="button" className="splash-button" onClick={approve} data-testid="approve-build">{offer ? 'Continue' : 'Approve'}</button>
         </div>
       </> : <>
         {showTicker ? <ol className="st-ticker" aria-label="Build steps" data-testid="build-ticker">
@@ -500,11 +599,116 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     const f = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
     return () => cancelAnimationFrame(f);
   }, [graphShown]);
+  const [locationState, dispatchLocation] = useReducer(
+    projectLocationReducer,
+    project,
+    (proj) => {
+      const initialHash = typeof window !== 'undefined' ? window.location.hash : '';
+      const resolved = resolveProjectLocation(initialHash);
+      if (resolved.ok && resolved.kind === 'project' && resolved.location.projectId === proj) {
+        return createInitialProjectLocationState(proj, resolved.location);
+      }
+      return createInitialProjectLocationState(proj);
+    },
+  );
+  const locationGuard = useRef(createLocationRequestGuard());
+  const [roomWorkspaces, setRoomWorkspaces] = useState<OutputWorkspace[]>([]);
+  const [v2Overview, setV2Overview] = useState<V2ProjectOverview | null>(null);
+  const [v2Scorecard, setV2Scorecard] = useState<V2DeliveryScorecard | null>(null);
+  const [v2Busy, setV2Busy] = useState<string | null>(null);
+
+  const refreshV2 = async () => {
+    try {
+      const ov = await fetchV2Overview(token, project);
+      setV2Overview(ov);
+    } catch {
+      // ignore if offline
+    }
+    try {
+      const deliv = await fetchDeliveryScorecard(token, project);
+      setV2Scorecard(deliv);
+    } catch {
+      // ignore if offline
+    }
+  };
+
+  useEffect(() => {
+    let live = true;
+    fetchV2Overview(token, project)
+      .then((ov) => { if (live) setV2Overview(ov); })
+      .catch(() => undefined);
+    fetchDeliveryScorecard(token, project)
+      .then((deliv) => { if (live) setV2Scorecard(deliv); })
+      .catch(() => undefined);
+    return () => { live = false; };
+  }, [token, project]);
+
+  const withV2Busy = async (key: string, fn: () => Promise<unknown>) => {
+    setV2Busy(key);
+    try {
+      await fn();
+      await refreshV2();
+    } finally {
+      setV2Busy(null);
+    }
+  };
+
   const [messages, setMessages] = useState<Message[]>([]);
   const [conversations, setConversations] = useState<StudioConversation[]>([]);
-  const [conversationId, setConversationId] = useState('');
-  const activeConversation = conversations.find(c => c.id === conversationId) ?? null;
-  const activeWorkspaceId = activeConversation?.workspace_id ?? null;
+  const [conversationId, setConversationId] = useState(() => locationState.location.conversationId ?? '');
+  // Decoupled from conversationId (N07): outputWorkspaceId lives in the controlled ProjectLocation reducer.
+  const activeWorkspaceId = locationState.location.outputWorkspaceId;
+
+  useEffect(() => {
+    locationGuard.current.syncLocation(locationState.location);
+    if (typeof window === 'undefined') return;
+    const nextHash = serializeProjectLocation(locationState.location);
+    if (window.location.hash !== nextHash && window.location.hash.startsWith('#/studio/')) {
+      const previous = resolveProjectLocation(window.location.hash);
+      const url = window.location.pathname + window.location.search + nextHash;
+      if (previous.ok && previous.kind === 'project' && previous.location.projectId === project &&
+          previous.location.destination !== locationState.location.destination) {
+        window.history.pushState(null, '', url);
+      } else {
+        window.history.replaceState(null, '', url);
+      }
+    }
+  }, [locationState.location, project]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onHashChange = () => {
+      const resolved = resolveProjectLocation(window.location.hash);
+      if (resolved.ok && resolved.kind === 'project' && resolved.location.projectId === project) {
+        dispatchLocation({ type: 'HYDRATE_LOCATION', location: resolved.location });
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [project]);
+
+  useEffect(() => {
+    const ticket = locationGuard.current.begin('output:list', { projectId: project });
+    listWorkspaces(token, project, ticket.signal)
+      .then((list) => {
+        if (!ticket.isCurrent()) return;
+        setRoomWorkspaces(list);
+      })
+      .catch(() => {
+        if (ticket.isCurrent()) setRoomWorkspaces([]);
+      });
+    return () => ticket.abort();
+  }, [token, project]);
+
+  useEffect(() => {
+    if (locationState.location.destination === 'production') {
+      const selected = roomWorkspaces.find((w) => w.id === activeWorkspaceId);
+      if (selected?.output === 'comic') setTab('comic');
+      else if (selected) setTab('video');
+    } else if (locationState.location.destination === 'story') {
+      setTab('graph');
+    }
+  }, [locationState.location.destination, activeWorkspaceId, roomWorkspaces]);
   const conversationIdRef = useRef('');
   const conversationScope = useRef<{ project: string; conversationId: string; generation: number } | null>(null);
   const conversationMetadataRequest = useRef(0);
@@ -603,6 +807,7 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         conversationIdRef.current = selected.id;
         beginConversationScope(conversationScope, project, selected.id);
         setConversationId(selected.id);
+        dispatchLocation({ type: 'SELECT_CONVERSATION', conversationId: selected.id });
         setConversationsLoading(false);
       })
       .catch(async error => {
@@ -690,6 +895,42 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     await studio(token, '/nodes/picture', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node: target.id, attachment_id: a.id }) });
     reconcileNow.current();
   };
+  // The pencil beside a node's name in the graph's details panel: the new name is written at once, with no chat turn
+  // (studio/node-rename.mjs). The conversation records it, so the chat's next turn uses the new name.
+  const renameNode = async (node: string, name: string) => {
+    await studio(token, '/nodes/rename', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, name }) });
+    reconcileNow.current();
+  };
+  // A character dragged onto another in the graph, then confirmed: the two are marked as one person at once, with no chat turn
+  // (studio/node-merge.mjs). Unlinking a name in the details panel makes it its own person again. The conversation records both.
+  const mergeNodes = async (node: string, into: string) => {
+    await studio(token, '/nodes/merge', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node, into }) });
+    reconcileNow.current();
+  };
+  const unmergeNode = async (node: string) => {
+    await studio(token, '/nodes/unmerge', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current, node }) });
+    reconcileNow.current();
+  };
+  // "Generate the rest" (studio/fill-rest.mjs): first picture cards for every cast member and place still missing one, then the
+  // references wave's card. It runs on the server; the chat is refreshed every few seconds until it ends.
+  const [fillRunning, setFillRunning] = useState(false);
+  const generateRest = async () => {
+    if (fillRunning) return;
+    setFillRunning(true);
+    try {
+      await studio(token, '/fill-rest', { method: 'POST', body: JSON.stringify({ project, conversation_id: conversationIdRef.current }) });
+      for (;;) {
+        await new Promise(r => setTimeout(r, 6000));
+        reconcileNow.current();
+        const s = await studio<{ running: boolean }>(token, '/fill-rest?project=' + encodeURIComponent(project));
+        if (!s.running) break;
+      }
+      // The wave card lives on a stored tool result, so the finished run reloads the stored chat whole.
+      const done = await studio<{ messages?: ChatMessage[] }>(token, conversationUrl('/chat', project, conversationIdRef.current));
+      if (!busyNow.current) setMessages((done.messages ?? []).map(m => ({ ...m, tools: m.tools ?? [] })));
+    } catch { /* a run already going, or the page lost its session: the chat shows what was made */ }
+    finally { setFillRunning(false); }
+  };
   // paid: a change to a character's picture ("Make this change", shown with its price) approves one Higgsfield edit.
   const rejectCard = async (shown: ExploreImage[], change: string | null, subject: string, cast = false) => {
     const ids = shown.map(x => x.id);
@@ -724,7 +965,8 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
     turn.current?.abort(); turn.current = null; setTurnBusy(false);
     uploads.current.forEach(c => c.abort()); uploads.current.clear();
     setConversations(items => newlyCreated ? [...items.filter(c => c.id !== id), newlyCreated] : items);
-    setConversationId(id); setMessages([]); setDraft(''); setAttached(null); setQueued(null); setFiles([]); setFailed(null); setError(''); setCatchUp(null); setNotices([]); setLoading(true);
+    setConversationId(id); dispatchLocation({ type: 'SELECT_CONVERSATION', conversationId: id });
+    setMessages([]); setDraft(''); setAttached(null); setQueued(null); setFiles([]); setFailed(null); setError(''); setCatchUp(null); setNotices([]); setLoading(true);
     if (box.current) box.current.style.height = '';
   };
   const openNewConversation = () => {
@@ -981,7 +1223,6 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             style={{ position: 'fixed', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 20, background: 'rgba(7, 12, 24, .72)' }}>
             <form onSubmit={e => { e.preventDefault(); createConversation(true); }} style={{ width: 'min(100%, 420px)', display: 'grid', gap: 12, padding: 20, borderRadius: 14, background: 'var(--st-panel, #151a2a)', boxShadow: '0 16px 48px rgba(0,0,0,.4)' }}>
               <h2 id="st-new-conversation-title">New conversation</h2>
-              <p>Same story and graph, a new workspace. These settings are optional: the chat can set them with you.</p>
               <label>Output
                 <select value={newOutput} onChange={e => setNewOutput(e.target.value)} required data-testid="studio-new-output">
                   {CONVERSATION_OUTPUTS.map(x => <option key={x.value} value={x.value}>{x.label}</option>)}
@@ -1012,15 +1253,28 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             if (at >= 0 && at >= items.length - 3) toEnd();
           }}
           onScroll={e => { const s = e.currentTarget, d = s.scrollHeight - s.scrollTop - s.clientHeight; stick.current = d < 80; setScrolled(s.scrollTop > 4); setAboveEnd(d > 8); }}>
-          {loading ? <p role="status" className="st-wait st-chat-wait"><span className="st-spin" aria-hidden="true" />Loading the conversation…</p> : null}
-          {messages.length || loading ? null : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>Start with your story</strong><p>Attach a script, or ask Morpheus where the project stands.</p>
-            <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => ask('Where does my story stand?')}>Where does my story stand?</button>
-              <button type="button" className="cc-btn-quiet" onClick={() => ask('Make a picture of the opening scene')}>Make a picture of the opening scene</button></div></div>}
+          {loading ? <p role="status" className="st-wait st-chat-wait"><span className="st-spin" aria-hidden="true" />Loading…</p> : null}
+          {messages.length || loading ? null : <div className="st-empty st-empty-chat" data-testid="chat-empty"><strong>No messages</strong>
+            <div className="st-suggest"><button type="button" className="cc-btn-quiet" onClick={() => picker.current?.click()}>Add source</button>
+              <button type="button" className="cc-btn-quiet" onClick={() => ask('Project status')}>Project status</button></div></div>}
           {messages.map((m, i) => (
             <div key={i} className={'st-msg is-' + m.role}>
               <MessageView m={m} projectId={project} projectName={name || 'this project'}>
-              {m.tools.map(t => { const card = buildCardOf(t);
-                return card ? <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={n => queueNotice(n, conversationId)} /> : null; })}
+              {(() => {
+                const seenBuildRuns = new Set<string>();
+                for (let prevIdx = 0; prevIdx < i; prevIdx++) {
+                  for (const pt of messages[prevIdx]?.tools ?? []) {
+                    const pc = buildCardOf(pt);
+                    if (pc?.run) seenBuildRuns.add(pc.run);
+                  }
+                }
+                return m.tools.map(t => {
+                  const card = buildCardOf(t);
+                  if (!card || seenBuildRuns.has(card.run)) return null;
+                  seenBuildRuns.add(card.run);
+                  return <ApproveRun key={t.id} token={token} run={card.run} project={project} status={card.status} offer={card.offer} catchUp={card.run === catchUp} onOpen={onOpen} onNotice={n => queueNotice(n, conversationId)} />;
+                });
+              })()}
               {m.tools.map(t => { const a = t.structured?.approve as Record<string, unknown> | null | undefined;
                 return a && typeof a === 'object' && typeof a.project_id === 'string' && typeof a.workspace_id === 'string' && typeof a.wave_id === 'string'
                   ? <WaveCard key={t.id} token={token} binding={{ project_id: a.project_id, workspace_id: a.workspace_id, wave_id: a.wave_id }} /> : null; })}
@@ -1054,18 +1308,16 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
           ))}
           {!loading && !busy && !failed && messages.length && messages[messages.length - 1].role === 'user' ? (
             <div className="st-msg is-assistant st-failed is-neutral" role="status" data-testid="chat-dangling">
-              <p>No reply yet</p>
-              <p className="st-failed-sub">This message didn't get an answer.</p>
-              {messages[messages.length - 1].attachment || messages[messages.length - 1].files?.length ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Try again</button></div>}
+              <p>No reply</p>
+              {messages[messages.length - 1].attachment || messages[messages.length - 1].files?.length ? null : <div className="st-failed-row"><button type="button" className="cc-btn-quiet st-copy" onClick={resendLast}>Retry</button></div>}
             </div>
           ) : null}
           {failed ? (
             <div className="st-msg is-assistant st-failed" role="alert">
-              <p>Morpheus couldn't reply just now.</p>
-              <p className="st-failed-sub">Your message is kept.</p>
+              <p>Reply failed</p>
               <div className="st-failed-row">
-                <button type="button" className="cc-btn-quiet st-copy" onClick={retrySend} disabled={busy}>Try again</button>
-                {failed.text ? <CopyReply text={failed.text} label="Copy your message" word="Copy message" /> : null}
+                <button type="button" className="cc-btn-quiet st-copy" onClick={retrySend} disabled={busy}>Retry</button>
+                {failed.text ? <CopyReply text={failed.text} label="Copy message" word="Copy message" /> : null}
               </div>
             </div>
           ) : null}
@@ -1118,6 +1370,11 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
             </div>
           );
         })() : null}
+        <button type="button" className="st-attach-btn is-quiet" data-testid="generate-rest" disabled={!stageable || fillRunning} onClick={() => { void generateRest(); }}
+          title="Make a first picture of every cast member and place still missing one, then ask for the reference pictures"
+          style={{ width: 'auto', padding: '6px 12px', marginBottom: 8, fontSize: 12, borderRadius: 999 }}>
+          {fillRunning ? 'Making pictures…' : 'Generate the rest'}
+        </button>
         <form ref={form} className="splash-field st-composer" onSubmit={send}>
           <input ref={picker} type="file" multiple accept={ATTACH_ACCEPT} hidden data-testid="attach-input"
             onChange={e => { const list = Array.from(e.target.files ?? []); e.target.value = ''; addFiles(list); }} />
@@ -1139,15 +1396,124 @@ export function StudioRoom({ token, project, onOpen }: { token: string; project:
         </form>
       </section>
       <section className="st-panel" aria-label="Project views">
+        <div style={{ maxHeight: '58%', overflowY: 'auto', flexShrink: 0 }}>
+          <WorkspaceOverview
+            token={token}
+            projectName={name || v2Overview?.name || 'Untitled project'}
+            location={locationState.location}
+            involvement={locationState.involvement}
+            activityOpen={locationState.activityOpen}
+            detailsOpen={locationState.detailsOpen}
+            pendingSwitchPrompt={locationState.pendingSwitchPrompt}
+            dispatch={dispatchLocation}
+            outputs={roomWorkspaces.map((w): OverviewOutputSummary => ({
+              id: w.id,
+              name: w.name,
+              output: w.output,
+              stage: 'Preparing',
+            }))}
+            overviewData={v2Overview}
+            scorecardData={v2Scorecard}
+            busyAction={v2Busy}
+            onPatchTimePoint={async (cmd: PatchTimePointPayload) => {
+              await withV2Busy('patch-tp', () =>
+                studio(token, '/v2/story/patch-time-point', { method: 'POST', body: JSON.stringify(cmd) }),
+              );
+            }}
+            onLoadVoices={(cursor) => listHiggsfieldVoices(token, cursor)}
+            onGenerateAudioFirst={async (tpId, voice) => {
+              await withV2Busy('audio-first', () => generateAudioFirstForTp(token, project, tpId, voice));
+            }}
+            onUploadSuppliedAudio={async (payload) => {
+              await withV2Busy('supplied-audio', () => uploadSuppliedAudioForTp(token, project, payload));
+            }}
+            onSaveBalloonPatch={async (patch: ComicBalloonPatchItem) => {
+              await withV2Busy('balloon-patch', () =>
+                studio(token, '/v2/media/comic-balloon-patch', { method: 'POST', body: JSON.stringify(patch) }),
+              );
+            }}
+            onApplyAlertPatch={async (patch) => {
+              await withV2Busy('apply-patch', () => applyReferencePatchApi(token, project, { patch }));
+            }}
+            onSynthesizeStarterCards={async () => {
+              await withV2Busy('starter-cards', () => synthesizeStarterCards(token, project));
+            }}
+            onIntakeStory={async (payload) => {
+              await withV2Busy('intake', () => uploadStoryIntake(token, project, payload));
+            }}
+            onAdoptProposal={async (proposalId) => {
+              await withV2Busy('adopt-story', () => adoptStoryProposal(token, project, proposalId));
+            }}
+            onRunComprehend={async () => {
+              await withV2Busy('comprehend', () => runStoryComprehend(token, project, { proposalId: 'proposal_' + crypto.randomUUID().replaceAll('-', '') }));
+            }}
+            onBuildPrevis={async (plan) => {
+              await withV2Busy('spatial-build', () => buildSpatialPrevis(token, project, plan));
+            }}
+            onPatchScene={async (patch) => {
+              await withV2Busy('spatial-patch', () => patchSpatialScene(token, project, patch));
+            }}
+            onCheckScene={async () => {
+              await withV2Busy('spatial-check', () => checkSpatialScene(token, project));
+            }}
+            onRenderCaptures={async () => {
+              await withV2Busy('spatial-render', () => renderSpatialCaptures(token, project));
+            }}
+            onBuildStyleCollage={async () => {
+              await withV2Busy('style-collage', () => buildStyleCollage(token, project));
+            }}
+            onExifRestamp={async (payload) => {
+              await withV2Busy(`restamp-${payload.entityId}`, () => exifRestampReference(token, project, payload));
+            }}
+            onValidateCards={async () => {
+              await withV2Busy('validate-cards', () => validateOrthogonalCardsApi(token, project));
+            }}
+            onApproveVideoGate={async (payload) => {
+              await withV2Busy('video-gate', () => approveVideoGateApi(token, project, payload));
+            }}
+            onCompileShot={async (payload) => {
+              await withV2Busy('compile-shot', () => compileShotPacketApi(token, project, payload));
+            }}
+            onDispatchGenerate={async (payload) => {
+              await withV2Busy('generate', () => dispatchGenerationApi(token, project, payload));
+            }}
+            onPollGeneration={async (payload) => {
+              await withV2Busy('poll-gen', () => pollGenerationApi(token, project, payload));
+            }}
+            onBuildFlipbook={async () => {
+              await withV2Busy('flipbook', () => buildVoicedFlipbookApi(token, project));
+            }}
+            onRefreshScorecard={async () => {
+              await refreshV2();
+            }}
+            onAsk={ask}
+          />
+        </div>
         <Tabs className="st-tabs st-ptabs" label="Project view" prefix="st-tab-" items={PANEL_TABS} value={tab} controls={() => 'st-tabpanel'} onChange={setTab} />
         <div className="st-panel-body" role="tabpanel" id="st-tabpanel" aria-labelledby={'st-tab-' + tab}>
-          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} onDropPicture={dropPicture} /></div>
+          <div className="st-pane" hidden={!graphShown}><GraphPanel token={token} project={project} lens={locationState.location.lens} onLensChange={lens => dispatchLocation({ type: 'SELECT_LENS', lens })} onDropPicture={dropPicture} onRename={renameNode} onMerge={mergeNodes} onUnmerge={unmergeNode} onAddSource={() => picker.current?.click()} /></div>
           {seen.video ? (
             <div className="st-pane" hidden={!showing('video')}>
-              <EditorPanel token={token} project={project} onAsk={ask} />
+              <EditorPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
             </div>
           ) : null}
-          {seen.comic ? <div className="st-pane" hidden={!showing('comic')}><ComicPanel token={token} project={project} onAsk={ask} /></div> : null}
+          {seen.comic ? (
+            <div className="st-pane" hidden={!showing('comic')}>
+              <ComicPanel
+                token={token}
+                project={project}
+                workspaceId={activeWorkspaceId}
+                onWorkspaceChange={(id) => dispatchLocation({ type: 'SELECT_OUTPUT_WORKSPACE', outputWorkspaceId: id })}
+                onAsk={ask}
+              />
+            </div>
+          ) : null}
         </div>
       </section>
     </div>

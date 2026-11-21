@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TOOLS } from './pre-graph.mjs';
+import { activeBuildOf } from '../build-facts.mjs';
+import { approveRun } from '../pregraph-resume.mjs';
 
 const tool = name => TOOLS.find(t => t.name === name);
 
@@ -11,8 +13,8 @@ const TREATMENT = 'Julie waits in the kitchen while the rain keeps falling. '.re
 const IDEA = 'A woman waits for someone who never comes. It rains all night.';
 
 /** A fake chat ctx: records the calls the tools make and returns canned Story Atom-side answers. */
-function fakeCtx({ project = null, source = null, views = {}, overviews = {}, resume, message } = {}) {
-  const calls = { start: [], view: [], sa: [], resume: [], resumeRun: [] };
+function fakeCtx({ project = null, source = null, views = {}, overviews = {}, resume, message, startStatus, resumeStatus, staged = false } = {}) {
+  const calls = { start: [], view: [], sa: [], resume: [], resumeRun: [], promote: [] };
   return {
     calls,
     person: { id: 'person_1', email: 'nik@example.test' },
@@ -26,7 +28,13 @@ function fakeCtx({ project = null, source = null, views = {}, overviews = {}, re
     },
     async startPregraph(args) {
       calls.start.push(args);
-      return { run_id: 'run_abc', project_id: args.project_id ?? 'project_new' };
+      return { run_id: 'run_abc', project_id: args.project_id ?? 'project_new', ...(startStatus ? { status: startStatus } : {}),
+        ...(staged ? { staging_project_id: 'project_staging' } : {}) };
+    },
+    async promotePregraph(run_id, nodes) {
+      calls.promote.push([run_id, nodes]);
+      return { id: run_id, project: project ?? 'project_new', staging_project: 'project_staging', status: nodes ? 'awaiting_review' : 'done',
+        result: {}, promotion: { partial: Boolean(nodes), promoted_nodes: nodes ?? ['character_child'], copied: { nodes: 1 } } };
     },
     async pregraphView(id) {
       calls.view.push(id);
@@ -40,7 +48,7 @@ function fakeCtx({ project = null, source = null, views = {}, overviews = {}, re
     // Resume by run id answers like server.mjs resumePregraph (approved: false): the held run itself.
     async resumePregraph(id) {
       calls.resumeRun.push(id);
-      return { id, project: 'project_x', status: 'awaiting_approval' };
+      return { id, project: 'project_x', status: resumeStatus ?? 'awaiting_approval' };
     },
   };
 }
@@ -52,17 +60,60 @@ test('new project from pasted text starts unapproved and asks for Approve', asyn
   assert.deepEqual(ctx.calls.sa, []);
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.run_id, 'run_abc');
-  assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build your story.');
+  assert.equal(out.tell, 'Your story is ready to build. It starts as soon as the person says yes (the card\'s Approve button does the same).');
 });
 
-test('build_graph retries exactly one reported model task for its project and waits for Approve', async () => {
+test('a staged build reports its staging project, so the agent can review and correct that graph', async () => {
+  const ctx = fakeCtx({ startStatus: 'running', staged: true });
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
+  assert.equal(out.staging_project_id, 'project_staging');
+  assert.equal(out.project_id, 'project_new', 'the canonical project stays the address of the run');
+});
+
+test('promote: build_graph with run_id and promote promotes the reviewed staging graph, whole or by nodes', async () => {
+  const whole = fakeCtx({ project: 'project_open' });
+  const done = await tool('build_graph').handler(whole, { run_id: 'pg_11111111-1111-4111-8111-111111111111', promote: true });
+  assert.deepEqual(whole.calls.promote, [['pg_11111111-1111-4111-8111-111111111111', null]]);
+  assert.deepEqual(whole.calls.start, [], 'promoting starts no build');
+  assert.equal(done.status, 'done');
+  assert.equal(done.partial, false);
+  assert.match(done.tell, /in place/);
+
+  const partial = fakeCtx({ project: 'project_open' });
+  const part = await tool('build_graph').handler(partial, { run_id: 'pg_11111111-1111-4111-8111-111111111111', promote_nodes: ['character_child'] });
+  assert.deepEqual(partial.calls.promote, [['pg_11111111-1111-4111-8111-111111111111', ['character_child']]]);
+  assert.equal(part.partial, true);
+  assert.deepEqual(part.promoted_nodes, ['character_child']);
+  assert.match(part.tell, /now in your story/);
+  await assert.rejects(tool('build_graph').handler(fakeCtx(), { promote: true }), /promote_run_id_required/);
+});
+
+test('a conversationally launched build (start returns running) is told as building, never as a card press', async () => {
+  const ctx = fakeCtx({ startStatus: 'running' });
+  const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
+  assert.equal(out.status, 'running');
+  assert.match(out.tell, /being built/);
+  assert.doesNotMatch(out.tell, /Press Approve|card/);
+});
+
+test('a conversationally launched resume (resume returns running) is told as building, never as Continue building', async () => {
+  const ctx = fakeCtx({ resumeStatus: 'running' });
+  const out = await tool('build_graph').handler(ctx, { run_id: 'pg_11111111-1111-4111-8111-111111111111' });
+  assert.equal(out.status, 'running');
+  assert.equal(out.resume, true);
+  assert.match(out.tell, /being built/);
+  assert.doesNotMatch(out.tell, /Continue building|card/);
+});
+
+test('build_graph retries exactly one reported model task for its project and waits for the person\'s yes', async () => {
   const key = 'a'.repeat(64);
   const ctx = fakeCtx({ project: 'project_open' });
   const out = await tool('build_graph').handler(ctx, { project_id: 'project_open', retry_task_key: key });
   assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open', retry_task_key: key }]);
   assert.equal(out.status, 'awaiting_approval');
   assert.equal(out.retry_task_key, key);
-  assert.match(out.tell, /Press Approve/);
+  assert.match(out.tell, /says yes/);
+  assert.doesNotMatch(out.tell, /Press Approve/);
 });
 
 test('build_graph_status exposes only failed task ids and counts for the retry flow', async () => {
@@ -89,7 +140,7 @@ test('open empty project + pasted script: the script goes into that project and 
     run_id: 'run_abc',
     project_id: 'project_open',
     status: 'awaiting_approval',
-    tell: 'Your story is ready. Press Approve on the card to build your story.',
+    tell: 'Your story is ready to build. It starts as soon as the person says yes (the card\'s Approve button does the same).',
   });
 });
 
@@ -128,33 +179,36 @@ test('name without text, or text without name, is refused before any run starts'
   assert.deepEqual(ctx.calls.start, []);
 });
 
-test('a two-sentence idea is not built: needs_treatment, no run, no Story Atom call', async () => {
+test('a two-sentence idea is advisory (WP3): a card still waits for Approve, with a short_text warning', async () => {
   const ctx = fakeCtx();
   const out = await tool('build_graph').handler(ctx, { name: 'Rain', text: IDEA });
-  assert.deepEqual(out, {
-    status: 'needs_treatment',
-    tell: null,
-    note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.',
-  });
-  assert.deepEqual(ctx.calls.start, []);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.run_id, 'run_abc');
+  assert.equal(out.warnings.length, 1);
+  assert.equal(out.warnings[0].code, 'short_text');
+  assert.deepEqual(ctx.calls.start, [{ name: 'Rain', text: IDEA }]);
   assert.deepEqual(ctx.calls.sa, []);
 });
 
-test('an idea with a project open is not built either: the gate applies with or without a project', async () => {
+test('an idea with a project open is advisory too: the card is built on Approve, with the short_text warning', async () => {
   const ctx = fakeCtx({ project: 'project_open', overviews: { project_open: { time_points: 0 } } });
   const out = await tool('build_graph').handler(ctx, { text: IDEA });
-  assert.equal(out.status, 'needs_treatment');
-  assert.deepEqual(ctx.calls.start, []);
-  assert.deepEqual(ctx.calls.sa, []);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.warnings[0].code, 'short_text');
+  assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open', text: IDEA }]);
 });
 
-test('the gate counts words split on whitespace: 149 words is refused, 150 words is built', async () => {
+test('the word gate is advisory, counting words split on whitespace: 149 words warns, 150 words does not', async () => {
   const words = n => Array.from({ length: n }, (_, i) => 'word' + i).join('\n  ');
   const short = fakeCtx();
-  assert.equal((await tool('build_graph').handler(short, { name: 'Edge', text: words(149) })).status, 'needs_treatment');
-  assert.deepEqual(short.calls.start, []);
+  const warned = await tool('build_graph').handler(short, { name: 'Edge', text: words(149) });
+  assert.equal(warned.status, 'awaiting_approval');
+  assert.equal(warned.warnings[0].code, 'short_text');
+  assert.equal(short.calls.start.length, 1);
   const exact = fakeCtx();
-  assert.equal((await tool('build_graph').handler(exact, { name: 'Edge', text: words(150) })).status, 'awaiting_approval');
+  const clean = await tool('build_graph').handler(exact, { name: 'Edge', text: words(150) });
+  assert.equal(clean.status, 'awaiting_approval');
+  assert.equal(clean.warnings, undefined);
   assert.equal(exact.calls.start.length, 1);
 });
 
@@ -177,7 +231,7 @@ test('existing project_id starts that project and no new text is sent', async ()
   assert.deepEqual(ctx.calls.start, [{ project_id: 'project_abc' }]);
   assert.equal(out.project_id, 'project_abc');
   assert.equal(out.status, 'awaiting_approval');
-  assert.equal(out.tell, 'Your story is ready. Press Approve on the card to build your story.');
+  assert.equal(out.tell, 'Your story is ready to build. It starts as soon as the person says yes (the card\'s Approve button does the same).');
 });
 
 test('existing project falls back to the open project when project_id is omitted', async () => {
@@ -186,11 +240,11 @@ test('existing project falls back to the open project when project_id is omitted
   assert.deepEqual(ctx.calls.start, [{ project_id: 'project_open' }]);
 });
 
-test('no approval input is exposed and the model cannot approve', () => {
+test('no approval input is exposed: calling build_graph is the launch, approval is not a tool argument', () => {
   const params = tool('build_graph').params;
   assert.equal(params.properties.approved, undefined);
   assert.equal(params.properties.approve, undefined);
-  assert.match(tool('build_graph').description, /cannot approve/);
+  assert.match(tool('build_graph').description, /Calling launches; no card press/);
 });
 
 test('status mapping: each run status gets its plain sentence', async () => {
@@ -202,7 +256,7 @@ test('status mapping: each run status gets its plain sentence', async () => {
     ['failed', 'The build stopped before it finished. Do you want me to try again?'],
     ['expired', 'That card ran out, so nothing was built. Shall I put up a fresh one?'],
     ['declined', 'The build was declined, so nothing was built.'],
-    ['awaiting_approval', 'Your story is ready. Press Approve on the card to build your story.'],
+    ['awaiting_approval', 'Your story is ready to build. It starts as soon as the person says yes (the card\'s Approve button does the same).'],
   ];
   for (const [status, tell] of cases) {
     const ctx = fakeCtx({ views: { run_1: { run_id: 'run_1', status } } });
@@ -262,7 +316,7 @@ test('unfinished project (time points saved, living stage not completed): build_
   const out = await tool('build_graph').handler(ctx, { name: 'Julie', text: TREATMENT });
   assert.deepEqual(ctx.calls.resume, ['project_830']);
   assert.deepEqual(ctx.calls.start, []);
-  assert.deepEqual(out, { run_id: 'pg_resumed', project_id: 'project_830', status: 'awaiting_approval', resume: true, tell: 'Your story is ready to continue. Press Continue building on the card to pick it up where it stopped.' });
+  assert.deepEqual(out, { run_id: 'pg_resumed', project_id: 'project_830', status: 'awaiting_approval', resume: true, tell: 'Your story is ready to continue where it stopped. It picks up as soon as the person says yes (the card\'s Continue building button does the same).' });
 });
 
 test('unfinished project, project_id only (try again / continue): resumes the same project', async () => {
@@ -427,7 +481,7 @@ test('build_graph with run_id: the run is offered for the press (awaiting_approv
   const out = await tool('build_graph').handler(ctx, { run_id: 'pg_11111111-1111-4111-8111-111111111111' });
   assert.deepEqual(ctx.calls.resumeRun, ['pg_11111111-1111-4111-8111-111111111111']);
   assert.deepEqual(ctx.calls.start, []);
-  assert.deepEqual(out, { run_id: 'pg_11111111-1111-4111-8111-111111111111', project_id: 'project_x', status: 'awaiting_approval', resume: true, tell: 'Your story is ready to continue. Press Continue building on the card to pick it up where it stopped.' });
+  assert.deepEqual(out, { run_id: 'pg_11111111-1111-4111-8111-111111111111', project_id: 'project_x', status: 'awaiting_approval', resume: true, tell: 'Your story is ready to continue where it stopped. It picks up as soon as the person says yes (the card\'s Continue building button does the same).' });
 });
 
 test('build_graph with run_id while a build is in hand: already_building, the offer is not made', async () => {
@@ -443,7 +497,7 @@ test('a held resume: build_graph_status says Continue building, not Approve', as
   const views = { run_h: { run_id: 'run_h', project_id: 'project_830', status: 'awaiting_approval', awaiting_resume: true } };
   const out = await tool('build_graph_status').handler(fakeCtx({ views }), { run_id: 'run_h' });
   assert.equal(out.status, 'awaiting_approval');
-  assert.equal(out.tell, 'Your story is ready to continue. Press Continue building on the card to pick it up where it stopped.');
+  assert.equal(out.tell, 'Your story is ready to continue where it stopped. It picks up as soon as the person says yes (the card\'s Continue building button does the same).');
 });
 
 test('no tell the person can see says "graph" or carries a digit, whatever the status, the offer or the start', async () => {
@@ -492,21 +546,17 @@ test('from_message: an open empty project takes the message script as its source
   assert.equal(out.project_id, 'project_open');
 });
 
-test('from_message: a short pasted message gets the same needs_treatment answer, no run', async () => {
+test('from_message: a short pasted message is advisory (WP3): the card waits for Approve, with a short_text warning', async () => {
   const ctx = fakeCtx({ message: `Here's my script, build it: ${IDEA}` });
   const out = await tool('build_graph').handler(ctx, { name: 'Rain', from_message: true });
-  assert.deepEqual(out, {
-    status: 'needs_treatment',
-    tell: null,
-    note: 'Too short to build. Write the full treatment with the person first and build only after they approve it.',
-  });
-  assert.deepEqual(ctx.calls.start, []);
+  assert.equal(out.status, 'awaiting_approval');
+  assert.equal(out.warnings[0].code, 'short_text');
+  assert.deepEqual(ctx.calls.start, [{ name: 'Rain', text: IDEA }]);
 });
 
-test('from_message: a bare lead-in with no script is too short, not built', async () => {
+test('from_message: a bare lead-in with no script has no text at all, so it is refused before any run starts', async () => {
   const ctx = fakeCtx({ message: "Here's my script, build it:" });
-  const out = await tool('build_graph').handler(ctx, { name: 'Julie', from_message: true });
-  assert.equal(out.status, 'needs_treatment');
+  await assert.rejects(tool('build_graph').handler(ctx, { name: 'Julie', from_message: true }), /name_and_text_required/);
   assert.deepEqual(ctx.calls.start, []);
 });
 
@@ -529,9 +579,71 @@ test('text still works when from_message is absent, even with a message in the t
   assert.deepEqual(ctx.calls.start, [{ name: 'Julie', text: TREATMENT }]);
 });
 
-test('the build_graph tool JSON stays under the 13000-char cap with from_message', async () => {
+test('the build_graph tool JSON stays under the 13500-char cap with from_message', async () => {
   const { modelTools } = await import('../tools.mjs');
   const json = JSON.stringify(modelTools());
-  assert.ok(json.length < 13000, 'tool JSON length ' + json.length);
-  assert.match(json, /from_message: true for a script pasted in this message/);
+  // 13500 since Phase 7 (2026-11-10): the set_mode tool joined the list; same raise as tools.test.mjs.
+  assert.ok(json.length < 13500, 'tool JSON length ' + json.length);
+  assert.match(json, /from_message: a pasted script/);
+});
+
+test('a held script is named by attached: true alone: the descriptions never send the model off to invent an att_ id or fill text', async () => {
+  const { ATTACHED, ATTACHMENT } = await import('../tool-helpers.mjs');
+  assert.match(ATTACHED.description, /alone/i);
+  assert.match(ATTACHED.description, /no text/);
+  assert.match(ATTACHMENT.description, /only an id shown in a note/i);
+  assert.match(ATTACHMENT.description, /never make one up/i);
+  const { SYSTEM } = await import('../chat.mjs');
+  const system = SYSTEM('project_x');
+  assert.match(system, /Attached files: attached: true alone, unless a note shows an att_ id/);
+  assert.ok(!system.includes("pass the note's att_ id as attachment_id; never copy it"));
+});
+
+// chat-13 (Nik, D3): a yes in words always works. A build the Studio held on its own turn (awaiting_approval, launch in place) is
+// launched by build_graph on the person's own turn, through the same approveRun the card's optional press uses.
+test('a build held on a Studio-started turn launches when build_graph is called on the person\'s turn', async () => {
+  const id = 'pg_22222222-2222-4222-8222-222222222222';
+  const launched = [];
+  const state = { id, user: 'person_1', project: 'project_julie', status: 'awaiting_approval', source_hash: null, requested: 'x' };
+  state.launch = () => { launched.push(id); Object.assign(state, { status: 'running', started: 'now' }); };
+  const pregraphs = new Map([[id, state]]);
+  const activeBuild = () => activeBuildOf(pregraphs, 'person_1');
+  // server.mjs approveHeldPregraph: approveRun on the person's run; a Studio notice turn gets null (launches nothing).
+  const approveOnPersonTurn = async runId => {
+    const run = pregraphs.get(runId);
+    const decision = approveRun(run);
+    if (decision.error) throw new Error(decision.error);
+    return { id: run.id, project: run.project, status: run.status };
+  };
+  const base = fakeCtx({ project: 'project_julie' });
+  // The Studio's own turn: still held, nothing launched.
+  const notice = await tool('build_graph').handler({ ...base, activeBuild, approvePregraph: async () => null }, { run_id: id });
+  assert.equal(notice.status, 'already_building');
+  assert.deepEqual(launched, []);
+  // The person's yes in words: the chat calls build_graph with the held run's id, and the build launches once.
+  const out = await tool('build_graph').handler({ ...base, activeBuild, approvePregraph: approveOnPersonTurn }, { run_id: id });
+  assert.deepEqual(launched, [id]);
+  assert.equal(state.status, 'running');
+  assert.equal(out.status, 'running');
+  assert.equal(out.launched, true);
+  assert.match(out.tell, /being built/);
+  assert.doesNotMatch(out.tell, /Press|button|card/);
+  assert.deepEqual(base.calls.start, [], 'no second run starts');
+  assert.deepEqual(base.calls.resumeRun, [], 'no resume call: the held run itself launches');
+});
+
+test('a held build of the open project also launches when the person\'s yes comes as build_graph with the project or the script', async () => {
+  for (const input of [{ project_id: 'project_julie' }, { name: 'Julie', text: TREATMENT }]) {
+    const id = 'pg_33333333-3333-4333-8333-333333333333';
+    const state = { id, user: 'person_1', project: 'project_julie', status: 'awaiting_approval', source_hash: null, requested: 'x' };
+    let launches = 0;
+    state.launch = () => { launches += 1; state.status = 'running'; };
+    const pregraphs = new Map([[id, state]]);
+    const ctx = { ...fakeCtx({ project: 'project_julie' }), activeBuild: () => activeBuildOf(pregraphs, 'person_1'),
+      approvePregraph: async runId => { approveRun(pregraphs.get(runId)); return { id: runId, project: state.project, status: state.status }; } };
+    const out = await tool('build_graph').handler(ctx, input);
+    assert.equal(launches, 1);
+    assert.equal(out.status, 'running');
+    assert.deepEqual(ctx.calls.start, []);
+  }
 });

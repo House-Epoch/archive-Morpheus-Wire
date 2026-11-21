@@ -1,6 +1,7 @@
+import './test-fast-image-gate.mjs';   // first: no real 10 s image spacing in tests
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { foldCharacters } from './tool-helpers.mjs';
+import { foldCharacters, parentPlaces } from './tool-helpers.mjs';
 import { allIdentitiesNeeds } from './chat-tools/create-cover.mjs';
 
 const P = 'project_orchid_gambit';
@@ -97,4 +98,37 @@ test('the cover gate asks for one identity picture per identity, not per alias',
 test('the cover gate keeps the unfolded cast when the graph parents are unavailable', async () => {
   const r = await allIdentitiesNeeds(fakeCtx({ graphFails: true }), P);
   assert.equal(r.cast.length, CAST.length);
+});
+
+// Orchid's places as story_atom_node returns them: a room inside another place names it in fields.parent (Nik 2026-10-30: the graph
+// shows "not the nested only the parent").
+const PLACES = [
+  ['lu_xian_pavilion', 'LU XIAN PAVILION', null], ['lu_xian_pavilion_grand_hall', 'Lu Xian Pavilion - Grand Hall', 'location_lu_xian_pavilion'],
+  ['grand_hall', 'Grand Hall', 'location_lu_xian_pavilion'], ['lin_s_flower_shop', "Lin's Flower Shop", null],
+  ['lin_s_shed', "Lin's shed", 'location_lin_s_flower_shop'], ['quay', 'QUAY', ''],
+].map(([id, name, parent]) => ({ id: 'location_' + id, name, kind: 'locations', fields: parent === null ? {} : { parent } }));
+
+test('parentPlaces keeps only the places with no parent, in list order; a failed read keeps the place', () => {
+  const kept = parentPlaces(PLACES, p => p);
+  assert.deepEqual(kept.map(p => p.name), ['LU XIAN PAVILION', "Lin's Flower Shop", 'QUAY']);
+  assert.deepEqual(parentPlaces(PLACES, () => null).length, PLACES.length);
+  assert.deepEqual(parentPlaces(undefined, p => p), []);
+});
+
+test('the identity gate asks for pictures of the parent places only, never the rooms inside them', async () => {
+  const r = await allIdentitiesNeeds(fakeCtx({ nodes: [...CAST, ...PLACES] }), P);
+  assert.deepEqual(r.locations.map(l => l.name), ['LU XIAN PAVILION', "Lin's Flower Shop", 'QUAY']);
+  assert.deepEqual(r.missing_locations, ['LU XIAN PAVILION', "Lin's Flower Shop", 'QUAY']);
+  assert.ok(!r.needs.some(n => /Grand Hall|shed/.test(n)), r.needs.join(' | '));
+  const done = await allIdentitiesNeeds(fakeCtx({ nodes: [...CAST, ...PLACES], pictured: [...CANON_IDS, 'location_lu_xian_pavilion', 'location_lin_s_flower_shop', 'location_quay'] }), P);
+  assert.equal(done.ready, true);
+});
+
+test('the references check asks about the most used top-level place, never a room inside it', async () => {
+  const { referencesNeeds } = await import('./chat-tools/create-cover.mjs');
+  // The Grand Hall is used most but sits inside the pavilion; the pavilion has no words and no picture.
+  const places = PLACES.map(p => ({ ...p, time_points: p.id === 'location_grand_hall' ? 40 : p.id === 'location_lu_xian_pavilion' ? 20 : 1 }));
+  const needs = await referencesNeeds(fakeCtx({ nodes: [...CAST, ...places], pictured: CANON_IDS }), P);
+  assert.ok(!needs.some(n => /Grand Hall/.test(n)), needs.join(' | '));
+  assert.ok(needs.some(n => /LU XIAN PAVILION/.test(n)), needs.join(' | '));
 });

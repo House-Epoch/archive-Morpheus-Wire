@@ -114,14 +114,16 @@ test('turn logs are structured lines with ids, status and timing, and never carr
   await runChatTurn({ ...base(store), text: MSG, callModel: async () => script.shift(), log });
   const lines = raw.map(l => JSON.parse(l));
   // The store-time guard logs its decision for the reply (N47): the path and the fixes, never the text.
-  assert.deepEqual(lines.map(l => l.event), ['turn_start', 'model_call', 'tool_call', 'model_call', 'reply_guard', 'turn_end']);
+  assert.deepEqual(lines.map(l => l.event), ['turn_start', 'history_window', 'model_call', 'tool_call', 'model_call', 'reply_guard', 'turn_end']);
   const turnStart = lines[0];
   assert.equal(turnStart.person, 'u-turn');
   assert.equal(turnStart.project, P);
   assert.match(turnStart.turn_id, /^[0-9a-f-]{36}$/);
-  assert.equal(lines[1].model, 'luna-test');
-  assert.equal(lines[2].tool, 'projects');
-  assert.equal(lines[2].status, 'ok');
+  // The history_window line counts what of the stored chat this call can see; no answer text, counts only.
+  assert.equal(lines[1].shown_answers + lines[1].dropped_answers, lines[1].settled_answers);
+  assert.equal(lines[2].model, 'luna-test');
+  assert.equal(lines[3].tool, 'projects');
+  assert.equal(lines[3].status, 'ok');
   assert.equal(lines.at(-1).status, 'completed');
   // Every line carries the same turn id.
   assert.deepEqual([...new Set(lines.map(l => l.turn_id))], [turnStart.turn_id]);
