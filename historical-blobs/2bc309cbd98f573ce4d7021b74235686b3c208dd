@@ -1,0 +1,128 @@
+# Morpheus editor and unified media agent review
+
+**Status:** current planning packet. LS-DEC-0036 records the full-editor and single-agent product requirements. LS-DEC-0037 records operation on the active cut. Detailed structures, tool inventory, operational policies and acceptance cases remain review candidates subject to A07/S01 and the implementation freeze gate.
+
+**Authority:** [decision register](../authority/decision-register.md), [active architecture](../authority/active-planning-reconciliation.md), [media declarations/jobs](media-job-review.md), and [implementation freeze gate](../authority/implementation-freeze-gate.md).
+
+## 1. Product and agent scope
+
+Morpheus Wire / SHOW is a full editable video/media production workspace with one unified, specialized Morpheus media agent. Users operate the editor directly. The agent plans and operates the admitted editing, inspection, generation and production toolset within the user's objective, permissions, scope and budget.
+
+The Morpheus agent works on the **active cut**. The shared accepted production document is available to both the human editor and the media agent. An alternate-cut capability may be specified separately; direct active-cut operation is the selected agent workflow.
+
+One unified creative controller may use multiple model calls, deterministic editor services, render workers and provider adapters. Worker concurrency and executor lifecycle belong to the service contracts. The admitted tool catalog, verified grants and spending authorization determine the agent's available capabilities.
+
+The agent consumes authorized WORLD/context information and exact production/editor context. The accepted production revision defines the current cut. Durable job records define execution outcomes. Context caches and the agent's conversation retain their respective explanatory roles.
+
+Lucid Lines has separately scoped writing/co-authoring agents. Roll Ignition has separately scoped GM and character controllers. Shared context delivery, knowledge/graph services and typed protocols preserve those role boundaries.
+
+## 2. State domains and persistence responsibilities
+
+| Domain | Meaning and owner | Mutation boundary |
+|---|---|---|
+| WORLD and chronology | Shared fictional facts, events, exact state and applicability under WORLD/domain contracts | Existing admission and Commit Service contracts |
+| SHOW production document | Authored arrangement and treatment of media under SHOW's editor domain | Shared typed editor commands through an authorized local persistence boundary; exact schema/writer mapping remains open |
+| Execution/artifacts | Media-job attempts, provider receipts, verified bytes, assessments and lineage under job/asset authorities | Operational job, asset publication and adoption contracts |
+| Interface state | Selection, playhead, zoom and view preferences | UI-state contract; exact persistence policy remains open |
+
+Production arrangement is durable authored information. Its exact persisted revision is consumed by the agent, UI, preview and exporter. Authored cuts, timing, chosen takes and treatments survive reopening through that declared persistence boundary.
+
+Presentation order and WORLD event chronology are separate axes. Reordering a shot changes its production placement. A WORLD chronology change uses the corresponding authorized domain operation.
+
+A source video and a placed instance have separate identities. Two placements may use the same immutable asset with different source ranges and production positions. Revising an edit decision creates a production revision while retaining immutable source media.
+
+## 3. Shared human and agent operation surface
+
+Four interaction families use their own contracts:
+
+| Family | Meaning | Examples for capability review |
+|---|---|---|
+| Interface/view interaction | View/control state or query governed by the UI contract | Selection, playhead scrub, zoom, inspect |
+| Editor command | Declared change to authored production at an exact base revision | Trim, split, move, replace, volume/property change |
+| Generation job | Admitted media creation/transformation producing an operational outcome and identified assets | Generate an image/clip, edit existing media bytes using ingredients |
+| Render/export job | Artifact from a pinned production snapshot and exact dependencies | Render a preview artifact, export a sequence |
+
+These are candidate operation families; the first-release command and capability inventory remains to be scoped. Each family has explicit input/result/error boundaries where applicable. Supported ordinary playback uses the UI/preview contract.
+
+Candidate command flow:
+
+```text
+Human editor action OR Morpheus agent decision
+    -> typed operation at an exact production revision
+    -> capability, scope, reference and permission validation
+    -> owning editor service or admitted job execution
+    -> durable outcome and revision correspondence
+    -> shared UI, agent, preview and export views
+```
+
+The producer declares the operation. The system validates and executes the admitted meaning. Equivalent human and agent operations use the same contract and independently checked authorizations. Supported manual editing runs without an LLM call.
+
+The candidate agent loop is observe authorized context, plan, declare, inspect the durable result, assess, then continue within the grant. An optional concise decision explanation provides operational rationale without requiring hidden model reasoning.
+
+The candidate assignment contract captures production and sequence identities. Each mutation binds its exact observed base revision and affected object identities. Conversational references such as 'this clip' resolve against an explicitly captured selection of stable IDs and revision. Switching UI selection preserves an existing assignment and submitted command's bindings. Changing the assignment target requires an explicit scope update. Unsupported operations and ambiguous selections produce structured results for the producer.
+
+## 4. Candidate tool and surface inventory
+
+The following is the capability review agenda. Exact first-release scope remains open.
+
+| Capability family | Specification work |
+|---|---|
+| Media browser/import | Asset identity, supported formats, metadata/provenance, missing files, relinking and reference binding |
+| Storyboard/shot planning | Mapping exact scenes/beats/events to shots, panels and candidate takes; source applicability |
+| Timeline/composition editor | Sequences, tracks/layers, placed clip instances, source ranges, trim/split/move/replace, gaps/overlaps and grouped edits |
+| Inspector/preview | Selected properties, playback/scrub, audio synchronization, proxy quality and exact source/revision correspondence |
+| AI/API tools | Image/video generation and editing, supporting media tools, capability negotiation, job status, costs and approvals |
+| Sound/text/effects | First-release audio, voice, titles/captions, transitions, transforms, effects, nested sequences and keyframe scope; parameter and timing semantics |
+| Agent surface | Objective, selection/scope, direct-operation grants, review displays, pause/cancel/takeover and visible outcomes |
+| Export/reopen | Exact production snapshot, dependency closure, export profile, progress, output verification, save and recovery |
+
+Each admitted function requires input/output/error contracts, permitted producers, a semantic owner, a permitted writer, versioning, persistence, invariants and failure/retry/recovery rules. The shared tool catalog exposes admitted capabilities to both UI and agent. Unsupported capabilities have explicit outcomes.
+
+Record an included/deferred decision and exact behavior for each capability before treating it as a release requirement. Release scoping retains the user's full editable workbench product requirement. Multitrack audio/video, effects/keyframes, transitions, titles/captions and nested sequences remain review topics pending those decisions.
+
+## 5. Candidate revision, concurrency and recovery requirements
+
+Editor commands name the exact production base and affected clip/track/sequence identities. Stale commands receive structured rejection and current revision correspondence. The producer re-observes and submits a new command when appropriate. Preview-only edits, batch atomicity, the exact concurrency policy and undo/redo semantics require field-level closure.
+
+A retry with the same command identity and semantic fingerprint returns the recorded outcome or unresolved state. Changed meaning requires a new declaration/admission. This correspondence prevents duplicate trims or insertions.
+
+Agent pause, task cancellation, and cancellation/completion of an already dispatched provider job are distinct operations. Each needs a declared owner, state transitions and recovery behavior.
+
+Generated media is first an identified asset. Its insertion/replacement in the active cut uses a separate editor command against the exact production revision and destination identity. A prior delegation may authorize that command without another manual approval per step; current permissions, budgets and user constraints still apply.
+
+If a destination shot is deleted or changed during generation, retain successfully collected verified media and job/lineage evidence under the asset-retention policy. Reject the obsolete insertion/replacement and return an explicit conflict to the producer. The deleted clip remains deleted and newer human work is preserved. Generation completion and edit acceptance remain separate facts. The agent may re-observe and submit a new permitted command; exact retention and conflict-result schemas remain open.
+
+Persistence preserves production revisions, command/outcome correspondence, asset dependencies and relevant job links in the declared local store. Exact record/transaction schemas and writer mapping remain open. Recovery classifies state from durable authoritative records. External uncertainty follows the existing provider reconciliation contract.
+
+Preview and export consume a declared production snapshot and exact dependencies. Subsequent editing creates later production revisions while an already submitted export retains its original bindings. Frame-rate/timebase, source-media timing, WORLD-time mapping, precision, variable-frame-rate handling, audio sync and proxy/final-render correspondence require explicit contracts.
+
+## 6. Acceptance cases for implementation after freeze
+
+These are authored requirements. Runtime execution evidence is recorded separately.
+
+| Case | Required outcome |
+|---|---|
+| Agent receives an authorized active-cut editing assignment | Permitted commands target the same accepted production through the shared validation boundary |
+| User switches to another sequence while a job is pending | Existing assignment and submitted commands retain their explicitly captured production/sequence bindings |
+| User and agent request an equivalent trim under equivalent grants | Same validation and resulting production meaning |
+| Same source asset appears twice | Editing one placement preserves the other placement and immutable source bytes |
+| User edits after the agent reads a production revision | Structured stale-write rejection preserves newer work |
+| Selection changes while an agent operation is pending | The submitted operation retains its explicitly bound target |
+| An editor command is redelivered | Recorded correspondence prevents duplicate application |
+| Generation completes after its destination clip changes | Output remains an identified asset; insertion/replacement is separately validated |
+| Generation completes after the destination clip was deleted | Verified output and lineage are retained under policy; stale insertion/replacement is explicitly rejected and the clip remains deleted |
+| Shot order changes in the editor | Production order changes; WORLD chronology retains its existing revision unless separately authorized |
+| Agent or network becomes unavailable | Supported local manual editing remains usable; external-job uncertainty is represented |
+| Application closes after an edit | Reopening restores the committed production and command outcomes |
+| Export runs while the user continues editing | Export retains its declared production revision and dependencies |
+| User scrubs the playhead | UI state changes under its contract; no generation job is inferred from that interaction |
+
+## 7. Remaining implementation prerequisites
+
+Start with the production document: sequence/track/clip identity, source range versus production placement, timing and source bindings. Then specify each editor operation and interaction surface, including human/agent conflicts and takeover. Bind AI jobs to explicit selection, placement and review commands. Close preview/export, local writer/persistence, undo, cancellation and recovery with acceptance fixtures.
+
+The first production-document walkthrough follows one source asset used in two clip instances on the active cut. Define each source interval and sequence placement, a user or agent trim affecting only one instance, the saved revision and receipt, and what reopening restores. This remains a proposed acceptance-design exercise. Exact timing, permitted writer, persistence/transaction mapping and command shapes require resolution before implementation.
+
+Continue WRITE document/outline/agent interaction review and LIVE mechanical review against the same context, authority and persistence contracts. Each consumed boundary requires an exact frozen schema/version, producer-consumer agreement, failure behavior and executed evidence before its implementation gate closes.
+
+**Change classification:** compatible documentation reconciliation of the current SHOW/A07 planning packet. The active-cut decision remains LS-DEC-0037; detailed machine contracts remain gated. Scope is planning review and documentation publication. Runtime implementation, data/schema migration, paid execution, deployment, merge and release actions require separate authorization. Decision provenance and source comparison material are maintained in the decision register and [audit records](../verification/active-context-review.md).
