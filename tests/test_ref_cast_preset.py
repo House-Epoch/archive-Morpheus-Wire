@@ -48,7 +48,7 @@ def _bridal() -> SimpleNamespace:
 def test_ref_cast_template_still_holds_the_studio_preset() -> None:
     text = read_prompt_module("shared/R_templates/ref_cast.md")
     assert "White gray gradient background fullbody" in text
-    assert "safe undergarments" in text
+    assert "minimal neutral clothing" in text
     assert "change the outfit of the entity" in text
 
 

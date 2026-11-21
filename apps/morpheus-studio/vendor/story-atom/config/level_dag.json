@@ -1,0 +1,53 @@
+{
+  "version": "2026-10-19",
+  "source": "docs/samo/12-master-plan-board-verbatim.md, section LEVEL DAG (board node 231:3006). born_from lists every arrow child -> parent exactly as drawn. Arrows into TIME POINTS are the root links (time_points[]), not born_from.",
+  "roots": "time_points",
+  "time_points_optional": ["genre", "theme"],
+  "kinds": {
+    "time":               { "level": 1, "label": "Time",               "id_prefix": "time",               "born_from": [], "description": "When story elements exist, occur, change and are known; the navigation spine." },
+    "space":              { "level": 1, "label": "Space",              "id_prefix": "space",              "born_from": [], "description": "The spatial dimension every place, position and movement in the story sits in." },
+    "genre":              { "level": 1, "label": "Genre",              "id_prefix": "genre",              "born_from": [], "description": "Conventions and expectations shaping what the story can become." },
+    "theme":              { "level": 1, "label": "Theme",              "id_prefix": "theme",              "born_from": [], "description": "Underlying meaning, ideas and thematic direction." },
+
+    "setting":            { "level": 2, "label": "Setting",            "id_prefix": "setting",            "born_from": ["space", "time"], "description": "The general circumstances and environment in which the story takes place." },
+    "era":                { "level": 2, "label": "Era",                "id_prefix": "era",                "born_from": ["time"], "description": "The historical or fictional period and its recognizable context." },
+    "principles":         { "level": 2, "label": "Principles",         "id_prefix": "principle",          "born_from": ["genre", "theme"], "description": "The defining rules of reality: laws, powers, deities, traditions and other governing constraints." },
+    "tone":               { "level": 2, "label": "Tone",               "id_prefix": "tone",               "born_from": ["genre", "theme"], "description": "The story's emotional and expressive register." },
+    "story_time":         { "level": 2, "label": "Story Time",         "id_prefix": "story_time",         "born_from": ["time"], "description": "The order of telling: flashbacks, jumps and parallel lanes of occurrences." },
+    "time_of_day":        { "level": 2, "label": "Time of Day",        "id_prefix": "time_of_day",        "born_from": ["time"], "description": "When in the day a moment happens; set only when stated, holds until the next stated change." },
+
+    "world":              { "level": 3, "label": "World",              "id_prefix": "world",              "born_from": ["setting", "era", "principles"], "description": "The established reality emerging from the foundations." },
+    "culture":            { "level": 3, "label": "Culture",            "id_prefix": "culture",            "born_from": ["world"], "description": "Social customs, traditions, values and shared practices within the world." },
+    "existence":          { "level": 3, "label": "Existence",          "id_prefix": "existence",          "born_from": ["world", "principles"], "description": "What categories of things and beings can exist." },
+    "advancements":       { "level": 3, "label": "Advancements",       "id_prefix": "advancement",        "born_from": ["era", "world"], "description": "Development of technologies, crafts, infrastructure and capabilities." },
+    "events":             { "level": 3, "label": "Events",             "id_prefix": "event",              "born_from": ["story_time", "world"], "description": "Occurrences and changes anchored to time." },
+
+    "characters":         { "level": 4, "label": "Characters",         "id_prefix": "character",          "born_from": ["culture", "events", "characters"], "description": "Individuals or collective beings who act, speak, want or are acted upon." },
+    "locations":          { "level": 4, "label": "Locations",          "id_prefix": "location",           "born_from": ["setting", "world"], "description": "The places where story moments occur, including places nested inside other places." },
+    "props":              { "level": 4, "label": "Props",              "id_prefix": "prop",               "born_from": ["advancements", "culture"], "description": "Physical objects that are seen, held, used or matter to the story." },
+    "factions":           { "level": 4, "label": "Factions",           "id_prefix": "faction",            "born_from": ["culture", "world"], "description": "Groups, organizations, families or alliances bound by shared identity, loyalty or purpose." },
+    "narratives":         { "level": 4, "label": "Narratives",         "id_prefix": "narrative",          "born_from": ["story_time", "events"], "description": "Threads of related events the story follows over time." },
+    "information":        { "level": 4, "label": "Information",        "id_prefix": "information",        "born_from": ["events"], "description": "Secrets and facts: what is known, by whom, and from which time point." },
+
+    "goals":              { "level": 5, "label": "Goals",              "id_prefix": "goal",               "born_from": ["characters"], "description": "Desired outcomes of characters or other actors." },
+    "conflicts":          { "level": 5, "label": "Conflicts",          "id_prefix": "conflict",           "born_from": ["characters", "factions"], "description": "Opposition between incompatible forces, conditions, desires or states." },
+    "arcs":               { "level": 5, "label": "Arcs",               "id_prefix": "arc",                "born_from": ["characters", "narratives"], "description": "Development and change across time." },
+    "plot":               { "level": 5, "label": "Plot",               "id_prefix": "plot",               "born_from": ["narratives", "events"], "description": "The arranged causal and dramatic progression of events." },
+    "perspective":        { "level": 5, "label": "Perspective",        "id_prefix": "perspective",        "born_from": ["characters", "narratives"], "description": "Whose knowledge and interpretation are represented, including Viewer (background, unknowing, knowing, subjective)." },
+    "narrator":           { "level": 5, "label": "Narrator",           "id_prefix": "narrator",           "born_from": ["characters", "narratives"], "description": "Who tells the story and how reliable they are." },
+    "relationships":      { "level": 5, "label": "Relationships",      "id_prefix": "relationship",       "born_from": ["characters", "factions"], "description": "Relationships among story entities, established and changing at particular times." },
+    "motifs":             { "level": 5, "label": "Motifs",             "id_prefix": "motif",              "born_from": ["theme", "narratives"], "description": "Recurring images, objects, phrases or symbols that carry meaning." },
+    "character_interior": { "level": 5, "label": "Character Interior", "id_prefix": "character_interior", "born_from": ["characters", "information"], "description": "A character's inner life: beliefs, fears, wounds and drives." },
+
+    "color":              { "level": 6, "label": "Color",              "id_prefix": "color",              "born_from": ["genre", "tone"], "description": "The palette and use of color expressing mood, meaning and identity." },
+    "media_style":        { "level": 6, "label": "Media Style",        "id_prefix": "media_style",        "born_from": ["genre"], "description": "The visual or presentational form the story is rendered in." },
+    "sound":              { "level": 6, "label": "Sound",              "id_prefix": "sound",              "born_from": ["tone", "locations"], "description": "Audible expression: environmental sound, effects, music and silence." },
+    "ambience":           { "level": 6, "label": "Ambience",           "id_prefix": "ambience",           "born_from": ["locations", "tone"], "description": "Time-dependent sensory atmosphere of a moment." },
+    "wardrobe":           { "level": 6, "label": "Wardrobe",           "id_prefix": "wardrobe",           "born_from": ["characters", "culture", "factions"], "description": "A distinct outfit: what characters wear and how they look." },
+    "camera":             { "level": 6, "label": "Camera",             "id_prefix": "camera",             "born_from": ["perspective"], "description": "Framing, shot size and camera placement that express a moment." },
+    "action":             { "level": 6, "label": "Action",             "id_prefix": "action",             "born_from": ["characters", "locations"], "description": "What happens on screen in a moment, including how bodies, objects and camera move." },
+    "dialogue":           { "level": 6, "label": "Dialogue",           "id_prefix": "dialogue",           "born_from": ["characters", "relationships"], "description": "A line of speech or on-screen text, exact words as written." },
+    "narrative_voice":    { "level": 6, "label": "Narrative Voice",    "id_prefix": "narrative_voice",    "born_from": ["narrator", "tone"], "description": "How the telling is delivered: the narrator's voice, register and style." },
+    "progression":        { "level": 6, "label": "Progression",        "id_prefix": "progression",        "born_from": ["plot", "arcs", "conflicts", "relationships", "perspective"], "description": "A point that moves a plot, arc, conflict, relationship or viewer perspective forward." }
+  }
+}

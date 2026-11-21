@@ -1,6 +1,6 @@
 """Story Atom execution spine and native authored-graph adapter.
 
-The vendored story-atom pipeline (``vendors/story_atom``) executes only as a
+The vendored story-atom pipeline (``skills/story_atom/engine``) executes only as a
 subprocess (never imported); its per-project ``project_graph*.json`` package is
 the authored graph consumed by Morpheus. The deterministic fixture engine used
 by unit tests lives in ``pipeline.storyatom.testing``. Translation helpers

@@ -1,3 +1,0 @@
--- Historical production migration ledger alias. The schema change is kept in
--- 20260914160000_ms_spend_auth_purpose_limit_per_target.sql. This record preserves the version that was
--- also entered in the hosted Supabase migration history; do not replay it.

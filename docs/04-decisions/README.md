@@ -15,18 +15,6 @@ instructions and operation-specific reviewed contracts take precedence.
   *Standing: active.* `pipeline/phase_schedule.py` still carries the retired v5
   ladder as display metadata only.
 
-- **ADR-002 Supabase is the only durable state** (2026-09-03). Anything a second
-  request, pod or process must see lives in Postgres or Storage; pod disk is a
-  rebuildable per-attempt cache.
-  *Standing: active.* See Reliability Contract rule 9.
-
-- **ADR-003 Gateway reads, worker writes, no sidecar** (2026-09-03). The gateway
-  is a stateless edge; the worker is the only process that renders, authors or
-  writes project state.
-  *Standing: DRIFTED.* A `web/sidecar_*` process family (~40 modules) now
-  exists and does project reads/writes. This ADR no longer describes the
-  runtime; treat citations as historical until re-adjudicated.
-
 - **ADR-004 Verifiers are advisory** (2026-09-01). Whisper checks, Story Atom
   problem reports and continuity validators annotate and offer re-roll; they
   never fail a job, delete a paid artifact, or hold a project at
@@ -43,12 +31,18 @@ instructions and operation-specific reviewed contracts take precedence.
 - **ADR-006 Retire v5 authoring and the prompt library** (2026-09-03). Delete
   the in-process authoring engines, Stage 0–7 orchestrator, v3/v5 graph
   packages, and the `agent_prompts/` role library.
-  *Standing: PARTIAL.* v5 engines are gone; `agent_prompts/` survives as the
-  versioned Director-prompt release library (`ms.director-semantics-2.0.x`,
-  `ms.directors-1.x`, `ms.frame-director-turn-*`) loaded by
-  `pipeline/directing/prompts.py`. Static source-search absence does not establish
-  that an immutable release is unused by durable runs or cold recovery; inspect
-  those references before retiring a release.
+  *Standing: PARTIAL → SUPERSEDED AS A LOADER (2026-10-11).* v5 engines are
+  gone; the runtime loader `pipeline/directing/prompts.py` no longer exists, so
+  the release library (`ms.director-semantics-2.0.x`, `ms.directors-1.x`,
+  `ms.frame-director-turn-*`) was confirmed orphaned by source search and by the
+  missing loader. The two live agent packs (`frame_director_agent`,
+  `video_director_agent`) are folded into the skills as the operative doctrine —
+  `skills/frame_director/prompts/frame_director_agent/` and
+  `skills/video_director/prompts/video_director_agent/` — with
+  `tests/test_skill_prompt_packs.py` keeping the copies byte-exact.
+  `agent_prompts/` is retained as an immutable historical archive (immutable
+  releases may still be referenced by durable runs or cold recovery); no runtime
+  code reads it, and new doctrine lands in the skills, not here.
 
 - **ADR-007 SpatialLang lane removed** (2026-09-03). The SpatialLang/native3d
   previz lane, `vendors/spatial_lang`, and pin checks are removed; only the
@@ -72,11 +66,6 @@ instructions and operation-specific reviewed contracts take precedence.
   before a wave runs; `project_graph.json` is Story Atom's projection.
   *Standing: active.*
 
-- **ADR-011 One runtime architecture** (2026-09-10). Local, staging and
-  production are placements of one architecture; a local Generate click means
-  the same thing as production. No local-only execution path.
-  *Standing: active* (`core/local_execution.py`).
-
 - **ADR-012 Comic panel and page direction** (2026-09-10). Comics are not a
   film pipeline with pages for frames; `chr_` stays the canonical spine.
   *Standing: active.*
@@ -92,3 +81,18 @@ instructions and operation-specific reviewed contracts take precedence.
 - **ADR-014 Progressive Studio project journey** (2026-09-10). The project
   workspace gets one bounded exception to ADR-005 for owner-directed creative
   navigation. *Standing: active.*
+
+- **ADR-015 One shared source coordinate authority** (affirmed 2026-10-09).
+  Every text input is extracted, normalized and persisted on Story Atom's
+  existing fixed-width source grid. The grid digest identifies the source
+  revision; coordinates use the existing 1-based row/column grammar with
+  inclusive boundaries. Dialogue extraction emits only validated `extent`
+  coordinates, speaker and context. Runtime code resolves those coordinates to
+  exact source text and owns the canonical `dlg_` line, receipt and downstream
+  tag lookup. Model-emitted `source_quote` or `line` must never become canonical
+  DLG text. DLGX remains the separate creative rewrite stage. Do not create a
+  dialogue-only source store or replace this contract through broad rollback.
+  *Standing: active owner invariant.* Story Atom intake/grid and coordinate
+  readers remain the shared owners. Restoration of the dialogue producer and
+  its full The Last Fall acceptance proof are in progress; incomplete provider
+  receipts and accepted per-node writes remain preserved.

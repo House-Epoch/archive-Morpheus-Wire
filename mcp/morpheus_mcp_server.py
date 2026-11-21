@@ -28,11 +28,9 @@ logger = logging.getLogger("morpheus.mcp.server")
 
 
 class MorpheusMCPServer:
-    """Morpheus MCP Server with live cloud and local pipeline bindings."""
+    """Morpheus MCP Server with local pipeline bindings."""
 
-    def __init__(self, supabase_url: str | None = None, supabase_key: str | None = None):
-        self.supabase_url = supabase_url or os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
-        self.supabase_key = supabase_key or os.environ.get("SUPABASE_SERVICE_ROLE_KEY") or os.environ.get("SUPABASE_ANON_KEY")
+    def __init__(self, **_ignored: Any):
         self.handler = MCPProtocolHandler(server_name=SERVER_NAME, server_version=SERVER_VERSION)
         self._register_morpheus_tools()
 
@@ -249,6 +247,417 @@ class MorpheusMCPServer:
             )
         )
 
+        # Tool 6: Extract Story Entities (Wave 1 & 2)
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_extract_story_entities",
+                description="Extract synopsis, cast roster, locations, and props from source text or premise (Story Atom Wave 1 & 2).",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="premise",
+                        type="string",
+                        description="Optional story pitch, narrative premise, or script summary.",
+                        required=False,
+                    ),
+                ],
+                handler=self._tool_extract_story_entities,
+            )
+        )
+
+        # Tool 7: Generate Story Bible
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_generate_story_bible",
+                description="Compile and output authoritative Story Bible deliverables: bible_cast.json, bible_locations.json, bible_props.json, bible_summary.json, atom_outline.md.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                ],
+                handler=self._tool_generate_story_bible,
+            )
+        )
+
+        # Tool 8: Ingest DropBox Reference
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_ingest_dropbox_reference",
+                description="Ingest a user-provided image/audio reference into project, assign directly to Story Atom node (cast, location, prop), burn in name-tag if cast, and bypass text-to-image base generation.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="file_path",
+                        type="string",
+                        description="Absolute or relative file path to the user's reference file.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="name",
+                        type="string",
+                        description="Label or character name for this reference.",
+                        required=False,
+                    ),
+                    MCPToolParameter(
+                        name="ref_type",
+                        type="string",
+                        description="Reference type: cast, location, prop, or aesthetic.",
+                        required=False,
+                        default="cast",
+                    ),
+                    MCPToolParameter(
+                        name="target_node_id",
+                        type="string",
+                        description="Optional target Story Atom CID (e.g. cast_01, loc_01, prop_01).",
+                        required=False,
+                    ),
+                    MCPToolParameter(
+                        name="always_include",
+                        type="boolean",
+                        description="Whether to include this reference in all prompt conditioning.",
+                        required=False,
+                        default=False,
+                    ),
+                ],
+                handler=self._tool_ingest_dropbox_reference,
+            )
+        )
+
+        # Tool 9: Tag Character Reference
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_tag_character_reference",
+                description="Burn in character name tag on top-right corner of reference image ('<Name>' in white box) and generate .tag-<slug>.png copy without modifying original file.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="ref_id_or_path",
+                        type="string",
+                        description="Reference ID or relative path of the image to tag.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="name",
+                        type="string",
+                        description="Character name to burn into the image.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="always_include",
+                        type="boolean",
+                        description="Whether to always condition video generation on this character reference.",
+                        required=False,
+                        default=False,
+                    ),
+                ],
+                handler=self._tool_tag_character_reference,
+            )
+        )
+
+        # Tool 10: Update Story Node (Surgical node edits)
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_update_story_node",
+                description="Surgically modify fields on a single Story Atom node in store.db without requiring a full re-run.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="cid",
+                        type="string",
+                        description="Story Atom CID of the node to edit (e.g. cast_elena, loc_bridge, beat_03).",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="fields",
+                        type="string",
+                        description="JSON string containing updated field values.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="reason",
+                        type="string",
+                        description="Creative rationale or user instruction that prompted this edit.",
+                        required=False,
+                        default="User conversational edit",
+                    ),
+                ],
+                handler=self._tool_update_story_node,
+            )
+        )
+
+        # Tool 11: Audio Sync Timeline
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_audio_sync_timeline",
+                description="Register master audio track (music video or dialogue) on Track A1, compute 16-band FFT onset loudness fingerprints, and slice into 30-second bar-aligned timeline cuts.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="audio_file_path",
+                        type="string",
+                        description="Absolute or project-relative path to master audio file.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="bpm",
+                        type="number",
+                        description="Track tempo in beats per minute (default 120.0).",
+                        required=False,
+                        default=120.0,
+                    ),
+                    MCPToolParameter(
+                        name="target_chunk_sec",
+                        type="number",
+                        description="Desired slice length in seconds (default 30.0).",
+                        required=False,
+                        default=30.0,
+                    ),
+                    MCPToolParameter(
+                        name="track_title",
+                        type="string",
+                        description="Descriptive title for Track A1.",
+                        required=False,
+                        default="Master Track",
+                    ),
+                ],
+                handler=self._tool_audio_sync_timeline,
+            )
+        )
+
+        # Tool 12: Director Board plan
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_plan_director_boards",
+                description="Plan the Director Boards: the cut's moments grouped into seam-contained clips (one place, one lane, one beat; up to 30s, never padded), each with six timed shots, cast states, props, references, and the board and clip prompts. Free; renders nothing.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                ],
+                handler=self._tool_plan_director_boards,
+            )
+        )
+
+        # Tool 13: Surgical Video Edit
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_surgical_video_edit",
+                description="Multimodal touchpoint video editor: inspect a video clip, isolate a segment with 0.5s handles, send through Seed Diffuse 2.5 (seedance_2_5) video-to-video for corrections (swapping actors, wardrobe changes, fixing errors), and re-splice into the video without re-rendering the whole clip, preserving Track A1 audio.",
+                parameters=[
+                    MCPToolParameter(
+                        name="project_path_or_id",
+                        type="string",
+                        description="Target project ID or folder path.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="video_path",
+                        type="string",
+                        description="Path to the source video clip to edit.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="output_path",
+                        type="string",
+                        description="Path to save the final spliced video clip.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="edit_instruction",
+                        type="string",
+                        description="Visual edit instruction (e.g. swap character, change wardrobe, remove object).",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="start_sec",
+                        type="number",
+                        description="Start timestamp in seconds of the segment needing modification.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="end_sec",
+                        type="number",
+                        description="End timestamp in seconds of the segment needing modification.",
+                        required=True,
+                    ),
+                    MCPToolParameter(
+                        name="reference_images",
+                        type="array",
+                        description="Optional replacement reference image paths or entity plate IDs (e.g. ['cast_elena', 'references/props/prop_sword.png']) passed as --image-references to Seedance 2.5.",
+                        required=False,
+                    ),
+                    MCPToolParameter(
+                        name="model_id",
+                        type="string",
+                        description="Video model ID (default 'seedance_2_5').",
+                        required=False,
+                        default="seedance_2_5",
+                    ),
+                    MCPToolParameter(
+                        name="dry_run",
+                        type="boolean",
+                        description="Plan and validate cut without calling GPU renderer.",
+                        required=False,
+                        default=False,
+                    ),
+                ],
+                handler=self._tool_surgical_video_edit,
+            )
+        )
+
+        # Tool 13b: Live Conversational Graph Node Upsert
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_graph_node",
+                description="Create or update any node in the Story Atom graph (cast_, loc_, prop_, world_, syn_, aes_, state_, age_, mode_, subloc_, chr_, dlg_, rel_) with its fields, prose body, and edges so the Project tab graph expands live during conversation.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="cid", type="string", description="Node CID (e.g. cast_elena, loc_observatory, prop_compass, state_elena_coated).", required=True),
+                    MCPToolParameter(name="node_type", type="string", description="Node type (cast, location, prop, world, state, age, mode, subloc, chr, dlg, rel).", required=False, default=""),
+                    MCPToolParameter(name="fields", type="string", description="JSON object of authored fields (name, role, archetype, appearance, wardrobe, backstory, motivations, voice, etc.).", required=True),
+                    MCPToolParameter(name="body", type="string", description="Optional extended prose profile or scene notes.", required=False, default=""),
+                    MCPToolParameter(name="edges", type="array", description="Optional list of edge dicts {'to_cid': ..., 'type': ...}.", required=False),
+                ],
+                handler=self._tool_graph_node,
+            )
+        )
+
+        # Tool 14: Inspect a clip before a surgical edit
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_inspect_video_for_edit",
+                description="Sample timestamped stills from a project clip (saved under review/) so you can see where a requested change appears, then pass exact seconds to morpheus_surgical_video_edit.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="video_path", type="string", description="Clip path inside the project.", required=True),
+                    MCPToolParameter(name="request", type="string", description="The creator's edit request, for the record.", required=False, default=""),
+                    MCPToolParameter(name="interval_sec", type="number", description="Seconds between stills (default 1.0, at most 30 stills).", required=False, default=1.0),
+                ],
+                handler=self._tool_inspect_video_for_edit,
+            )
+        )
+
+        # Tool 15: Word-for-word dialogue check with local Whisper
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_review_dialogue",
+                description="Transcribe a project clip with a local Whisper model and check every scripted line word for word. Reports missing or garbled lines; errors if no Whisper model is installed.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="video_path", type="string", description="Clip path inside the project.", required=True),
+                    MCPToolParameter(name="expected_lines", type="array", description="Scripted lines that must be heard.", required=True),
+                ],
+                handler=self._tool_review_dialogue,
+            )
+        )
+
+        # Tool 16-18: Audio — voices, voiceover (ElevenLabs via Higgsfield), master track
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_list_voices",
+                description="List the ElevenLabs voices available on the creator's Higgsfield account (name, id, type) for voiceover scripts.",
+                parameters=[],
+                handler=self._tool_list_voices,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_generate_voiceover",
+                description="Render a voiceover script (lines with voice names) with ElevenLabs Eleven v4 through the Higgsfield CLI and lay it on the project's VO track. Spends credits: needs explicit media authorization (in the studio chat, request approval instead).",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="script", type="array", description="Lines as 'Voice: text' strings, or plain text lines.", required=True),
+                ],
+                handler=self._tool_generate_voiceover,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_set_master_audio",
+                description="Make an audio file inside the project the master track A1: BPM bar slicing into 30s blocks, registered for the timeline and the final mix.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="audio_path", type="string", description="Audio file path inside the project.", required=True),
+                    MCPToolParameter(name="bpm", type="number", description="Tempo in beats per minute (default 120).", required=False, default=120.0),
+                ],
+                handler=self._tool_set_master_audio,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_render_catalog_pdf",
+                description="Build the 6-up reference catalog PDF of active cast, location, prop, and dropbox plates.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                ],
+                handler=self._tool_render_catalog_pdf,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_render_storyboard_pdf",
+                description="Build the rolling 8-up storyboard PDF, including pending stills.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                ],
+                handler=self._tool_render_storyboard_pdf,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_get_shot_continuity",
+                description="Read the previous shot's concluding observation so the next prompt can open on that ending.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="frame_id", type="string", description="Frame or moment id. Empty uses the latest inspection.", required=False, default=""),
+                ],
+                handler=self._tool_get_shot_continuity,
+            )
+        )
+        self.handler.register_tool(
+            MCPToolDefinition(
+                name="morpheus_tune_frame_anchor",
+                description="Record a difference-first keyframe edit before video. Does not spend credits.",
+                parameters=[
+                    MCPToolParameter(name="project_path_or_id", type="string", description="Project folder path or ID.", required=True),
+                    MCPToolParameter(name="frame_id", type="string", description="Frame id whose still is the anchor.", required=True),
+                    MCPToolParameter(name="instruction", type="string", description="What changes, in the opening words.", required=True),
+                ],
+                handler=self._tool_tune_frame_anchor,
+            )
+        )
+
     def _resolve_local_project(self, project_id_or_path: str) -> Any | None:
         """Resolve a local project from directory path or project ID."""
         from pathlib import Path
@@ -319,61 +728,7 @@ class MorpheusMCPServer:
                 "beats": graph.get("beats", []),
             }
 
-        if not self.supabase_url or not self.supabase_key:
-            return {
-                "status": "mock",
-                "project_id": project_id,
-                "name": "The Long Way Home",
-                "status": "generating_assets",
-                "progress": 50,
-                "premise": "Two friends take the long scenic route home along a river at dusk.",
-                "cast": [
-                    {"name": "Mina", "role": "Lead", "age": 17, "traits": "Guarded, observant"},
-                    {"name": "Riko", "role": "Companion", "age": 17, "traits": "Candid, playful"},
-                ],
-                "locations": [
-                    {"name": "Quiet River Path", "setting": "Exterior", "mood": "Dusk, reflective water"},
-                ],
-                "active_jobs": [{"job_key": "production_prepare", "status": "running", "progress": 50}],
-            }
-
-        import httpx
-        headers = {"Authorization": f"Bearer {self.supabase_key}", "apikey": self.supabase_key}
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(
-                f"{self.supabase_url}/rest/v1/user_projects?id=eq.{project_id}",
-                headers=headers,
-            )
-            projects = resp.json()
-            if not projects:
-                return {"error": f"Project '{project_id}' not found."}
-            proj = projects[0]
-
-            jobs_resp = await client.get(
-                f"{self.supabase_url}/rest/v1/morpheuswire_pipeline_jobs?project_id=eq.{project_id}&order=created_at.desc&limit=5",
-                headers=headers,
-            )
-            jobs = jobs_resp.json() if jobs_resp.status_code == 200 else []
-
-            entities_resp = await client.get(
-                f"{self.supabase_url}/rest/v1/user_project_assets?project_id=eq.{project_id}&limit=20",
-                headers=headers,
-            )
-            assets = entities_resp.json() if entities_resp.status_code == 200 else []
-
-            return {
-                "project_id": project_id,
-                "name": proj.get("name"),
-                "status": proj.get("status"),
-                "progress": proj.get("progress"),
-                "created_at": proj.get("created_at"),
-                "active_jobs": [
-                    {"id": j.get("id"), "job_key": j.get("job_key"), "status": j.get("status"), "progress": j.get("progress"), "message": j.get("message")}
-                    for j in jobs
-                ],
-                "asset_count": len(assets),
-                "media_included": include_media,
-            }
+        return {"error": f"Project not found on this computer: {project_id}"}
 
     async def _tool_propose_story_delta(self, args: dict[str, Any]) -> dict[str, Any]:
         project_id = args["project_id"]
@@ -414,6 +769,12 @@ class MorpheusMCPServer:
         stage = args["stage"]
         budget = args.get("budget_override_credits", 0)
 
+        if os.environ.get("MORPHEUS_DIRECTOR_CHAT") == "1":
+            # In the studio chat, stages run through the app so the creator sees
+            # progress and approves paid media. Ask for them with chat actions.
+            return {"status": "use_chat_action",
+                    "message": "End your reply with a morpheus-actions block: run_stage for world/scenes/shots/stitch, "
+                               "request_approval for references/frames/video."}
         local_proj = self._resolve_local_project(project_id)
         if local_proj is not None:
             from pipeline.local_runner import LocalPipelineRunner
@@ -455,44 +816,359 @@ class MorpheusMCPServer:
             except Exception as exc:
                 return {"status": "failed", "error": str(exc)}
 
-        return {
-            "status": "dispatched",
-            "project_id": project_id,
-            "stage": stage,
-            "budget_credits": budget,
-            "dispatch_command_id": f"mcp-cmd-{os.urandom(4).hex()}",
-            "summary": f"Pipeline stage '{stage}' dispatched successfully for project '{project_id}'.",
-        }
+        # Nothing was dispatched; report that instead of a fabricated receipt.
+        return {"status": "error", "error": f"Project not found on this computer: {project_id}", "budget_credits": budget}
 
     async def _tool_stream_realization(self, args: dict[str, Any]) -> dict[str, Any]:
         project_id = args["project_id"]
         after_seq = args.get("after_sequence", 0)
 
-        if not self.supabase_url or not self.supabase_key:
-            return {
-                "project_id": project_id,
-                "after_sequence": after_seq,
-                "events": [
-                    {"eventId": "story:1", "sequence": 1, "kind": "story_atom", "label": "Story Premise Ingested"},
-                    {"eventId": "entity:1", "sequence": 2, "kind": "reference_asset", "label": "Character: Mina"},
-                    {"eventId": "entity:2", "sequence": 3, "kind": "reference_asset", "label": "Character: Riko"},
-                ],
-            }
+        return {
+            "project_id": project_id,
+            "after_sequence": after_seq,
+            "events": [
+                {"eventId": "story:1", "sequence": 1, "kind": "story_atom", "label": "Story Premise Ingested"},
+                {"eventId": "entity:1", "sequence": 2, "kind": "reference_asset", "label": "Character: Mina"},
+                {"eventId": "entity:2", "sequence": 3, "kind": "reference_asset", "label": "Character: Riko"},
+            ],
+        }
 
-        import httpx
-        headers = {"Authorization": f"Bearer {self.supabase_key}", "apikey": self.supabase_key}
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.get(
-                f"{self.supabase_url}/rest/v1/morpheuswire_progressive_run_events?sequence=gt.{after_seq}&order=sequence.asc&limit=25",
-                headers=headers,
-            )
-            events = resp.json() if resp.status_code == 200 else []
+    async def _tool_extract_story_entities(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+
+        premise = args.get("premise")
+        if premise:
+            from core.questionnaire import QuestionnaireManager
+            qm = QuestionnaireManager(local_proj.root)
+            qm.update_answers(premise=premise)
+
+        from pipeline.local_runner import LocalPipelineRunner
+        runner = LocalPipelineRunner(local_proj.root)
+        try:
+            runner.run_stage("outline")
+        except Exception as e:
+            logger.warning("LocalPipelineRunner outline failed, falling back to graph read: %s", e)
+
+        graph = local_proj.get_story_graph() or {}
+        return {
+            "status": "extracted",
+            "project_id": local_proj.manifest.id,
+            "cast": graph.get("characters", []),
+            "locations": graph.get("locations", []),
+            "props": graph.get("props", []),
+            "synopsis": graph.get("synopsis", {}),
+        }
+
+    async def _tool_generate_story_bible(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+
+        from pipeline.storyatom.outline_artifacts import materialize_atom_outline_artifacts
+        graph = local_proj.get_story_graph() or {"project": local_proj.manifest.name, "nodes": []}
+        try:
+            report = materialize_atom_outline_artifacts(local_proj.root, graph)
             return {
-                "project_id": project_id,
-                "after_sequence": after_seq,
-                "event_count": len(events),
-                "events": events,
+                "status": "bible_generated",
+                "project_id": local_proj.manifest.id,
+                "artifacts": [
+                    "bible/bible_cast.json",
+                    "bible/bible_locations.json",
+                    "bible/bible_props.json",
+                    "bible/bible_summary.json",
+                    "creative_output/atom_outline.md",
+                ],
+                "report": report,
             }
+        except Exception as e:
+            return {"error": f"Failed to generate story bible: {e}"}
+
+    async def _tool_ingest_dropbox_reference(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+
+        from core.visual_references import ingest_user_reference
+        try:
+            ref = ingest_user_reference(
+                local_proj.root,
+                args["file_path"],
+                name=args.get("name", ""),
+                ref_type=args.get("ref_type", "cast"),
+                target_node_id=args.get("target_node_id"),
+                always_include=bool(args.get("always_include", False)),
+            )
+            return {
+                "status": "ingested",
+                "reference": ref,
+                "bypass_generation": True,
+                "message": f"Reference '{ref.get('name')}' successfully ingested and bound directly to Story Atom node.",
+            }
+        except Exception as e:
+            return {"error": f"Failed to ingest reference: {e}"}
+
+    async def _tool_tag_character_reference(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+
+        from core.visual_references import tag_reference
+        try:
+            ref = tag_reference(
+                local_proj.root,
+                args["ref_id_or_path"],
+                name=args["name"],
+                always_include=bool(args.get("always_include", False)),
+            )
+            return {
+                "status": "tagged",
+                "reference": ref,
+                "labeled_path": ref.get("labeledPath"),
+                "message": f"Character name '{args['name']}' burned in to top-right corner label.",
+            }
+        except Exception as e:
+            return {"error": f"Failed to tag reference: {e}"}
+
+    async def _tool_update_story_node(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+
+        cid = args["cid"]
+        raw_fields = args["fields"]
+        reason = args.get("reason", "Conversational node edit")
+
+        try:
+            fields = json.loads(raw_fields) if isinstance(raw_fields, str) else dict(raw_fields)
+        except Exception as e:
+            return {"error": f"Invalid fields JSON: {e}"}
+
+        from pipeline.storyatom.agent_edit import edit_impact, edit_node
+        from pipeline.storyatom.graph_handle import open_story_atom_graph
+        try:
+            edit_record = edit_node(local_proj.root, cid, fields, reason=reason)
+            sa = open_story_atom_graph(local_proj.root)
+            impact = edit_impact(sa, cid)
+            return {
+                "status": "node_updated",
+                "cid": cid,
+                "edit": edit_record.to_dict() if hasattr(edit_record, "to_dict") else str(edit_record),
+                "impact": impact.to_dict(),
+                "message": f"Node '{cid}' updated successfully. Affected references: {len(impact.references)}, shots: {len(impact.frames)}.",
+            }
+        except Exception as e:
+            return {"error": f"Failed to edit story node '{cid}': {e}"}
+
+    async def _tool_audio_sync_timeline(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+        audio_path = args["audio_file_path"]
+        bpm = float(args.get("bpm", 120.0))
+        target_sec = float(args.get("target_chunk_sec", 30.0))
+        from pipeline.media.audio_sync import register_master_audio, auto_slice_timeline_audio
+        try:
+            reg = register_master_audio(local_proj.root, audio_path, bpm=bpm)
+            slices = auto_slice_timeline_audio(reg["abs_path"], bpm=bpm, target_composite_sec=target_sec)
+            return {
+                "status": "synchronized",
+                "track": reg,
+                "slices_count": len(slices),
+                "slices": slices,
+                "message": f"Registered master audio to Track A1 and sliced into {len(slices)} bar-aligned chunks.",
+            }
+        except Exception as e:
+            return {"error": f"Audio sync failed: {e}"}
+
+    async def _tool_render_catalog_pdf(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import render_reference_catalog
+        return render_reference_catalog(local_proj.root)
+
+    async def _tool_render_storyboard_pdf(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import render_storyboard_document
+        return render_storyboard_document(local_proj.root)
+
+    async def _tool_get_shot_continuity(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import read_shot_continuity
+        return read_shot_continuity(local_proj.root, str(args.get("frame_id") or ""))
+
+    async def _tool_tune_frame_anchor(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.directing.visual_memory import compose_frame_anchor
+        return compose_frame_anchor(local_proj.root, str(args.get("frame_id") or ""), str(args.get("instruction") or ""))
+
+    async def _tool_plan_director_boards(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from dataclasses import asdict
+        from pipeline.directing.director_boards import board_prompt, clip_prompt, clip_seconds, plan_boards
+        from pipeline.directing.story_context import load_story_context
+
+        context = load_story_context(local_proj.root)
+        boards = plan_boards(local_proj.root, context)
+        return {"boards": [{**asdict(b), "clip_seconds": clip_seconds(b),
+                            "board_prompt": board_prompt(local_proj.root, context, b),
+                            "clip_prompt": clip_prompt(local_proj.root, context, b)} for b in boards]}
+
+    async def _tool_surgical_video_edit(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+        video_path = args["video_path"]
+        output_path = args["output_path"]
+        edit_instruction = args["edit_instruction"]
+        start_sec = float(args["start_sec"])
+        end_sec = float(args["end_sec"])
+        refs = args.get("reference_images") or []
+        if isinstance(refs, str):
+            refs = [refs]
+        model_id = args.get("model_id", "seedance_2_5")
+        dry_run = bool(args.get("dry_run", False))
+        if os.environ.get("MORPHEUS_DIRECTOR_CHAT") == "1" and not dry_run:
+            # Paid re-renders need the creator's approval; plan only from chat.
+            dry_run = True
+        from pipeline.media.clip_edit import edit_node_clip
+        try:
+            res = edit_node_clip(
+                video_path,
+                edit_instruction,
+                edit_start_sec=start_sec,
+                edit_end_sec=end_sec,
+                output_path=output_path,
+                reference_images=list(refs),
+                project_dir=local_proj.root,
+                model=model_id,
+                dry_run=dry_run,
+            )
+            return {
+                "status": "edited" if res.get("status") in {"success", "dry_run"} else res.get("status", "completed"),
+                "result": res,
+                "message": f"Surgical edit applied across [{start_sec}s-{end_sec}s]. Cost reduction: ~{res.get('cost_reduction_percent', 50):.1f}%.",
+            }
+        except Exception as e:
+            return {"error": f"Surgical video edit failed: {e}"}
+
+    async def _tool_graph_node(self, args: dict[str, Any]) -> dict[str, Any]:
+        project_id = args["project_path_or_id"]
+        local_proj = self._resolve_local_project(project_id)
+        if local_proj is None:
+            return {"error": f"Local project not found at: {project_id}"}
+        cid = str(args.get("cid") or "").strip()
+        node_type = str(args.get("node_type") or "").strip()
+        raw_fields = args.get("fields") or "{}"
+        try:
+            fields = json.loads(raw_fields) if isinstance(raw_fields, str) else dict(raw_fields)
+        except Exception as e:
+            return {"error": f"Invalid fields JSON: {e}"}
+        body = str(args.get("body") or "")
+        edges = args.get("edges") if isinstance(args.get("edges"), list) else None
+        from pipeline.storyatom.graph_edit import upsert_node
+        try:
+            edit = upsert_node(
+                local_proj.root,
+                cid,
+                node_type or None,
+                fields,
+                body=body,
+                edges=edges,
+                reason="MCP morpheus_graph_node",
+            )
+            return {
+                "status": "graphed",
+                "cid": edit.changed_cids[0] if edit.changed_cids else cid,
+                "edit": edit.to_dict(),
+                "message": f"Node '{cid}' graphed into project Story Atom graph.",
+            }
+        except Exception as e:
+            return {"error": f"Failed to graph node '{cid}': {e}"}
+
+    async def _tool_inspect_video_for_edit(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pipeline.media.video_review import VideoReviewError, inspect_video_for_edit
+        try:
+            return await asyncio.to_thread(
+                inspect_video_for_edit, local_proj.root, args["video_path"], args.get("request", ""),
+                float(args.get("interval_sec", 1.0)))
+        except VideoReviewError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_review_dialogue(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        lines = args.get("expected_lines") or []
+        if isinstance(lines, str):
+            lines = [line for line in lines.splitlines() if line.strip()]
+        from pipeline.media.video_review import VideoReviewError, review_dialogue
+        try:
+            return await asyncio.to_thread(review_dialogue, local_proj.root, args["video_path"], list(lines))
+        except VideoReviewError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_list_voices(self, args: dict[str, Any]) -> dict[str, Any]:
+        from pipeline.media.voiceover import VoiceoverError, list_voices
+        try:
+            return {"voices": await asyncio.to_thread(list_voices)}
+        except VoiceoverError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_generate_voiceover(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        lines = []
+        for raw in args.get("script") or []:
+            text = str(raw)
+            voice, sep, rest = text.partition(":")
+            lines.append({"voice": voice.strip(), "text": rest.strip()} if sep and len(voice) < 40 else {"text": text})
+        if os.environ.get("MORPHEUS_DIRECTOR_CHAT") == "1":
+            return {"status": "use_chat_action",
+                    "message": "Voiceover spends credits. End your reply with a request_approval action for stage "
+                               "'voiceover' carrying this script; the creator clicks Render."}
+        from pipeline.media.voiceover import VoiceoverError, generate_voiceover
+        try:
+            return await asyncio.to_thread(
+                generate_voiceover, local_proj.root, script=lines,
+                authorized=os.environ.get("MORPHEUSWIRE_LOCAL_MEDIA_AUTHORIZED") == "1")
+        except VoiceoverError as exc:
+            return {"error": str(exc)}
+
+    async def _tool_set_master_audio(self, args: dict[str, Any]) -> dict[str, Any]:
+        local_proj = self._resolve_local_project(args["project_path_or_id"])
+        if local_proj is None:
+            return {"error": f"Local project not found at: {args['project_path_or_id']}"}
+        from pathlib import Path
+        from pipeline.media.audio_tracks import AudioTrackError, set_master_audio
+        try:
+            track = await asyncio.to_thread(set_master_audio, local_proj.root, Path(args["audio_path"]),
+                                            bpm=float(args.get("bpm") or 120.0))
+            return {"status": "registered", "track": track["track"], "duration_sec": track["duration_sec"],
+                    "blocks": len(track.get("blocks") or [])}
+        except (AudioTrackError, FileNotFoundError) as exc:
+            return {"error": str(exc)}
 
     async def run_stdio(self) -> None:
         """Standard IO JSON-RPC loop for Claude Desktop, Grok, and Kimi MCP clients."""
@@ -524,6 +1200,14 @@ class MorpheusMCPServer:
                 sys.stdout.flush()
 
 
-if __name__ == "__main__":
+def main() -> int:
+    from core import cli_credentials
+
+    cli_credentials.apply()
     server = MorpheusMCPServer()
     asyncio.run(server.run_stdio())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

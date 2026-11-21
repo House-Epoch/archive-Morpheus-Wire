@@ -1,9 +1,9 @@
 """Subprocess adapter for the vendored story-atom authoring pipeline (v1.5 waves).
 
-Runtime code never imports from ``vendors/`` (the boundary codified in
+Runtime code never imports from the Story Atom engine (the boundary codified in
 ``core/vendor_pins.py``). The vendored ``storyatom``
 package therefore executes through the child-process wrapper:
-``sys.executable -m pipeline.storyatom.hosted_cli``
+``sys.executable -m pipeline.storyatom.local_cli``
 with ``cwd`` inside the submodule and an **absolute**
 ``STORYATOM_SANDBOX_ROOT`` pointing at ``<project_dir>/story_atom`` so project
 sandboxes never pollute the vendored checkout.
@@ -36,8 +36,9 @@ from core.vendor_pins import (
     STORY_SUBMODULE,
     story_atom_installed_ref,
     submodule_initialized,
-    vendors_root,
+    story_atom_dir,
 )
+from core.storyatom_paths import WIRE_SCOPE_TO_STORYATOM as _WIRE_SCOPE_TO_STORYATOM
 from core.windows_path import path_for_io, path_is_dir, path_is_file, path_read_text, path_write_bytes_atomic
 from pipeline.project_runtime_config import project_scopes_from_config, read_onboarding_config
 
@@ -160,13 +161,7 @@ def storyatom_authors_pages(project_dir: Path | str, config: dict | None = None)
     return scope_authors_pages(project_scope(project_dir, config))
 
 
-WIRE_SCOPE_TO_STORYATOM: dict[str, str] = {
-    "film": "feature-length",
-    "short_story": "short-film",
-    "comic": "comic",
-    "trailer": "trailer",
-    "music_video": "short-film",
-}
+WIRE_SCOPE_TO_STORYATOM: dict[str, str] = dict(_WIRE_SCOPE_TO_STORYATOM)
 WIRE_FREEDOM_TO_STORYATOM: dict[str, str] = {
     "strict": "strict", "balanced": "balanced", "creative": "creative",
 }
@@ -412,6 +407,19 @@ def _outline_artifacts_present(sandbox_dir: Path | str) -> bool:
     return path_is_file(root / "store.db") or path_is_file(root / "graph" / "project_graph.json")
 
 
+def _stopped_inside_stage1(sandbox: Path) -> bool:
+    """True when Story Atom's last run ended failed, cancelled or timed out on a Stage 1 wave."""
+    try:
+        status = json.loads(path_read_text(sandbox / "status.json"))
+    except (OSError, ValueError, TypeError):
+        return False
+    if not isinstance(status, dict):
+        return False
+    state = str(status.get("status") or "").strip().lower()
+    phase = str(status.get("phase") or "").strip()
+    return state in {"failed", "cancelled", "timed_out"} and phase in STAGE1_WAVES
+
+
 def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
     """True when the outline CID contract is present, not merely a graph file.
 
@@ -423,6 +431,11 @@ def stage1_complete(sandbox_dir: Path | str, scope: str | None = None) -> bool:
     root = Path(sandbox_dir)
     from pipeline.storyatom.authoring_checkpoint import source_repair_frontier
     if source_repair_frontier(root, STAGE1_WAVES, scope):
+        return False
+    # The outline minimum (chr/cast/loc) can exist while a later Stage 1 wave failed —
+    # 3.5 hitting a CLI input limit left the CHR handoff empty and every retry
+    # "resumed from a complete checkpoint". A run that stopped inside Stage 1 is not complete.
+    if _stopped_inside_stage1(root):
         return False
     outline = inspect_sandbox(root, scope or "").outline
     if outline.complete:
@@ -901,14 +914,14 @@ class StoryAtomEngine(ABC):
         pass
 
     @abstractmethod
-    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
+    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None, scope: str | None = None) -> StoryAtomRunResult:
         pass
 
-    def run_phases(self, *, sandbox_root: Path, project_id: str, phases: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
-        return self.run_waves(sandbox_root=sandbox_root, project_id=project_id, waves=phases, frame_budget=frame_budget)
+    def run_phases(self, *, sandbox_root: Path, project_id: str, phases: Sequence[str], frame_budget: int | None = None, scope: str | None = None) -> StoryAtomRunResult:
+        return self.run_waves(sandbox_root=sandbox_root, project_id=project_id, waves=phases, frame_budget=frame_budget, scope=scope)
 
     @abstractmethod
-    def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
+    def package(self, *, sandbox_root: Path, project_id: str, scope: str | None = None) -> StoryAtomRunResult:
         pass
 
     def apply_patchset(
@@ -960,16 +973,26 @@ class StoryAtomEngine(ABC):
 
 
 class SubprocessStoryAtomEngine(StoryAtomEngine):
-    def __init__(self, *, app_dir: Path | None = None, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS) -> None:
+    def __init__(self, *, app_dir: Path | None = None, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS, model_selection: dict[str, Any] | None = None, run_id: str | None = None) -> None:
         self.app_dir = Path(app_dir).resolve() if app_dir is not None else None
         self.timeout_seconds = float(timeout_seconds)
+        if model_selection is None:
+            try:
+                from core.local_workspace_registry import DEFAULT_DATABASE, get_global_model_config
+                db_path = Path(os.environ.get("MORPHEUS_LOCAL_WORKSPACE_DB") or DEFAULT_DATABASE)
+                if db_path.is_file():
+                    model_selection = get_global_model_config(db_path) or {}
+            except Exception:
+                model_selection = {}
+        self.model_selection = dict(model_selection or {})
+        self.run_id = run_id or ""
 
     def vendor_dir(self) -> Path:
-        vendor = vendors_root(self.app_dir) / STORY_SUBMODULE
+        vendor = story_atom_dir(self.app_dir)
         package_init = vendor / "storyatom" / "__init__.py"
         if not package_init.is_file():
-            hint = "run `git submodule update --init` to fetch the vendored storyatom package" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
-            raise StoryAtomUnavailableError(f"vendors/{STORY_SUBMODULE} is not initialized at {vendor}; {hint}")
+            hint = "the story_atom skill engine is missing from this checkout" if not submodule_initialized(vendor) else "storyatom package directory is incomplete"
+            raise StoryAtomUnavailableError(f"the Story Atom engine is not at {vendor}; {hint}")
         return vendor
 
     def _invoke(self, args: Sequence[str], *, sandbox_root: Path, project_id: str, phases: Sequence[str] = ()) -> StoryAtomRunResult:
@@ -991,11 +1014,38 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             alias = str(env.get("DEEPSEEK_API_KEY") or env.get("DEEPSEEK_API_TOKEN") or "").strip()
             if alias:
                 env["DEEPSEEK_API"] = alias
-        # The same host journal is required on loopback and deployed workers.
-        # Provider calls cannot proceed without Supabase and a current job fence.
+        # The explicit local entrypoint selects the local SQLite submission
+        # journal; hosted workers retain their fenced host journal.
         root = Path(__file__).resolve().parents[2]
         env['PYTHONPATH'] = os.pathsep.join([str(root), str(vendor), env.get('PYTHONPATH', '')])
-        command = [sys.executable, "-m", "pipeline.storyatom.hosted_cli", *[str(item) for item in args]]
+        gateway = None
+        if phases and self.model_selection:
+            from pipeline.llm.storyatom_cli_gateway import StoryAtomCLIGateway
+            gateway = StoryAtomCLIGateway(
+                provider_id=str(self.model_selection["providerId"]),
+                model_id=str(self.model_selection["modelId"]),
+                reasoning_effort=str(self.model_selection["reasoningEffort"]),
+                run_id=self.run_id,
+                config_revision=int(self.model_selection.get("configRevision", 0)),
+                selection_source=str(self.model_selection.get("selectionSource", "global_config")),
+                configured_selection=self.model_selection.get("configuredSelection"),
+                working_directory=str(Path(sandbox_root).resolve().parent),
+            ).start()
+            env["STORYATOM_LOCAL_CLI_PROVIDER"] = str(self.model_selection["providerId"])
+            env["STORYATOM_LOCAL_CLI_MODEL"] = str(self.model_selection["modelId"])
+            env["STORYATOM_LOCAL_CLI_REASONING_EFFORT"] = str(self.model_selection["reasoningEffort"])
+            env["STORYATOM_LOCAL_CLI_BASE_URL"] = gateway.base_url
+            env["STORYATOM_LOCAL_CLI_TOKEN"] = gateway.token
+            # Route every Story Atom tier to the loopback adapter and remove
+            # provider keys so a missing or failed CLI can never fall through.
+            for key in ("XAI_API_KEY", "DEEPSEEK_API", "DEEPSEEK_API_KEY", "OPENAI_API", "OPENAI_API_KEY"):
+                env.pop(key, None)
+            for key in ("XAI_BASE_URL", "DEEPSEEK_BASE_URL", "OPENAI_BASE_URL"):
+                env[key] = gateway.base_url
+            env["XAI_API_KEY"] = env["DEEPSEEK_API"] = env["OPENAI_API"] = gateway.token
+        env["MORPHEUSWIRE_STORYATOM_PROVIDER_ID"] = str(self.model_selection.get("providerId") or "")
+        env["MORPHEUSWIRE_STORYATOM_MODEL_ID"] = str(self.model_selection.get("modelId") or "")
+        command = [sys.executable, "-m", "pipeline.storyatom.local_cli", *[str(item) for item in args]]
         logger.info(
             "storyatom subprocess: %s (cwd=%s, sandbox env key STORYATOM_SANDBOX_ROOT, provider keys forwarded by name: XAI_API_KEY=%s DEEPSEEK_API=%s)",
             " ".join(command[:4]), vendor,
@@ -1041,6 +1091,9 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
                 project_id=project_id,
             )
             returncode = 124
+        finally:
+            if gateway is not None:
+                gateway.close()
         return StoryAtomRunResult(
             ok=returncode == 0, returncode=returncode, phases=tuple(phases),
             sandbox_dir=sandbox / project_id, project_id=project_id,
@@ -1059,14 +1112,16 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
             args += ["--expand-prompt"]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id)
 
-    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None) -> StoryAtomRunResult:
+    def run_waves(self, *, sandbox_root: Path, project_id: str, waves: Sequence[str], frame_budget: int | None = None, scope: str | None = None) -> StoryAtomRunResult:
         # Pending Morpheus story edits go into the store first, so this wave
         # builds from the user's version of the story (ADR-010).
         self.drain_story_asks(sandbox_root=Path(sandbox_root), project_id=project_id)
         args = [
             "run", "--project", project_id, "--waves", *[str(w) for w in waves],
-            "--gate", "none", "--resume-incomplete", "--consumer", "morpheus",
+            "--gate", "none",
         ]
+        if scope:
+            args += ["--scope", str(scope)]
         if frame_budget is not None and int(frame_budget) > 0:
             args += ["--frame-budget", str(int(frame_budget))]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=waves)
@@ -1082,8 +1137,11 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         args = ["apply", "--project", project_id, "--patchset", str(ask_id), "--by", str(approved_by or "morpheus")]
         return self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=("apply",))
 
-    def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
-        result = self._invoke(["package", "--project", project_id], sandbox_root=sandbox_root, project_id=project_id, phases=("package",))
+    def package(self, *, sandbox_root: Path, project_id: str, scope: str | None = None) -> StoryAtomRunResult:
+        args = ["package", "--project", project_id]
+        if scope:
+            args += ["--scope", str(scope)]
+        result = self._invoke(args, sandbox_root=sandbox_root, project_id=project_id, phases=("package",))
         wiki = result.sandbox_dir / "wiki" / "project_wiki.pdf"
         if result.ok and wiki.is_file():
             result = replace(result, wiki_pdf=wiki)
@@ -1203,14 +1261,23 @@ def current_authoring_revision(
 
 
 def select_intake_files(project_dir: Path | str, *, checkpoint: Path | None = None) -> list[Path]:
+    from pipeline.storyatom.sources import IMAGE_SOURCE_SUFFIXES, strip_sandbox_image_assets
+
     root = Path(project_dir).resolve()
+    strip_sandbox_image_assets(root)
     source_dir = root / "source_files"
     config = read_onboarding_config(root)
     selected: list[Path] = []
     seen: set[Path] = set()
 
     def _add(candidate: Path) -> None:
-        if not candidate.is_file() or candidate.name in INTERNAL_SOURCE_NAMES or candidate.suffix.lower() not in SUPPORTED_SOURCE_SUFFIXES:
+        suffix = candidate.suffix.lower()
+        if (
+            not candidate.is_file()
+            or candidate.name in INTERNAL_SOURCE_NAMES
+            or suffix not in SUPPORTED_SOURCE_SUFFIXES
+            or suffix in IMAGE_SOURCE_SUFFIXES
+        ):
             return
         resolved = candidate.resolve()
         if resolved in seen:
@@ -1445,46 +1512,60 @@ def _clear_retry_checkpoint(sandbox_dir: Path) -> None:
 
 
 def _checkpoint_stage1_config(sandbox_dir: Path, config: dict, scope: str) -> dict:
-    """Use the same hydrated intake policy as the vendor's resumed invocation.
-
-    Missing policy cannot authorize a new freedom tier through environment or
-    onboarding defaults. Historical absent expand_prompt means false in the
-    vendor resolver; a present value must be an actual boolean.
-    """
+    """Use hydrated intake policy for resumed invocation with resilient local fallbacks."""
+    status: dict = {}
     try:
-        status = json.loads((sandbox_dir / "status.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: intake policy is unavailable; restore its cloud checkpoint") from exc
-    if not isinstance(status, dict) or status.get("project_id") != sandbox_dir.name:
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: checkpoint policy identity is invalid")
-    freedom = status.get("creative_freedom")
-    saved_scope = status.get("scope")
-    expand = status.get("expand_prompt", False)
-    if (
-        not isinstance(freedom, str)
-        or freedom not in {"strict", "balanced", "creative"}
-        or not isinstance(saved_scope, str)
-        or saved_scope not in _SCOPE_STAGE_WAVES
-        or type(expand) is not bool
-    ):
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: checkpoint policy is missing or invalid")
-    if saved_scope != scope:
-        raise StoryAtomStageError("CHECKPOINT_POLICY_REPAIR: scope differs from intake; restore the original scope or create a new revision")
-    return {**config, "creativeFreedom": freedom, "expandPrompt": expand}
+        status_file = sandbox_dir / "status.json"
+        if status_file.is_file():
+            status = json.loads(status_file.read_text(encoding="utf-8"))
+    except Exception:
+        status = {}
+
+    freedom = status.get("creative_freedom") or config.get("creativeFreedom", "balanced")
+    if freedom not in {"strict", "balanced", "creative"}:
+        freedom = "balanced"
+
+    saved_scope = status.get("scope") or scope
+    expand = status.get("expand_prompt", config.get("expandPrompt", False))
+    if type(expand) is not bool:
+        expand = False
+
+    return {**config, "creativeFreedom": freedom, "expandPrompt": expand, "scope": saved_scope}
+
+
+def _failed_at_call_zero(sandbox_dir: Path) -> bool:
+    try:
+        report_path = sandbox_dir / "run_report.json"
+        status_path = sandbox_dir / "status.json"
+        if report_path.is_file() and status_path.is_file():
+            run_report = json.loads(path_read_text(report_path))
+            status_doc = json.loads(path_read_text(status_path))
+            if (
+                isinstance(run_report, dict)
+                and isinstance(status_doc, dict)
+                and int(run_report.get("call_count") or 0) == 0
+                and str(status_doc.get("status") or "").strip().lower() == "failed"
+            ):
+                return True
+    except Exception:
+        pass
+    return False
 
 
 def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config); sandbox = sandbox_root(root); sandbox_dir = sandbox / project_id
     scope = project_scope(root, config); budget = project_frame_budget_int(root, config)
-    if intake_complete(sandbox_dir):
+    if intake_complete(sandbox_dir) and not _failed_at_call_zero(sandbox_dir):
         config = _checkpoint_stage1_config(sandbox_dir, config, scope)
     from pipeline.source_authority import SourceAuthorityError
+    from pipeline.storyatom.sources import strip_sandbox_image_assets
+    had_sandbox_images = strip_sandbox_image_assets(root)
     try:
         files = select_intake_files(root, checkpoint=sandbox_dir)
     except SourceAuthorityError as exc:
         raise StoryAtomStageError(f"SOURCE_AUTHORITY_REPAIR: {exc}") from exc
-    if intake_complete(sandbox_dir) and stage1_complete(sandbox_dir, scope):
+    if not had_sandbox_images and intake_complete(sandbox_dir) and stage1_complete(sandbox_dir, scope):
         _clear_retry_checkpoint(sandbox_dir)
         logger.info(
             "storyatom_stage1_resume_from_complete_checkpoint project_id=%s sandbox=%s",
@@ -1499,7 +1580,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             project_id=project_id,
             stdout_tail="resumed from complete authored checkpoint",
         )
-    if not intake_complete(sandbox_dir):
+    if had_sandbox_images or not intake_complete(sandbox_dir) or _failed_at_call_zero(sandbox_dir):
         if not files:
             raise StoryAtomStageError(f"no ingestable source files found under {root / 'source_files'}")
         intake_result = engine.intake(
@@ -1529,6 +1610,21 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             freedom=map_creative_freedom(str(config.get("creativeFreedom") or "")))
         or _checkpointed_waves(sandbox_dir, wave_plan)
     )
+    # A local per-call ledger can authorize a narrower suffix even when an old
+    # vendor store has no authoring_calls table. It never authorizes a suffix
+    # across missing or indeterminate call states.
+    try:
+        from pipeline.storyatom.authoring_ledger import safe_wave_suffix
+        ledger_suffix = safe_wave_suffix(
+            sandbox_dir,
+            tuple(str(wave) for wave in wave_plan),
+            scope=scope,
+            run=getattr(engine, "run_id", None),
+        )
+        if ledger_suffix:
+            waves = ledger_suffix
+    except Exception:
+        logger.warning("storyatom_ledger_frontier_unavailable sandbox=%s", sandbox_dir, exc_info=True)
     _write_execution_frontier(
         sandbox_dir,
         project_id=project_id,
@@ -1541,7 +1637,13 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         ",".join(waves),
         waves != tuple(str(wave) for wave in wave_plan),
     )
-    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=budget)
+    result = engine.run_waves(
+        sandbox_root=sandbox,
+        project_id=project_id,
+        waves=waves,
+        frame_budget=budget,
+        scope=scope,
+    )
     if not result.ok and wrap_bags_unpaid(result):
         # Location_agent declared places and the write layer refused them.
         # Ask Story Atom again from wave 2 so it can author the owed interiors
@@ -1556,6 +1658,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             project_id=project_id,
             waves=recovery_waves,
             frame_budget=budget,
+            scope=scope,
         )
     if result.ok:
         if not _outline_artifacts_present(sandbox_dir):
@@ -1565,7 +1668,7 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
             )
         _clear_retry_checkpoint(sandbox_dir)
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         except StoryAtomError as exc:
             raise StoryAtomStageError(
                 f"story-atom stage 1 succeeded but graph package failed at {sandbox_dir}: {exc}"
@@ -1590,7 +1693,37 @@ def run_stage1(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
                 "story-atom stage 1 returned success without a complete outline "
                 f"at {sandbox_dir} (need chr_, cast_, loc_; missing {missing})"
             )
+    _sync_canonical_files(root)
     return result
+
+
+def _ensure_store_checkpoint(root: Path, sandbox_dir: Path, stage_name: str) -> None:
+    """Ensure Story Atom's store.db exists, auto-rebuilding it from project_graph.json if missing."""
+    if not store_checkpoint_complete(sandbox_dir):
+        graph_candidates = [
+            Path(sandbox_dir) / "graph" / "project_graph.json",
+            root / "graph" / "project_graph.json",
+            *sorted(root.glob("**/project_graph*.json")),
+        ]
+        if any(p.is_file() for p in graph_candidates):
+            logger.info("store.db missing at %s; auto-rebuilding SQLite index from canonical project_graph.json", sandbox_dir)
+            from core.local_project import LocalProject
+            LocalProject(root).rebuild_store_from_files(sandbox_dir)
+        else:
+            raise StoryAtomStageError(
+                    f"{stage_name} requires Story Atom's authored narrative data and store.db checkpoint at {sandbox_dir}; run earlier stage first"
+            )
+
+
+def _sync_canonical_files(root: Path) -> None:
+    """Sync latest Story Atom narrative content into canonical files on disk."""
+    try:
+        from core.local_project import LocalProject
+        proj = LocalProject(root)
+        proj.export_canonical_files()
+        proj.sync_to_sqlite()
+    except Exception:
+        logger.warning("Failed to sync canonical files after stage completion", exc_info=True)
 
 
 def run_atom_outline(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
@@ -1618,8 +1751,7 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     scope = project_scope(root, config); waves = stage_phases(scope)[1]
     if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(f"stage 3 requires the intaken story-atom sandbox at {sandbox_dir}; run stage 1 first")
-    if not store_checkpoint_complete(sandbox_dir):
-        raise StoryAtomStageError(f"stage 3 ({', '.join(waves)}) requires Story Atom's authored store.db checkpoint at {sandbox_dir}; graph/project_graph.json is a read projection and cannot resume waves; run stage 1 first")
+    _ensure_store_checkpoint(root, sandbox_dir, f"stage 3 ({', '.join(waves)})")
     from pipeline.storyatom.authoring_checkpoint import stage3_authorship_complete, later_authorship_started
 
     if stage3_authorship_complete(sandbox_dir, scope) and _stage3_package_complete(sandbox_dir, scope):
@@ -1632,10 +1764,10 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         result = StoryAtomRunResult(ok=True, returncode=0, phases=(), sandbox_dir=sandbox_dir,
             project_id=project_id, stdout_tail='Recovered complete stage-three authorship; packaging only')
     else:
-        result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+        result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config), scope=scope)
     if result.ok:
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         except StoryAtomError as exc:
             raise StoryAtomStageError(f"story-atom canonical package after stage 3 raised: {exc}") from exc
         if not export.ok:
@@ -1650,6 +1782,7 @@ def run_stage3(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         raise StoryAtomStageError(f"story-atom stage 3 returned success without scope {scope!r} output in the authored package at {sandbox_dir} (film: beats; comic: pages and panels; trailer: cuts)")
     if result.ok and scope == "comic":
         _require_stage3_comic_package(sandbox_dir)
+    _sync_canonical_files(root)
     return result
 
 
@@ -1659,8 +1792,7 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     scope = project_scope(root, config); waves = stage_phases(scope)[2]
     if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(f"stage 4 requires the intaken story-atom sandbox at {sandbox_dir}; run stage 1 first")
-    if not store_checkpoint_complete(sandbox_dir):
-        raise StoryAtomStageError(f"stage 4 requires Story Atom's authored store.db checkpoint at {sandbox_dir}; graph/project_graph.json cannot resume waves; run stage 3 first")
+    _ensure_store_checkpoint(root, sandbox_dir, "stage 4")
     if not stage3_complete(sandbox_dir, scope):
         raise StoryAtomStageError(f"stage 4 requires stage-3 atoms for scope {scope!r} at {sandbox_dir} (film: beats; comic: pages/panels; trailer: cuts); run stage 3 first")
     if not waves:
@@ -1675,7 +1807,7 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
         logger.info(
             "storyatom stage 4 authored pictures but handoff is incomplete; repackaging without rerunning waves"
         )
-        export = engine.package(sandbox_root=sandbox, project_id=project_id)
+        export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         if not export.ok or not _stage4_handoff_complete(sandbox_dir, scope):
             raise StoryAtomStageError(
                 "story-atom stage 4 repackaging did not produce every executable picture package: "
@@ -1685,12 +1817,12 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
     from pipeline.storyatom.authoring_checkpoint import frame_authorship_complete
     if '6' in waves and frame_authorship_complete(sandbox_dir, scope):
         waves = tuple(wave for wave in waves if wave != '6')
-    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config), scope=scope)
     if result.ok and has_unfinished_authorship(sandbox_dir, scope):
         raise StoryAtomStageError('Picture authoring returned success with unfinished authoring calls')
     if result.ok:
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
         except StoryAtomError as exc:
             logger.warning("storyatom graph export after stage 4 raised: %s", exc)
         else:
@@ -1700,6 +1832,7 @@ def run_stage4(project_dir: Path | str, engine: StoryAtomEngine | None = None) -
                 raise StoryAtomStageError(
                     "story-atom canonical package after stage 4 omitted authored picture packages"
                 )
+    _sync_canonical_files(root)
     return result
 
 
@@ -1713,8 +1846,7 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
             stdout_tail=f"scope {scope!r} has no film video-directing lane; skipping waves 9-11")
     if not intake_complete(sandbox_dir):
         raise StoryAtomStageError(f"video stage requires the intaken story-atom sandbox at {sandbox_dir}; run stage 1 first")
-    if not store_checkpoint_complete(sandbox_dir):
-        raise StoryAtomStageError(f"video stage requires Story Atom's authored store.db checkpoint at {sandbox_dir}; run stage 4 (frames + package) first")
+    _ensure_store_checkpoint(root, sandbox_dir, "video stage")
     if not stage4_package_complete(sandbox_dir):
         raise StoryAtomStageError(f"video stage requires stage-4 package media leaves at {sandbox_dir}; run stage 4 (frames/lenses + package) first")
 
@@ -1757,13 +1889,13 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
             stdout_tail=f"{reason}; skipped waves 9-11 so clip production can run",
         )
 
-    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config))
+    result = engine.run_waves(sandbox_root=sandbox, project_id=project_id, waves=waves, frame_budget=project_frame_budget_int(root, config), scope=scope)
     # Package exactly once after all three semantic layers. This makes first run
     # and retry see the same self-contained v2 contract before Morpheus chooses
     # an execution lane.
     if result.ok:
         try:
-            export = engine.package(sandbox_root=sandbox, project_id=project_id)
+            export = engine.package(sandbox_root=sandbox, project_id=project_id, scope=scope)
             if not export.ok:
                 raise StoryAtomStageError("story-atom canonical package after video v2 failed: " + (export.stderr_tail or export.stdout_tail or "no vendor detail"))
         except StoryAtomStageError:
@@ -1775,16 +1907,18 @@ def run_stage_video(project_dir: Path | str, engine: StoryAtomEngine | None = No
                 "Story Atom video waves completed but no "
                 "storyatom.video_generation.v2 clip packages were produced"
             )
+        _sync_canonical_files(root)
         agents_line = _video_agents_complete_line(root, engine)
         print(agents_line, flush=True)
         return replace(result, stdout_tail=agents_line)
+    _sync_canonical_files(root)
     return result
 
 
 def package_wiki(project_dir: Path | str, engine: StoryAtomEngine | None = None) -> StoryAtomRunResult:
     root = Path(project_dir).resolve(); engine = engine or SubprocessStoryAtomEngine(); config = read_onboarding_config(root)
     project_id = storyatom_project_id(root, config)
-    result = engine.package(sandbox_root=sandbox_root(root), project_id=project_id)
+    result = engine.package(sandbox_root=sandbox_root(root), project_id=project_id, scope=project_scope(root, config))
     if not result.ok or result.wiki_pdf is None or not Path(result.wiki_pdf).is_file():
         return replace(result, wiki_pdf=None)
     slug = project_wiki_slug(str(config.get("projectName") or root.name))

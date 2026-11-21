@@ -1,0 +1,35 @@
+{
+  "id": "proj_68370b6c1869",
+  "name": "local gemini test",
+  "slug": "local_gemini_test",
+  "created_at": "2026-10-10T05:56:38.728299+00:00",
+  "updated_at": "2026-10-10T05:56:38.728401+00:00",
+  "scope": "film",
+  "media_style": "live_clear",
+  "aspect_ratio": "16:9",
+  "creative_freedom": "balanced",
+  "current_phase": "init",
+  "phases": {
+    "intake": {
+      "status": "pending",
+      "updated_at": null
+    },
+    "world": {
+      "status": "pending",
+      "updated_at": null
+    },
+    "scenes": {
+      "status": "pending",
+      "updated_at": null
+    },
+    "shots": {
+      "status": "pending",
+      "updated_at": null
+    },
+    "media": {
+      "status": "pending",
+      "updated_at": null
+    }
+  },
+  "meta": {}
+}

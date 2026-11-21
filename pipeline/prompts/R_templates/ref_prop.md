@@ -1,6 +1,8 @@
-{style_token_qualities} Prop reference render.
-Subject: {prop.name} — {appearance}. Function: {function}.
-Isolated on plain neutral background, three-quarter view, even lighting.
+## prop_build
+One isolated object reference, centered in three-quarter view on a plain neutral background, even lighting. Show one object only, with no people, labels, or readable text.
+
+## prop_mode
+Edit the reference image of this same object to show only its authored mode or condition. Preserve its identity, design, scale, and materials. Plain neutral background, no people, labels, or readable text.
 
 ## the prop's ONE final image (all states in a single grid)
 A prop is a single object whose states are variations of it, so a prop has

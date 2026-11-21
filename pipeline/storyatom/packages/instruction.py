@@ -211,7 +211,7 @@ def reference_provider_preset(
             )
         return (
             "White gray gradient background fullbody image of this character "
-            "in safe undergarments, neutral pose."
+            "in minimal neutral clothing, neutral pose."
         )
     if kind == "prop_base":
         return (

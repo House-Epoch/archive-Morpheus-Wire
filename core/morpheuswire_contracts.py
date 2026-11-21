@@ -297,7 +297,7 @@ def reconcile_project_selection(
 
     Lives in ``core`` rather than beside the other onboarding-config readers
     because ``persistence`` restores the selection during hydration, and
-    persistence may only import persistence or core
+    local persistence may only import core
     (tests/test_module_boundaries).
     """
     if not isinstance(local, dict):
@@ -313,34 +313,21 @@ def reconcile_project_selection(
     return merged
 
 
-def normalize_frame_budget(value: Any, *, role: str | None = None) -> int | None:
-    """Normalize onboarding/runtime frame budget values.
-
-    Returns None for ``auto`` or empty values. When *role* is ``"trial"``,
-    the budget is clamped to ``TRIAL_FRAME_CAP`` (default 30) and ``auto``
-    is disallowed (returns the cap instead of None).
-    """
-    from core.economy import trial_frame_cap
-
-    cap = trial_frame_cap() if role == "trial" else None
-
+def normalize_frame_budget(value: Any) -> int | None:
+    """Normalize a frame budget: a positive integer, or None for ``auto`` and empty values."""
     if value is None:
-        return cap if cap is not None else None
+        return None
     if isinstance(value, bool):
         raise ValueError("frameBudget cannot be boolean")
     if isinstance(value, int):
         if value <= 0:
             raise ValueError("frameBudget must be a positive integer or 'auto'")
-        return min(value, cap) if cap is not None else value
-
+        return value
     raw = str(value).strip().lower()
     if not raw or raw == "auto":
-        return cap if cap is not None else None
-    if raw.isdigit():
-        budget = int(raw)
-        if budget <= 0:
-            raise ValueError("frameBudget must be a positive integer or 'auto'")
-        return min(budget, cap) if cap is not None else budget
+        return None
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
     raise ValueError(f"Invalid frameBudget value: {value!r}")
 
 

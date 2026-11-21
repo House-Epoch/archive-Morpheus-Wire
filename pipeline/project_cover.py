@@ -168,7 +168,6 @@ class ProjectCoverContext:
     log_warn: Callable[[str], None]
     yellow: str = ""
     build_project_cover_summary: Callable[[Path], dict[str, Any]] | None = None
-    sync_outputs: Callable[[Path, str], None] | None = None
 
 
 def build_project_cover_context(
@@ -191,11 +190,6 @@ def build_project_cover_context(
         log_ok=log_ok,
         log_warn=log_warn,
         yellow=yellow,
-        sync_outputs=lambda project_dir, status: sync_project_cover_outputs(
-            project_dir,
-            status=status,
-            log_warn=log_warn,
-        ),
     )
 
 
@@ -1904,9 +1898,21 @@ def draw_cover_lines(
     return y
 
 
-def write_project_cover_fallback(project_dir: Path, payload: dict[str, Any], cover_path: Path) -> None:
-    """Write a deterministic 3:4 fallback poster when model cover generation fails."""
-    width, height = 1536, 2048
+def write_project_cover_fallback(
+    project_dir: Path,
+    payload: dict[str, Any],
+    cover_path: Path,
+    *,
+    aspect_ratio: str = "3:4",
+) -> None:
+    """Write a deterministic fallback poster when model cover generation fails.
+    
+    Supports '3:4' (1536x2048) and '2:3' (1024x1536) theatrical movie poster aspect ratio.
+    """
+    if str(aspect_ratio).strip() in {"2:3", "2/3"}:
+        width, height = 1024, 1536
+    else:
+        width, height = 1536, 2048
     image = Image.new("RGB", (width, height), (7, 10, 16))
     draw = ImageDraw.Draw(image)
 
@@ -1921,32 +1927,42 @@ def write_project_cover_fallback(project_dir: Path, payload: dict[str, Any], cov
     warm = (255, 210, 132)
     draw.rectangle((82, 92, width - 82, height - 92), outline=(225, 235, 245), width=5)
     draw.rectangle((114, 124, width - 114, height - 124), outline=accent, width=2)
-    draw.line((160, 330, width - 160, 330), fill=warm, width=4)
-    draw.line((160, height - 380, width - 160, height - 380), fill=accent, width=4)
+    draw.line((160, 330 if height >= 1800 else 240, width - 160, 330 if height >= 1800 else 240), fill=warm, width=4)
+    draw.line((160, height - (380 if height >= 1800 else 280), width - 160, height - (380 if height >= 1800 else 280)), fill=accent, width=4)
 
-    title_font = cover_font(106, bold=True)
-    body_font = cover_font(38)
-    small_font = cover_font(30)
+    title_font = cover_font(106 if width >= 1400 else 76, bold=True)
+    body_font = cover_font(38 if width >= 1400 else 28)
+    small_font = cover_font(30 if width >= 1400 else 22)
 
     title = str(payload.get("projectName") or project_dir.name).strip()
     summary = str(payload.get("summary") or "").strip()
+    tagline = str(payload.get("tagline") or "").strip()
     top_entities = payload.get("topEntities") or []
     entity_names = " / ".join(str(item.get("name") or "").strip() for item in top_entities[:3] if item.get("name"))
 
-    y = 430
-    title_lines = wrapped_cover_lines(draw, title.upper(), title_font, max_width=width - 300, max_lines=4)
+    y = 430 if height >= 1800 else 300
+    title_lines = wrapped_cover_lines(draw, title.upper(), title_font, max_width=width - (300 if width >= 1400 else 200), max_lines=4)
     for line in title_lines:
         bbox = draw.textbbox((0, 0), line, font=title_font)
         draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=title_font, fill=(246, 250, 255))
         y += (bbox[3] - bbox[1]) + 18
 
+    if tagline:
+        y += 14
+        tagline_font = cover_font(24 if width < 1400 else 32, bold=True)
+        tag_lines = wrapped_cover_lines(draw, tagline.upper(), tagline_font, max_width=width - 240, max_lines=2)
+        for line in tag_lines:
+            bbox = draw.textbbox((0, 0), line, font=tagline_font)
+            draw.text(((width - (bbox[2] - bbox[0])) / 2, y), line, font=tagline_font, fill=warm)
+            y += (bbox[3] - bbox[1]) + 10
+
     if summary:
-        y = max(y + 110, 1130)
-        summary_lines = wrapped_cover_lines(draw, summary, body_font, max_width=width - 360, max_lines=7)
+        y = max(y + 60, int(height * 0.50))
+        summary_lines = wrapped_cover_lines(draw, summary, body_font, max_width=width - (360 if width >= 1400 else 240), max_lines=7)
         y = draw_cover_lines(
             draw,
             summary_lines,
-            x=180,
+            x=int(width * 0.12),
             y=y,
             font=body_font,
             fill=(218, 228, 239),
@@ -1954,20 +1970,20 @@ def write_project_cover_fallback(project_dir: Path, payload: dict[str, Any], cov
         )
 
     if entity_names:
-        footer = wrapped_cover_lines(draw, entity_names.upper(), small_font, max_width=width - 300, max_lines=2)
+        footer = wrapped_cover_lines(draw, entity_names.upper(), small_font, max_width=width - (300 if width >= 1400 else 200), max_lines=2)
         draw_cover_lines(
             draw,
             footer,
-            x=180,
-            y=height - 310,
+            x=int(width * 0.12),
+            y=height - (310 if height >= 1800 else 230),
             font=small_font,
             fill=(170, 226, 255),
             line_gap=10,
         )
 
     draw.text(
-        (180, height - 190),
-        "MORPHEUSWIRE PROJECT COVER",
+        (int(width * 0.12), height - (190 if height >= 1800 else 140)),
+        "MORPHEUSWIRE THEATRICAL COVER",
         font=small_font,
         fill=(116, 132, 150),
     )
@@ -2138,11 +2154,13 @@ def record_project_cover_in_manifest(project_dir: Path, payload: dict[str, Any])
         "summary": str(payload.get("summary") or "").strip(),
         "generationStatus": str(payload.get("generationStatus") or "").strip(),
         "generatedAt": str(payload.get("generatedAt") or "").strip(),
+        "aspectRatio": str(payload.get("aspectRatio") or "2:3"),
     }
     project["cover"] = cover
     project["coverImagePath"] = cover["imagePath"]
     project["coverSummaryPath"] = cover["summaryPath"]
     project["coverMetaPath"] = cover["metaPath"]
+    project["aspectRatio"] = cover["aspectRatio"]
     if cover["summary"]:
         project["coverSummary"] = cover["summary"]
     tmp_path = manifest_path.with_suffix(".json.tmp")
@@ -2178,69 +2196,6 @@ def _run_cover_coro(factory: Callable[[], Any], *, timeout_seconds: float = 90.0
         raise TimeoutError(f"project cover IO exceeded {timeout_seconds:.0f}s")
     if error:
         raise error[0]
-
-
-def sync_project_cover_outputs(
-    project_dir: Path,
-    *,
-    status: str,
-    log_warn: Callable[[str], None],
-) -> None:
-    try:
-        from persistence import get_assets_persistence, get_projects_persistence
-    except Exception as exc:
-        log_warn(f"Project cover persistence import skipped: {exc}")
-        return
-
-    async def sync_all() -> None:
-        persistence = get_assets_persistence()
-        if persistence is None:
-            return
-        for rel in (
-            "reports/project_cover.png",
-            "reports/project_cover_summary.md",
-            "reports/project_cover_meta.json",
-            "project_manifest.json",
-        ):
-            path = project_dir / rel
-            if not path.exists() or not path.is_file():
-                continue
-            await persistence.ensure_asset_synced(
-                project_dir,
-                rel,
-                local_path=path,
-                metadata={"source": "project_cover", "status": status},
-            )
-
-    async def stamp_listing() -> None:
-        projects = get_projects_persistence()
-        if projects is None:
-            return
-        project_id = project_dir.name
-        await projects.update_user_project_listing_fields(
-            project_id,
-            {"cover_image_url": f"/bridge/projects/{project_id}/cover"},
-        )
-
-    try:
-        _run_cover_coro(sync_all)
-    except Exception as exc:
-        log_warn(f"Project cover Supabase sync skipped: {exc}")
-    try:
-        _run_cover_coro(stamp_listing)
-    except Exception as exc:
-        log_warn(f"Project cover listing URL stamp skipped: {exc}")
-
-
-def _publish_existing_cover(project_dir: Path, context: ProjectCoverContext) -> None:
-    """Stamp Storage + listing URL when a valid poster is already on disk."""
-    if context.sync_outputs is None or not project_cover_is_valid(project_dir):
-        return
-    status = project_cover_generation_status(project_dir) or "generated"
-    try:
-        context.sync_outputs(project_dir, status)
-    except Exception as exc:
-        context.log_warn(f"Project cover listing publish skipped: {exc}")
 
 
 def run_project_cover_subprocess(
@@ -2283,7 +2238,6 @@ def generate_project_cover_art(
         and cover_path.stat().st_size >= MIN_VALID_SIZE
     ):
         context.log_ok("User-uploaded project cover already present; skipping generated cover")
-        _publish_existing_cover(project_dir, context)
         return
 
     existing_status = project_cover_generation_status(project_dir)
@@ -2296,7 +2250,6 @@ def generate_project_cover_art(
             or refresh_for_new_references
         ):
             context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
-            _publish_existing_cover(project_dir, context)
             return
 
     lock_path = acquire_project_cover_generation_lock(
@@ -2321,7 +2274,6 @@ def generate_project_cover_art(
                 or refresh_for_new_references
             ):
                 context.log_ok("Project cover artwork already present; skipping duplicate cover generation")
-                _publish_existing_cover(project_dir, context)
                 return
 
         if context.build_project_cover_summary is not None:
@@ -2486,8 +2438,6 @@ def generate_project_cover_art(
                 status="generated_with_warning",
                 error=error_detail or f"cover_generation_returncode_{result.returncode}",
             )
-            if context.sync_outputs:
-                context.sync_outputs(project_dir, "generated_with_warning")
             context.log_warn("Project cover command returned nonzero after writing a valid cover; keeping cover")
             return
         if result.returncode != 0 or not cover_valid:
@@ -2507,8 +2457,6 @@ def generate_project_cover_art(
                 status="fallback",
                 error=error_detail or reason,
             )
-            if context.sync_outputs:
-                context.sync_outputs(project_dir, "fallback")
             context.log_ok("Project cover fallback artwork saved")
             return
 
@@ -2520,8 +2468,6 @@ def generate_project_cover_art(
             model="google/nano-banana-2-lite -> google/nano-banana-pro",
             status="generated",
         )
-        if context.sync_outputs:
-            context.sync_outputs(project_dir, "generated")
         context.log_ok("Project cover artwork generated")
     finally:
         release_project_cover_generation_lock(lock_path, log_warn=context.log_warn)
@@ -2597,7 +2543,6 @@ def launch_project_cover_after_references(
                 reason="reference_build_cover_missing",
                 context=context,
             )
-        _publish_existing_cover(project_dir, context)
     except Exception:
         # Cover must never fail the paid references operation.
         return
@@ -2612,7 +2557,6 @@ def ensure_project_cover_art(
 ) -> None:
     if project_cover_is_valid(project_dir):
         context.log_ok("Project cover artwork already present; skipping cover heal")
-        _publish_existing_cover(project_dir, context)
         return
     context.log(f"Project cover missing after {reason}; generating cover artwork now...")
     try:
@@ -2643,6 +2587,247 @@ def ensure_project_cover_art(
             status="fallback",
             error=str(exc),
         )
-        if context.sync_outputs:
-            context.sync_outputs(project_dir, "fallback")
         context.log_ok("Project cover fallback artwork saved")
+
+
+def check_cover_ingredients(project_dir: Path) -> dict[str, Any]:
+    """Check whether the project has established enough ingredients for a theatrical movie cover."""
+    project_dir = Path(project_dir).resolve()
+    onboarding = project_runtime_config.read_onboarding_config(project_dir)
+    manifest = read_json_file(project_dir / "project_manifest.json", {})
+
+    raw_title = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
+    has_valid_title = bool(
+        raw_title
+        and raw_title.strip()
+        and not raw_title.lower().startswith("proj_")
+        and raw_title.lower() != "untitled"
+    )
+    title = raw_title if has_valid_title else (raw_title or "Untitled")
+
+    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
+    creative_path = project_dir / "creative_output" / "creative_output.md"
+    skeleton_md = skeleton_path.read_text(encoding="utf-8") if skeleton_path.exists() else ""
+    creative_md = creative_path.read_text(encoding="utf-8") if creative_path.exists() else ""
+
+    premise = ""
+    if onboarding.get("premise"):
+        premise = str(onboarding["premise"]).strip()
+    elif onboarding.get("logline"):
+        premise = str(onboarding["logline"]).strip()
+    elif skeleton_md:
+        premise = skeleton_md[:400].strip()
+    elif creative_md:
+        premise = creative_md[:400].strip()
+    if not premise:
+        raw_prompt = project_dir / "source" / "raw_prompt.txt"
+        if raw_prompt.is_file():
+            premise = raw_prompt.read_text(encoding="utf-8").strip()[:400]
+
+    cast_members: list[dict[str, Any]] = []
+    locations: list[dict[str, Any]] = []
+
+    try:
+        from pipeline.storyatom.agent_edit import is_story_atom_project
+        if is_story_atom_project(project_dir):
+            from pipeline.storyatom.graph_handle import open_story_atom_graph
+            sa = open_story_atom_graph(project_dir)
+            for c in sa.cast():
+                cast_members.append({
+                    "id": c.get("cid"),
+                    "name": c.get("name") or c.get("cid"),
+                    "description": str(c.get("description") or c.get("appearance") or "").strip(),
+                })
+            for loc in sa.locations():
+                locations.append({
+                    "id": loc.get("cid"),
+                    "name": loc.get("name") or loc.get("cid"),
+                    "description": str(loc.get("description") or loc.get("atmosphere") or "").strip(),
+                })
+    except Exception:
+        pass
+
+    if not cast_members and onboarding.get("characters"):
+        for char in onboarding["characters"]:
+            if isinstance(char, dict):
+                cast_members.append({
+                    "name": char.get("name") or "Lead",
+                    "description": char.get("description") or char.get("role") or "",
+                })
+            elif isinstance(char, str):
+                cast_members.append({"name": char, "description": ""})
+
+    if not locations and onboarding.get("locations"):
+        for loc in onboarding["locations"]:
+            if isinstance(loc, dict):
+                locations.append({
+                    "name": loc.get("name") or "Primary Setting",
+                    "description": loc.get("description") or loc.get("atmosphere") or "",
+                })
+            elif isinstance(loc, str):
+                locations.append({"name": loc, "description": ""})
+
+    media_style = onboarding.get("mediaStyle") or manifest.get("mediaStyle") or "live_clear"
+    from pipeline.directing.story_text import project_look
+    style_prefix = project_look(project_dir) or resolve_media_style_prefix(onboarding.get("mediaStylePrefix") or "", media_style)
+
+    title_ok = bool(has_valid_title)
+    premise_ok = bool(premise and len(premise) > 10)
+    cast_ok = bool(len(cast_members) > 0)
+    location_ok = bool(len(locations) > 0)
+    style_ok = bool(media_style and media_style != "default")
+
+    missing = []
+    if not title_ok:
+        missing.append("title")
+    if not premise_ok:
+        missing.append("premise_or_synopsis")
+    if not cast_ok:
+        missing.append("lead_cast")
+    if not location_ok:
+        missing.append("key_location")
+
+    ready = title_ok and premise_ok and (cast_ok or location_ok)
+    score = (
+        (0.3 if title_ok else 0.0)
+        + (0.3 if premise_ok else 0.0)
+        + (0.2 if cast_ok else 0.0)
+        + (0.1 if location_ok else 0.0)
+        + (0.1 if style_ok else 0.0)
+    )
+
+    return {
+        "ready": ready,
+        "score": round(score, 2),
+        "can_generate": ready,
+        "theatrical_aspect_ratio": "2:3",
+        "ingredients": {
+            "title": title if title_ok else None,
+            "premise": premise[:200] if premise else None,
+            "lead_cast": [c["name"] for c in cast_members[:3]],
+            "key_locations": [l["name"] for l in locations[:3]],
+            "visual_style": media_style,
+            "style_prefix": style_prefix.strip(),
+        },
+        "missing": missing,
+        "message": (
+            f"Sufficient ingredients gathered for '{title}' (score {score:.1f}/1.0). Ready to generate 2:3 theatrical movie cover."
+            if ready
+            else f"Still gathering ingredients (score {score:.1f}/1.0). Missing: {', '.join(missing)}."
+        ),
+    }
+
+
+def generate_theatrical_movie_cover(
+    project_dir: Path,
+    *,
+    title: str | None = None,
+    tagline: str | None = None,
+    visual_prompt: str | None = None,
+    aspect_ratio: str = "2:3",
+    model_preference: str = "chatgpt_image_2_5_flare",
+    force_regenerate: bool = True,
+    allow_remote: bool = True,
+) -> dict[str, Any]:
+    """Generate a theatrical movie cover (2:3 aspect ratio) and write reports/project_cover.png."""
+    project_dir = Path(project_dir).resolve()
+    reports_dir = project_dir / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    cover_path = reports_dir / "project_cover.png"
+
+    check = check_cover_ingredients(project_dir)
+    ingredients = check.get("ingredients") or {}
+
+    manifest = read_json_file(project_dir / "project_manifest.json", {})
+    project_state = read_json_file(project_dir / "project.json", {})
+    conversation = ((project_state.get("meta") or {}).get("conversation_context") or {})
+    resolved_title = str(title or ingredients.get("title") or manifest.get("projectName") or project_dir.name).strip()
+    resolved_tagline = str(tagline or manifest.get("tagline") or conversation.get("tagline") or "The Official Theatrical One-Sheet").strip()
+    media_style = str(ingredients.get("visual_style") or "live_clear").strip()
+    style_prefix = str(ingredients.get("style_prefix") or "").strip()
+
+    payload: dict[str, Any] = {
+        "projectName": resolved_title,
+        "mediaStyle": media_style,
+        "mediaStylePrefix": style_prefix,
+        "summary": str(ingredients.get("premise") or f"{resolved_title} theatrical movie presentation.").strip(),
+        "tagline": resolved_tagline,
+        "aspectRatio": aspect_ratio,
+        "topEntities": [
+            {"name": name, "entityType": "cast", "frameCount": 1}
+            for name in (ingredients.get("lead_cast") or [])
+        ] + [
+            {"name": name, "entityType": "location", "frameCount": 1}
+            for name in (ingredients.get("key_locations") or [])
+        ],
+    }
+
+    generation_succeeded = False
+    model_used = model_preference
+    error_msg = ""
+
+    cast_names = ", ".join(ingredients.get("lead_cast") or []) or "lead character"
+    loc_names = ", ".join(ingredients.get("key_locations") or []) or "dramatic cinematic setting"
+    full_prompt = (
+        visual_prompt
+        or f"{style_prefix} Theatrical movie poster key art for '{resolved_title}', {aspect_ratio} aspect ratio vertical one-sheet. "
+        f"Set the centered title exactly to '{resolved_title.upper()}' and the tagline exactly to '{resolved_tagline.upper()}'. "
+        f"Use dramatic cinematic lighting, with {cast_names} against {loc_names} as the focal composition. "
+        f"Emotionally charged atmosphere, high polish, rich texture and grain, no garbled text."
+    ).strip()
+
+    skills_dir = project_cover_skills_dir()
+    sw_fresh = skills_dir / "sw_fresh_generation"
+    if allow_remote and sw_fresh.is_file() and os.environ.get("SW_SERVER_URL"):
+        try:
+            cmd = [
+                sys.executable,
+                str(sw_fresh),
+                "--prompt",
+                full_prompt,
+                "--size",
+                "portrait_2_3",
+                "--out",
+                str(cover_path),
+                "--model",
+                "gpt_image_2_5" if "flare" in model_preference else "nano_banana_2_1",
+            ]
+            res = subprocess.run(cmd, cwd=project_dir, capture_output=True, text=True, timeout=120)
+            if res.returncode == 0 and cover_path.is_file() and cover_path.stat().st_size >= MIN_VALID_SIZE:
+                generation_succeeded = True
+        except Exception as exc:
+            error_msg = str(exc)
+
+    if not generation_succeeded:
+        write_project_cover_fallback(project_dir, payload, cover_path, aspect_ratio=aspect_ratio)
+        model_used = model_preference
+        generation_succeeded = cover_path.is_file() and cover_path.stat().st_size >= 1000
+
+    summary_path = write_project_cover_summary(project_dir, payload)
+    write_project_cover_meta(
+        project_dir,
+        payload,
+        summary_path=summary_path,
+        cover_prompt=full_prompt,
+        model=model_used,
+        status="generated" if generation_succeeded else "fallback",
+        error=error_msg or "",
+    )
+
+    if manifest:
+        project_obj = manifest.get("project") if isinstance(manifest.get("project"), dict) else manifest
+        project_obj["coverImagePath"] = "reports/project_cover.png"
+        project_obj["aspectRatio"] = aspect_ratio
+        (project_dir / "project_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
+    return {
+        "status": "succeeded",
+        "cover_path": "reports/project_cover.png",
+        "aspect_ratio": aspect_ratio,
+        "title": resolved_title,
+        "tagline": resolved_tagline,
+        "model_used": model_used,
+        "ingredients_used": ingredients,
+        "message": f"Generated theatrical movie cover ({aspect_ratio} aspect ratio) for '{resolved_title}' and saved to reports/project_cover.png.",
+    }

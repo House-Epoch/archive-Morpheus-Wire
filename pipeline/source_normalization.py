@@ -17,7 +17,7 @@ DEFAULT_TAB_WIDTH = 4
 #: Declared-source suffixes that are known binary formats.  These are
 #: legitimate ``sourceFiles`` entries -- ``apply_visual_references_to_onboarding``
 #: appends every operator-supplied visual reference image to the declaration,
-#: and ``web/routes/concept.py`` appends every upload -- so they are skipped by
+#: and local project intake records every upload -- so they are skipped by
 #: the narrative-source readers rather than treated as an error.
 #:
 #: This is deliberately a denylist rather than a text allowlist: an
@@ -100,14 +100,14 @@ def read_source_document_text(path: Path) -> str:
     # PNG died at stage 1 with
     #     UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0
     # -- 0x89 is the first byte of the PNG magic number. The rule was already
-    # right in two other places and missing here: web/workspace_sources.py
-    # filters to a text-only extension allowlist, and web/routes/concept.py:79
+    # right in two other places and missing here: project intake filters
+    # non-text uploads before narrative extraction, and local source hydration
     # guards with `"" if is_image else ...`. pipeline/ensemble/runner.py:449
     # and :539 call this function on every declared source with no such guard,
     # so the crash landed in the pipeline rather than at upload time.
     #
     # Widened from core.visual_references.IMAGE_SUFFIXES to
-    # NON_TEXT_SOURCE_SUFFIXES: web/routes/concept.py appends EVERY upload to
+    # NON_TEXT_SOURCE_SUFFIXES: project intake appends every upload to
     # sourceFiles before it checks whether the file is an image, so a .heic
     # straight off an iPhone, an .avif, an .mp4 or a .zip reached this decode
     # by exactly the same route as the .png did.

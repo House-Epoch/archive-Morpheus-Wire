@@ -1,7 +1,7 @@
 # cast_reference_handler (docs/00-overview/Product Outline.md image_handlers)
 
 ## base_cast_build
-White gray gradient background fullbody image of this character in safe undergarments, neutral pose. Style: {style_token_qualities}.
+White gray gradient background fullbody image of this character in minimal neutral clothing, neutral pose. Style: {style_token_qualities}.
 Subject: {cast.name} — {genotype fields}; {age}; {phenotype / physiological fields}.
 World: {era}; {advancements}. Species anatomy from world.species when present.
 Identity pass only — no wardrobe costume, injury dirt, carried props, or scene action.

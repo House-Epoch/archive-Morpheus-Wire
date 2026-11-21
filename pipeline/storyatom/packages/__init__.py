@@ -1,6 +1,6 @@
 """Story Atom package intake, readiness, and reference binding.
 
-Morpheus does not import ``vendors/story_atom``. This package reads the
+Morpheus does not import ``skills/story_atom/engine``. This package reads the
 handoff artifacts Story Atom already wrote (``generation_packages*.json``)
 and does not invent story meaning. When a clip package names a place-view
 cell as ``location_reference``, binding recovery may index the ``loc_*``

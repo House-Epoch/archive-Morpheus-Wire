@@ -62,7 +62,7 @@ def _build_payload(level: str, alert_type: str, source: str | None, details: dic
         "level": level,
         "alert_type": alert_type,
         "source": source or os.getenv("MORPHEUSWIRE_SERVICE_ROLE", "web"),
-        "host": os.getenv("HOSTNAME") or os.getenv("RAILWAY_REPLICA_ID") or "unknown",
+        "host": os.getenv("HOSTNAME") or os.getenv("COMPUTERNAME") or "localhost",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
     if details:

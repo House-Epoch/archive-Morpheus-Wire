@@ -2,64 +2,90 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
-import { ErrorBoundary, reportClientError } from './components/ErrorBoundary'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { Toaster } from './components/ui/sonner'
-import { PackageSmokeStudio } from './components/PackageSmokeStudio'
 
-// Global handlers for the two classes of error that previously
-// disappeared into the browser console with no user feedback and no
-// server-side trace:
-//
-//   1. window.onerror — uncaught synchronous throws + script load
-//      failures
-//   2. unhandledrejection — fire-and-forget Promise rejections
-//      (`void fetch(...).catch(...)` patterns that forget the catch)
-//
-// Both forward to the durable `/api/client-errors` sink the React
-// ErrorBoundary uses, so every uncaught client error is queryable. The handlers are
-// installed before React mounts so we catch errors during the initial
-// render phase too.
-if (typeof window !== 'undefined') {
-  window.addEventListener('error', (event) => {
-    const error = event.error instanceof Error ? event.error : null;
-    void reportClientError({
-      kind: 'window_error',
-      message: error?.message ?? event.message ?? 'Unknown window error',
-      stack: error?.stack ?? null,
-      source: event.filename ?? null,
-      lineno: event.lineno ?? null,
-      colno: event.colno ?? null,
+// Outside Electron (the dev server, REP-WEB), the same operations run through
+// the Vite bridge. Keep in step with electron/preload.cjs.
+if (typeof window !== 'undefined' && !window.electronAPI) {
+  const invoke = async (channel: string, args: object = {}) => {
+    const res = await fetch('/local-dev-ipc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel, args }),
     });
-  });
-  window.addEventListener('unhandledrejection', (event) => {
-    const reason = event.reason;
-    const message =
-      reason instanceof Error
-        ? reason.message
-        : typeof reason === 'string'
-          ? reason
-          : 'Unhandled promise rejection';
-    const stack = reason instanceof Error ? reason.stack : null;
-    void reportClientError({
-      kind: 'unhandled_rejection',
-      message,
-      stack: stack ?? null,
-    });
-  });
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload.error || `Local operation failed (HTTP ${res.status}).`);
+    return payload;
+  };
+
+  const api: ElectronAPI = {
+    isElectron: false,
+    getPathForFile: () => '',
+    selectFiles: async () => [],
+    selectDirectory: async () => window.prompt('Folder path on this computer:')?.trim() || null,
+    openInExplorer: (path) => invoke('shell:openInExplorer', { path }),
+
+    listLocalProjects: () => invoke('project:listLocal'),
+    readProject: (projectDir) => invoke('project:read', { projectDir }),
+    getWorkspaceSnapshot: (projectDir) => invoke('project:workspace', { projectDir }),
+    initProject: (options) => invoke('project:init', options),
+
+    chatModels: () => invoke('chat:models'),
+    useModel: (selection) => invoke('chat:useModel', selection),
+    chatHistory: (projectDir) => invoke('chat:history', { projectDir }),
+    chatAttach: (projectDir, files) => invoke('chat:attach', { projectDir, files }),
+    chatUpload: (projectDir, items) => invoke('chat:upload', { projectDir, items }),
+    chatSetCover: (projectDir, path) => invoke('chat:cover', { projectDir, path }),
+    chatCoverRequest: (projectDir, request) => invoke('chat:coverRequest', { projectDir, ...request }),
+    chatRecord: (projectDir, content, role = 'activity', stage = '') => invoke('chat:record', { projectDir, content, role, stage }),
+    chatSend: (request) => invoke('chat:send', request),
+
+    runStage: (request) => invoke('pipeline:runStage', request),
+    getLocalRunState: (projectDir) => invoke('pipeline:getRunState', { projectDir }),
+    cancelStage: (runId) => invoke('pipeline:cancel', { runId }),
+    // The browser cannot receive pushed events; it polls the bridge instead.
+    onPipelineProgress: (callback) => {
+      let last = '';
+      const timer = window.setInterval(async () => {
+        try {
+          const progress = await invoke('pipeline:lastProgress');
+          const key = JSON.stringify(progress);
+          if (progress && key !== last) { last = key; callback(progress); }
+        } catch { /* the next poll retries */ }
+      }, 1500);
+      return () => window.clearInterval(timer);
+    },
+    getStoryModel: () => invoke('story-model:get'),
+    setStoryModel: (selection) => invoke('story-model:set', selection),
+
+    cliSetupRecipes: () => invoke('adapters:setupRecipes'),
+    runCliSetup: (id, step) => invoke('adapters:setup', { id, step }),
+    testLLM: (engine) => invoke('adapters:testLLM', { engine }),
+    getCliAuth: () => invoke('adapters:cliAuth'),
+    saveCliCredential: (key, value) => invoke('adapters:saveCredential', { key, value }),
+    forgetCliCredential: (key) => invoke('adapters:forgetCredential', { key }),
+    getHiggsfieldCLIStatus: (live = false) => invoke('adapters:higgsfieldStatus', { live }),
+    getHiggsfieldAccount: () => invoke('adapters:higgsfieldAccount'),
+    getHiggsfieldRoutes: () => invoke('adapters:higgsfieldRoutes'),
+    authorizeHiggsfieldCLI: () => invoke('adapters:higgsfieldLogin'),
+    cancelHiggsfieldCLILogin: (sessionId) => invoke('adapters:higgsfieldCancel', { sessionId }),
+
+    getSettings: () => invoke('settings:get'),
+    saveSettings: (settings) => invoke('settings:save', { settings }),
+    openSettingsFile: () => invoke('settings:openFile'),
+    getEngineStatus: () => invoke('engine:status'),
+    setupEngine: () => invoke('engine:setup'),
+    restartApp: async () => window.location.reload(),
+    ensureDemoProject: () => invoke('demo:ensure'),
+  };
+  window.electronAPI = api;
 }
-
-// The package-smoke studio is a CI fixture; only a local surface may mount
-// it (audit F-7: on production anyone could open it with ?package-smoke=1).
-const isLocalSurface = /^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i.test(window.location.hostname);
-const packageSmoke = isLocalSurface && new URL(window.location.href).searchParams.get('package-smoke') === '1';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      {packageSmoke ? <PackageSmokeStudio /> : <App />}
-      {/* Toaster is mounted at the root so toast.error/.success calls
-          from any component bubble up regardless of whether the
-          component is inside an auth gate, modal, or workspace. */}
+      <App />
       <Toaster position="top-right" richColors closeButton />
     </ErrorBoundary>
   </StrictMode>,

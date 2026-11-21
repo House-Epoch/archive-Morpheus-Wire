@@ -3,7 +3,7 @@
 Regression cover for the Interknotted stall: onboarding appends every
 operator-supplied visual-reference image to ``onboarding_config.json:sourceFiles``
 (``core.visual_references.apply_visual_references_to_onboarding``), and
-``web/routes/concept.py`` appends every upload before it checks whether the file
+project intake records every upload before it checks whether the file
 is an image.  Phase 0 then handed every declaration to
 ``read_source_document_text``.  A ``.png`` declaration blew up with
 ``UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0`` before
@@ -75,8 +75,8 @@ def test_image_suffixes_are_a_subset_of_the_denylist() -> None:
 
     `read_source_document_text` previously keyed off
     `core.visual_references.IMAGE_SUFFIXES`; the denylist widened it because
-    `web/routes/concept.py` appends every upload to sourceFiles before checking
-    whether it is an image. Anything IMAGE_SUFFIXES accepts must stay covered.
+    Project intake records every upload before checking whether it is an image.
+    Anything IMAGE_SUFFIXES accepts must stay covered.
     """
     assert IMAGE_SUFFIXES <= set(NON_TEXT_SOURCE_SUFFIXES)
 

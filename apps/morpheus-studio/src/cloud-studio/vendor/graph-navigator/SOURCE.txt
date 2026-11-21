@@ -1,0 +1,5 @@
+Built from House-Epoch/story-atom display/graph-navigator, source commit fe05a83 (branch claude/navigator-rename-pencil, House-Epoch/story-atom#56: the details panel's rename pencil, NavigatorOptions.onRename), on top of main 7be12b3 (whose own build matched the previous vendored bundle byte for byte, line endings aside).
+
+The graph navigator's blue range window can be dragged to move the visible range; its left and right grips resize the range. The circular center knob is removed. The source package build produced graph-navigator.js and graph-navigator.css. The JavaScript build entry additionally exports castLooksHtml and hiddenProp for Studio's existing cast-looks tests. Declaration files and mw-panel assets are retained from the existing Studio vendor package; navigator.d.ts adds onRename by hand.
+
+To rebuild, run `npm run build` in the Story Atom repository's display/graph-navigator directory. Add `export { castLooksHtml, hiddenProp } from './looks';` to that package's src/index.ts for the build, then remove that temporary export after the build. Copy the resulting graph-navigator.js and graph-navigator.css into this directory.

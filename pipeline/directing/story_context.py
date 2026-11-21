@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -30,6 +31,10 @@ class CastProfile:
     clothing: str = ""
     role: str = ""
     disposition: str = ""
+    branch: str = ""
+    station: str = ""
+    genotype: Any = field(default_factory=dict)
+    primary_age_id: str = ""
     reference_image: Optional[str] = None
 
 
@@ -40,6 +45,10 @@ class LocationProfile:
     description: str
     lighting: str = ""
     orbital: Dict[str, str] = field(default_factory=dict)
+    facing: str = ""
+    has_interior: Any = None
+    has_exterior: Any = None
+    entrance: Any = None
     reference_image: Optional[str] = None
 
 
@@ -48,6 +57,7 @@ class PropProfile:
     cid: str
     name: str
     description: str
+    function: str = ""
     reference_image: Optional[str] = None
 
 
@@ -80,12 +90,18 @@ class StoryContext:
     media_style: str
     aspect_ratio: str
     synopsis: str = ""
+    logline: str = ""
+    premise: str = ""
     aesthetic: str = ""
     themes: str = ""
     cast: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     locations: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     props: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     events: List[Dict[str, Any]] = field(default_factory=list)
+    variants: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    dialogue: List[Dict[str, Any]] = field(default_factory=list)
+    # Creator-authored look, falling back to the registered media style prefix.
+    media_style_prefix: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -99,18 +115,40 @@ class StoryContext:
             media_style=data.get("media_style", "live_clear"),
             aspect_ratio=data.get("aspect_ratio", "16:9"),
             synopsis=data.get("synopsis", ""),
+            logline=data.get("logline", ""),
+            premise=data.get("premise", ""),
             aesthetic=data.get("aesthetic", ""),
             themes=data.get("themes", ""),
             cast=data.get("cast", {}),
             locations=data.get("locations", {}),
             props=data.get("props", {}),
             events=data.get("events", []),
+            variants=data.get("variants", {}),
+            dialogue=data.get("dialogue", []),
+            media_style_prefix=data.get("media_style_prefix", ""),
         )
 
 
-def _resolve_cast_reference(root: Path, cast_id: str) -> Optional[str]:
+def _resolve_cast_reference(root: Path, cast_id: str, explicit: Optional[str] = None) -> Optional[str]:
     """Find local rendered reference image for a character."""
-    # 1. State/Composite variants
+    for ref_dir in (root / "references" / "cast", root / "references" / "characters"):
+        if ref_dir.is_dir():
+            for f in (
+                ref_dir / f"{cast_id}.png",
+                ref_dir / f"{cast_id}_ref.png",
+                ref_dir / f"{cast_id}.jpg",
+            ):
+                if f.is_file():
+                    return f.relative_to(root).as_posix()
+            matches = [
+                m for m in ref_dir.glob(f"{cast_id}*.*")
+                if m.is_file() and m.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+                and not m.name.endswith("_source.png")
+            ]
+            if matches:
+                return matches[0].relative_to(root).as_posix()
+
+    # State/Composite variants
     composites_dir = root / "cast" / "composites"
     variants_dir = root / "cast" / "variants"
     if variants_dir.is_dir():
@@ -128,19 +166,10 @@ def _resolve_cast_reference(root: Path, cast_id: str) -> Optional[str]:
         if matches:
             return matches[0].relative_to(root).as_posix()
 
-    # 2. Project references directory
-    ref_char_dir = root / "references" / "characters"
-    if ref_char_dir.is_dir():
-        for f in [
-            ref_char_dir / f"{cast_id}.png",
-            ref_char_dir / f"{cast_id}_ref.png",
-            ref_char_dir / f"{cast_id}.jpg",
-        ]:
-            if f.is_file():
-                return f.relative_to(root).as_posix()
-        matches = list(ref_char_dir.glob(f"{cast_id}*.*"))
-        if matches:
-            return matches[0].relative_to(root).as_posix()
+    if explicit:
+        candidate = (root / explicit).resolve()
+        if candidate.is_file() and candidate.is_relative_to(root.resolve()):
+            return candidate.relative_to(root.resolve()).as_posix()
     return None
 
 
@@ -198,6 +227,106 @@ def _resolve_prop_reference(root: Path, prop_id: str) -> Optional[str]:
     return None
 
 
+def _variant_kind(cid: str) -> Optional[str]:
+    # Order matters: "state_trigger_" starts with "state_".
+    for prefix, kind in (
+        ("state_trigger_", "state_trigger"),
+        ("state_", "wardrobe_state"),
+        ("age_", "age"),
+        ("mode_", "prop_mode"),
+        ("subloc_", "sublocation"),
+    ):
+        if cid.startswith(prefix):
+            return kind
+    return None
+
+
+def _extract_variants(
+    root: Path,
+    graph_nodes: Dict[str, Dict[str, Any]] | None = None,
+) -> Dict[str, Dict[str, Any]]:
+    """The wave ≤3.5 variant nodes: wardrobe states, ages, prop modes, sublocations, state triggers.
+
+    Read straight from the graph store so this works whether the graph handle or the DB
+    fallback produced the rest of the context. Each entry names its owner and the moments
+    it ``applies`` to — the data the references stage and the boards pick variants by.
+    """
+    from pipeline.directing.story_nodes import applies, load_nodes, owner
+
+    out: Dict[str, Dict[str, Any]] = {}
+    source_nodes = graph_nodes if graph_nodes is not None else load_nodes(root)
+    for cid, node in sorted(source_nodes.items()):
+        kind = _variant_kind(cid)
+        if not kind:
+            continue
+        entry: Dict[str, Any] = {
+            "cid": cid,
+            "kind": kind,
+            "owner": owner(node),
+            "name": str(node.get("name") or ""),
+            "applies": sorted(applies(node)),
+        }
+        for key in ("description", "wardrobe", "condition", "band", "appearance",
+                    "face", "build", "height", "hair", "marks", "lighting", "trigger",
+                    "facing", "entrance", "orbital", "radial", "has_interior", "has_exterior"):
+            if node.get(key) not in (None, "", {}, []):
+                entry[key] = node[key]
+        physiology = node.get("physiological") if isinstance(node.get("physiological"), dict) else {}
+        for key in ("face", "build", "height", "hair", "marks"):
+            if not entry.get(key) and physiology.get(key) not in (None, ""):
+                entry[key] = physiology[key]
+        out[cid] = entry
+    return out
+
+
+_QUOTES = "\"'“”‘’«»"
+
+
+def _spoken_text(text: str) -> str:
+    """The words as spoken: a source's wrapping quotation marks are not part of the line."""
+    text = str(text or "").strip()
+    while len(text) > 1 and text[0] in _QUOTES and text[-1] in _QUOTES:
+        text = text[1:-1].strip()
+    return text
+
+
+def _line_key(text: str) -> str:
+    """Compare lines by their words, not by quotes, case or closing punctuation."""
+    words = re.sub(r"[‘’]", "'", _spoken_text(text)).lower()
+    return " ".join(words.split()).rstrip(".!?…,;: ")
+
+
+def _extract_dialogue_roster(root: Path, events_list: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Every spoken line in the world, with delivery and the moments it attaches to."""
+    from pipeline.directing.story_nodes import load_nodes
+
+    moment_map: Dict[str, List[str]] = {}
+    for event in events_list:
+        for line in event.get("dialogue") or []:
+            if isinstance(line, dict) and line.get("id"):
+                moment_map.setdefault(str(line["id"]), []).append(str(event.get("cid") or ""))
+
+    roster: List[Dict[str, Any]] = []
+    for cid, node in sorted(load_nodes(root).items()):
+        if not (cid.startswith("dlg_") or cid.startswith("dlgx_")):
+            continue
+        text = str(node.get("text") or node.get("line") or node.get("source_quote") or "").strip()
+        if not text:
+            continue
+        roster.append({
+            "cid": cid,
+            "kind": "expanded_dialogue" if cid.startswith("dlgx_") else "dialogue",
+            "speaker_id": str(node.get("speaker") or ""),
+            "speaker_name": str(node.get("speaker_display") or node.get("speaker") or ""),
+            "text": text,
+            "delivery": str(node.get("delivery") or ""),
+            "tone": str(node.get("tone") or ""),
+            "on_screen": bool(node.get("on_screen", not node.get("narration"))),
+            "moments": moment_map.get(cid, []),
+        })
+    return roster
+
+
 def extract_story_context(project_dir: Path | str) -> StoryContext:
     """Extract Wave 3.5 story graph into a structured StoryContext object."""
     root = Path(project_dir).resolve()
@@ -213,6 +342,9 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
     project_name = manifest.get("name", root.name)
     scope = manifest.get("scope", "film")
     media_style = manifest.get("media_style", "live_clear")
+    from pipeline.media_style import resolve_media_style_prefix
+    # The chosen style's sentence leads; the creator's look is direction, never a replacement.
+    media_style_prefix = resolve_media_style_prefix(None, str(media_style or ""))
     aspect_ratio = manifest.get("aspect_ratio", "16:9")
 
     # Connect to Story Atom graph handle
@@ -221,17 +353,38 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
     prop_map: Dict[str, Dict[str, Any]] = {}
     events_list: List[Dict[str, Any]] = []
     synopsis_text = ""
+    logline_text = ""
+    premise_text = ""
     aesthetic_text = ""
     themes_text = ""
+    graph_variant_nodes: Dict[str, Dict[str, Any]] | None = None
+
+    if (root / "story_context.json").is_file():
+        try:
+            existing_ctx = json.loads((root / "story_context.json").read_text(encoding="utf-8"))
+            logline_text = existing_ctx.get("logline", "")
+            premise_text = existing_ctx.get("premise", "")
+            synopsis_text = existing_ctx.get("synopsis", "")
+        except Exception:
+            pass
 
     from pipeline.storyatom.graph_handle import StoryAtomGraph
 
     try:
         sa = StoryAtomGraph.open(root)
+        graph_variant_nodes = {
+            str(node.get("cid") or node.get("id")): node
+            for prefix in ("age_", "state_", "state_trigger_", "mode_", "subloc_")
+            for node in sa.nodes(prefix)
+            if node.get("cid") or node.get("id")
+        }
 
         # Synopsis / Aesthetics
         for s in sa.nodes("syn_"):
-            synopsis_text = s.get("text") or s.get("body") or s.get("line") or synopsis_text
+            f = s.get("fields") if isinstance(s.get("fields"), dict) else {}
+            logline_text = f.get("logline") or s.get("logline") or logline_text
+            premise_text = f.get("premise") or s.get("premise") or premise_text
+            synopsis_text = f.get("synopsis") or s.get("synopsis") or s.get("text") or s.get("body") or s.get("line") or synopsis_text
         for a in sa.nodes("aes_"):
             aesthetic_text = a.get("text") or a.get("body") or a.get("line") or aesthetic_text
         for t in sa.nodes("thm_"):
@@ -242,7 +395,9 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
             cid = c.get("cid") or c.get("id")
             if not cid:
                 continue
-            color = c.get("color") or {}
+            color = c.get("phenotype") or c.get("color") or {}
+            if not isinstance(color, dict):
+                color = {}
             profile = CastProfile(
                 cid=cid,
                 name=c.get("name") or cid,
@@ -254,6 +409,10 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
                 skin=color.get("skin", ""),
                 role=c.get("role", ""),
                 disposition=c.get("disposition", ""),
+                branch=str(c.get("branch") or ""),
+                station=str(c.get("station") or ""),
+                genotype=c.get("genotype") or {},
+                primary_age_id=str(c.get("primary_age_id") or ""),
                 reference_image=_resolve_cast_reference(root, cid),
             )
             cast_map[cid] = asdict(profile)
@@ -268,7 +427,12 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
                 cid=lid,
                 name=loc.get("name") or lid,
                 description=loc.get("description") or "",
+                lighting=loc.get("lighting") or "",
                 orbital=orbital if isinstance(orbital, dict) else {},
+                facing=str(loc.get("facing") or ""),
+                has_interior=loc.get("has_interior"),
+                has_exterior=loc.get("has_exterior"),
+                entrance=loc.get("entrance"),
                 reference_image=_resolve_location_reference(root, lid),
             )
             loc_map[lid] = asdict(profile)
@@ -282,6 +446,7 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
                 cid=pid,
                 name=prp.get("name") or pid,
                 description=prp.get("description") or "",
+                function=str(prp.get("function") or ""),
                 reference_image=_resolve_prop_reference(root, pid),
             )
             prop_map[pid] = asdict(profile)
@@ -291,6 +456,7 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
         # Sort chronologically by lane_seq or cid
         chr_nodes.sort(key=lambda n: n.get("lane_seq", 0) or n.get("cid", ""))
 
+        previous_lines: set[tuple[str, str]] = set()
         for i, node in enumerate(chr_nodes, start=1):
             cid = node.get("cid") or node.get("id") or f"chr_{i:04d}"
             participants = node.get("participants") or []
@@ -300,17 +466,27 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
 
             # Resolve attached dialogue
             dlgs: List[Dict[str, str]] = []
+            spoken: set[tuple[str, str]] = set()
             for d_id in node.get("dialogue") or []:
                 d_node = sa.node(d_id)
                 if d_node:
-                    text = d_node.get("text") or d_node.get("line") or d_node.get("source_quote") or ""
+                    text = _spoken_text(d_node.get("text") or d_node.get("line") or d_node.get("source_quote") or "")
                     speaker = d_node.get("speaker_display") or d_node.get("speaker") or ""
+                    key = (str(d_node.get("speaker") or ""), _line_key(text))
+                    # One line the sources restate (a pitch's premise and its beats, the chat) is one
+                    # delivery: the same speaker saying the same words again in the very next moment is a
+                    # second attestation, not a second take.
+                    if key[1] and key in previous_lines:
+                        spoken.add(key)
+                        continue
+                    spoken.add(key)
                     dlgs.append({
                         "id": d_id,
                         "text": text,
                         "speaker_id": d_node.get("speaker") or "",
                         "speaker_name": speaker,
                     })
+            previous_lines = spoken
 
             events_list.append(asdict(StoryEvent(
                 cid=cid,
@@ -333,14 +509,19 @@ def extract_story_context(project_dir: Path | str) -> StoryContext:
         name=project_name,
         scope=scope,
         media_style=media_style,
+        media_style_prefix=media_style_prefix,
         aspect_ratio=aspect_ratio,
         synopsis=synopsis_text,
+        logline=logline_text,
+        premise=premise_text,
         aesthetic=aesthetic_text,
         themes=themes_text,
         cast=cast_map,
         locations=loc_map,
         props=prop_map,
         events=events_list,
+        variants=_extract_variants(root, graph_variant_nodes),
+        dialogue=_extract_dialogue_roster(root, events_list),
     )
 
     # Cache to story_context.json
@@ -367,7 +548,9 @@ def _extract_from_db(
     cur.execute("SELECT cid, fields FROM nodes WHERE type = 'cast'")
     for cid, raw_fields in cur.fetchall():
         fields = json.loads(raw_fields) if raw_fields else {}
-        color = fields.get("color") or {}
+        color = fields.get("phenotype") or fields.get("color") or {}
+        if not isinstance(color, dict):
+            color = {}
         cast_map[cid] = asdict(CastProfile(
             cid=cid,
             name=fields.get("name") or cid,
@@ -379,6 +562,10 @@ def _extract_from_db(
             skin=color.get("skin", ""),
             role=fields.get("role", ""),
             disposition=fields.get("disposition", ""),
+            branch=str(fields.get("branch") or ""),
+            station=str(fields.get("station") or ""),
+            genotype=fields.get("genotype") or {},
+            primary_age_id=str(fields.get("primary_age_id") or ""),
             reference_image=_resolve_cast_reference(root, cid),
         ))
 
@@ -391,7 +578,12 @@ def _extract_from_db(
             cid=cid,
             name=fields.get("name") or cid,
             description=fields.get("description") or "",
+            lighting=fields.get("lighting") or "",
             orbital=orbital if isinstance(orbital, dict) else {},
+            facing=str(fields.get("facing") or ""),
+            has_interior=fields.get("has_interior"),
+            has_exterior=fields.get("has_exterior"),
+            entrance=fields.get("entrance"),
             reference_image=_resolve_location_reference(root, cid),
         ))
 
@@ -403,6 +595,7 @@ def _extract_from_db(
             cid=cid,
             name=fields.get("name") or cid,
             description=fields.get("description") or "",
+            function=str(fields.get("function") or ""),
             reference_image=_resolve_prop_reference(root, cid),
         ))
 
@@ -457,14 +650,24 @@ def save_story_context(project_dir: Path | str, context: StoryContext) -> Path:
     return target
 
 
-def load_story_context(project_dir: Path | str) -> StoryContext:
-    """Load cached StoryContext or extract if missing."""
+def load_story_context(project_dir: Path | str, *, refresh: bool = False) -> StoryContext:
+    """Load the cached context, or refresh it from the current project graph."""
     root = Path(project_dir).resolve()
+    if refresh:
+        return extract_story_context(root)
     target = root / "story_context.json"
     if target.is_file():
         try:
             data = json.loads(target.read_text(encoding="utf-8"))
-            return StoryContext.from_dict(data)
+            context = StoryContext.from_dict(data)
+            manifest_path = root / "project.json"
+            if manifest_path.is_file():
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                context.media_style = str(manifest.get("media_style") or "live_clear")
+                from pipeline.media_style import resolve_media_style_prefix
+                # The chosen style's sentence leads; the look is direction, never a replacement.
+                context.media_style_prefix = resolve_media_style_prefix(None, context.media_style)
+            return context
         except Exception as exc:
             logger.warning("Failed to parse %s: %s. Re-extracting.", target, exc)
 

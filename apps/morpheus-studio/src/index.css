@@ -9,6 +9,12 @@
 @tailwind utilities;
 
 :root {
+  /* Native controls (scrollbars, form popups) draw in their dark variants. */
+  color-scheme: dark;
+  /* Scrollbars: a thin violet-tinted thumb on a clear track, across the studio. */
+  --scroll-thumb: rgba(190, 178, 255, 0.22);
+  --scroll-thumb-hover: rgba(196, 210, 255, 0.42);
+  scrollbar-color: var(--scroll-thumb) transparent;
   --bg-primary: #060b12;
   --bg-secondary: rgba(11, 18, 28, 0.88);
   --bg-tertiary: rgba(20, 31, 48, 0.94);
@@ -90,6 +96,17 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Thin everywhere; scrollbar-color inherits from :root, and a surface that hides
+   its scrollbar (scrollbar-width: none on its own class) still wins. */
+* {
+  scrollbar-width: thin;
+}
+
+/* Scrollbars under the pointer brighten. */
+:where(*):hover {
+  scrollbar-color: var(--scroll-thumb-hover) transparent;
+}
+
 body {
   font-family: 'Manrope', sans-serif;
   background:
@@ -126,12 +143,13 @@ body::before {
   color: var(--text-primary);
 }
 
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
+/* Scoped out of the cloud Studio mount: its headings keep the cloud type (:not with :where adds no specificity). */
+h1:not(:where(.cloud-studio-root *)),
+h2:not(:where(.cloud-studio-root *)),
+h3:not(:where(.cloud-studio-root *)),
+h4:not(:where(.cloud-studio-root *)),
+h5:not(:where(.cloud-studio-root *)),
+h6:not(:where(.cloud-studio-root *)) {
   font-family: 'Space Grotesk', sans-serif;
   font-weight: 700;
   letter-spacing: -0.04em;

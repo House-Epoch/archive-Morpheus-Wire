@@ -11,7 +11,7 @@ from core.morpheuswire_contracts import (
     derive_output_size_from_frame_budget,
     normalize_frame_budget,
     # Re-exported: these live in core because `persistence` restores the
-    # selection during hydration and may only import persistence or core
+    # selection during hydration and may only import core local services
     # (tests/test_module_boundaries). Pipeline callers keep importing them
     # from here, next to the other onboarding-config readers.
     onboarding_selection_recorded,  # noqa: F401
@@ -42,33 +42,16 @@ def _scope_list(value: Any) -> list[str]:
     return list(dict.fromkeys(item for item in scopes if item))
 
 
-# The scopes a user can choose. Must stay in step with `ProjectScope` in
-# apps/morpheus-studio/src/types/index.ts and the cards in lib/projectScopes.ts
-# — tests/test_project_scope_vocabulary.py asserts they agree, because a scope
-# the backend supports and the frontend has never heard of is a project type
-# nobody can create.
-SELECTABLE_PROJECT_SCOPES: frozenset[str] = frozenset(
-    {"film", "short_story", "comic", "trailer"}
-)
-
-# Accepted, never offered.
-#
-# `music_video` has no pipeline of its own: it maps to Story Atom's
-# `short-film` (adapter.WIRE_SCOPE_TO_STORYATOM) and prompt_stack treats it as
-# `film`, so it is an alias rather than a form. It stays accepted because
-# `ProjectNode.scope` already admits it and graphs on disk may carry it —
-# removing it from that Literal would fail validation on load, which is a
-# worse outcome than an unused name. It is deliberately absent from the
-# selector until it means something the other scopes do not.
+# Every scope a project can be. The director picks one from the conversation
+# (pipeline/llm/director_chat.SCOPES); Story Atom authors each at its own length
+# (adapter.WIRE_SCOPE_TO_STORYATOM: a trailer as a trailer, a music video as a
+# short film). `ProjectScope` in the studio's types/index.ts names the same set.
 #
 # Note there is a second, unrelated `music_video` in the `pipeline` enum
 # (`story_upload | pitch_idea | music_video`, graph/schema.py). Same word, two
 # axes; they are not interchangeable.
-RESERVED_PROJECT_SCOPES: frozenset[str] = frozenset({"music_video"})
-
-# Everything a stored project or a CLI invocation may legally carry.
-SUPPORTED_PROJECT_SCOPES: frozenset[str] = (
-    SELECTABLE_PROJECT_SCOPES | RESERVED_PROJECT_SCOPES
+SUPPORTED_PROJECT_SCOPES: frozenset[str] = frozenset(
+    {"film", "short_story", "comic", "trailer", "music_video"}
 )
 
 

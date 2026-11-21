@@ -1,0 +1,5 @@
+SpatialLang source & compiled engine vendored into apps/morpheus-studio/vendor/spatiallang.
+Repository: House-Epoch/SpatialLang
+Commit:     c5133af73c16049b1381189f78861ecbd02ab1c8 (2026-11-08)
+Included:   dist/, dist-web/, src/, docs/, public/, AGENTS.md, package.json, worlds.json
+Purpose:    Run SpatialLang HTTP + MCP + 2D-to-3D viewport service locally inside Local Studio.

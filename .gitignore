@@ -23,6 +23,8 @@ apps/*/smoke/artifacts/
 apps/*/smoke/last-run.json
 apps/morpheus-studio/build/
 apps/morpheus-studio/release/
+# Intermediate brand renders; `npm run build:brand` regenerates them
+apps/morpheus-studio/installer/brand/
 .playwright-cli/
 .vite/
 

@@ -12,7 +12,6 @@ ROOT_PACKAGES = (
     "pipeline.storyatom",
     "pipeline.media",
     "pipeline.llm",
-    "web.routes",
 )
 
 

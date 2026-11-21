@@ -15,8 +15,9 @@ FIXTURE_SANDBOX = (
 )
 CAST_GRAPH_EXAMPLE = (
     Path(__file__).resolve().parents[1]
-    / "vendors"
+    / "skills"
     / "story_atom"
+    / "engine"
     / "schemas"
     / "cast_graph_example.json"
 )

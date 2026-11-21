@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SPXCharacterActor — Standalone 3D Operational Character Component & Metadata Testbench</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root {
+    --bg: #070a0f;
+    --panel: #101520;
+    --panel-alt: #161e2e;
+    --border: #263248;
+    --text: #e6edf3;
+    --muted: #8b9bb4;
+    --cyan: #00e5ff;
+    --emerald: #10b981;
+    --amber: #f59e0b;
+    --rose: #f43f5e;
+    --violet: #a855f7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, monospace; }
+  body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  header {
+    height: 54px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 16px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 13px; }
+  .badge { background: rgba(0,229,255,0.14); color: var(--cyan); border: 1px solid rgba(0,229,255,0.4); padding: 3px 8px; border-radius: 4px; font-size: 11px; }
+  .preset-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  button {
+    background: var(--panel-alt); color: var(--text); border: 1px solid var(--border);
+    padding: 6px 10px; border-radius: 6px; font-size: 11px; cursor: pointer; transition: 0.15s;
+  }
+  button:hover { border-color: var(--cyan); }
+  button.active { background: rgba(0,229,255,0.18); border-color: var(--cyan); color: var(--cyan); font-weight: 700; }
+  button.primary { background: var(--cyan); color: #05080c; border-color: var(--cyan); font-weight: 700; }
+  .workspace { flex: 1; display: grid; grid-template-columns: 320px 1fr 370px; overflow: hidden; }
+  .sidebar { background: var(--panel); border-right: 1px solid var(--border); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .inspector { background: var(--panel); border-left: 1px solid var(--border); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .section-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); margin-bottom: 4px; }
+  .card { background: var(--panel-alt); border: 1px solid var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .slider-row { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
+  .slider-header { display: flex; justify-content: space-between; color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--cyan); cursor: pointer; }
+  .viewport { position: relative; width: 100%; height: 100%; background: #05070b; overflow: hidden; }
+  #webglContainer { width: 100%; height: 100%; }
+  .hud-overlay {
+    position: absolute; top: 12px; left: 12px; background: rgba(10,14,22,0.88);
+    border: 1px solid var(--border); padding: 8px 12px; border-radius: 6px; font-size: 11px;
+    pointer-events: none; display: flex; flex-direction: column; gap: 4px;
+  }
+  textarea {
+    width: 100%; height: 215px; background: #06090e; color: #7dd3fc; border: 1px solid var(--border);
+    border-radius: 6px; padding: 9px; font-size: 11px; line-height: 1.4; resize: vertical;
+  }
+  pre {
+    background: #06090e; border: 1px solid var(--border); border-radius: 6px; padding: 9px;
+    font-size: 10.5px; line-height: 1.4; color: #c9d1d9; overflow-x: auto; white-space: pre-wrap;
+  }
+  .pill { display: inline-block; padding: 3px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; }
+  .pill-ok { background: rgba(16,185,129,0.16); color: var(--emerald); border: 1px solid rgba(16,185,129,0.4); }
+  .pill-warn { background: rgba(245,158,11,0.16); color: var(--amber); border: 1px solid rgba(245,158,11,0.4); }
+  .pill-err { background: rgba(244,63,94,0.18); color: var(--rose); border: 1px solid rgba(244,63,94,0.4); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>SPXCharacterActor // STANDALONE 3D OPERATIONAL BODY COMPONENT</span>
+    <span class="badge">Three.js WebGL + 16-Bone Analytic IK + Live Metadata Reader</span>
+  </div>
+  <div class="preset-bar">
+    <button id="btn_IDLE_STAND" onclick="loadPreset('IDLE_STAND')">Idle Stand</button>
+    <button id="btn_WALK" onclick="loadPreset('WALK')">Walk</button>
+    <button id="btn_RUN" onclick="loadPreset('RUN')">Run</button>
+    <button id="btn_SIT_WORK" class="active" onclick="loadPreset('SIT_WORK')">Sit &amp; Type (Desk)</button>
+    <button id="btn_SIT_RELAXED" onclick="loadPreset('SIT_RELAXED')">Sit Relaxed</button>
+    <button id="btn_LIE_SUPINE" onclick="loadPreset('LIE_SUPINE')">Lay Down (Bed)</button>
+    <button id="btn_CROUCH" onclick="loadPreset('CROUCH')">Crouch</button>
+    <button id="btn_INTERACT_FRIDGE" onclick="loadPreset('INTERACT_FRIDGE')">Interact (Open &amp; Grasp)</button>
+    <button id="btn_CHOREO_LOOP" class="primary" onclick="loadPreset('CHOREO_LOOP')">▶ Full Auto Sequence</button>
+  </div>
+</header>
+
+<div class="workspace">
+  <div class="sidebar">
+    <div>
+      <div class="section-title">Effector Socket &amp; Posture Controls</div>
+      <div class="card">
+        <div class="slider-row">
+          <div class="slider-header"><span>Actor Facing Heading</span><span id="lblHeading">0°</span></div>
+          <input type="range" id="slHeading" min="-180" max="180" step="1" value="0" oninput="onSliderChange()" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-header"><span>Spine Pitch Lean Override</span><span id="lblLean">6°</span></div>
+          <input type="range" id="slLean" min="-88" max="45" step="1" value="6" oninput="onSliderChange()" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-header"><span>Right Hand Target X</span><span id="lblRx">0.24m</span></div>
+          <input type="range" id="slRx" min="-0.80" max="0.85" step="0.02" value="0.24" oninput="onSliderChange()" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-header"><span>Right Hand Target Forward (Y)</span><span id="lblRy">0.48m</span></div>
+          <input type="range" id="slRy" min="-0.20" max="1.10" step="0.02" value="0.48" oninput="onSliderChange()" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-header"><span>Right Hand Target Height (Z)</span><span id="lblRz">0.78m</span></div>
+          <input type="range" id="slRz" min="0.10" max="1.75" step="0.02" value="0.78" oninput="onSliderChange()" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-header"><span>Appliance Door Swing Angle</span><span id="lblDoor">72°</span></div>
+          <input type="range" id="slDoor" min="0" max="90" step="1" value="72" oninput="onSliderChange()" />
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">3D Camera Orbit</div>
+      <div class="card">
+        <div class="slider-row">
+          <div class="slider-header"><span>Camera Orbit Angle</span><span id="lblCamYaw">32°</span></div>
+          <input type="range" id="slCamYaw" min="-180" max="180" step="1" value="32" />
+        </div>
+        <div class="slider-row">
+          <div class="slider-header"><span>Camera Distance</span><span id="lblCamDist">2.8m</span></div>
+          <input type="range" id="slCamDist" min="1.4" max="5.5" step="0.1" value="2.8" />
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-title">Live Rig Telemetry &amp; Reach Linter</div>
+      <div class="card" id="telemetryCard" style="font-size:11.5px;line-height:1.55;"></div>
+    </div>
+  </div>
+
+  <div class="viewport">
+    <div id="webglContainer"></div>
+    <div class="hud-overlay">
+      <div style="color:var(--cyan);font-weight:700;">SPXCharacterActor WebGL Runtime</div>
+      <div id="hudState" style="color:var(--text);">State: SIT_WORK</div>
+      <div style="color:var(--muted);font-size:10px;">Drag sliders or edit JSON command on the right to drive the rig</div>
+    </div>
+  </div>
+
+  <div class="inspector">
+    <div class="section-title">Live Metadata Command Input (Editable JSON)</div>
+    <textarea id="cmdEditor" spellcheck="false"></textarea>
+    <div style="display:flex;gap:8px;">
+      <button class="primary" style="flex:1;" onclick="applyEditorJSON()">Apply Metadata Command</button>
+      <button onclick="downloadStandaloneJS()">Download SPXCharacterActor.js</button>
+    </div>
+    <div class="section-title">Equivalent Declarative SPX JSX Tag</div>
+    <pre id="jsxMirror"></pre>
+  </div>
+</div>
+
+<script>
+// Embedded SPXCharacterActor Class
+class SPXCharacterActor {
+  constructor(THREE, options = {}) {
+    this.THREE = THREE;
+    this.id = options.id || 'actor_leo';
+    this.accentColor = options.accentColor ?? 0x00e5ff;
+    this.suitColor = options.suitColor ?? 0x0284c7;
+    this.limbColor = options.limbColor ?? 0x1e293b;
+    this.skinColor = options.skinColor ?? 0xf1f5f9;
+
+    this.lengths = {
+      upperArm: 0.30, forearm: 0.28, thigh: 0.43, calf: 0.42,
+      spineLower: 0.20, spineUpper: 0.25, neck: 0.10,
+      shoulderHalfWidth: 0.21, hipHalfWidth: 0.11
+    };
+
+    this.command = {
+      base: 'SIT_WORK',
+      pos: [0, 0, 0],
+      headingDeg: 0,
+      spineLeanDeg: 6,
+      pelvis: { relation: 'sitting_on', targetSocket: 'chair_exec#seat_0', seatElevationM: 0.46 },
+      leftHand: { op: 'OPERATE', targetPos: [-0.20, 0.46, 0.76], liftZ: 0 },
+      rightHand: { op: 'GRASP', targetPos: [0.24, 0.48, 0.78], liftZ: 0 },
+      gaze: { op: 'LOOK_AT', targetPos: [0, 0.75, 1.15] }
+    };
+
+    this.current = {
+      pelvisWorld: new THREE.Vector3(0, 0.46, 0),
+      headingRad: 0,
+      spinePitchRad: 0.1,
+      handLWorld: new THREE.Vector3(-0.20, 0.76, 0.46),
+      handRWorld: new THREE.Vector3(0.24, 0.78, 0.48),
+      footLWorld: new THREE.Vector3(-0.14, 0.03, 0.42),
+      footRWorld: new THREE.Vector3(0.14, 0.03, 0.42),
+      gazeWorld: new THREE.Vector3(0, 1.15, 0.75),
+      locomotionPhase: 0
+    };
+
+    this.telemetry = {};
+    this.group = new THREE.Group();
+    this._buildRig();
+  }
+
+  spxToThree(arr) {
+    if (!arr || arr.length < 3) return new this.THREE.Vector3();
+    return new this.THREE.Vector3(arr[0], arr[2], arr[1]);
+  }
+
+  _buildRig() {
+    const THREE = this.THREE;
+    const matSuit = new THREE.MeshStandardMaterial({ color: this.suitColor, roughness: 0.35, metalness: 0.2 });
+    const matLimb = new THREE.MeshStandardMaterial({ color: this.limbColor, roughness: 0.45, metalness: 0.15 });
+    const matSkin = new THREE.MeshStandardMaterial({ color: this.skinColor, roughness: 0.3 });
+    const matAccent = new THREE.MeshStandardMaterial({ color: this.accentColor, emissive: this.accentColor, emissiveIntensity: 0.35 });
+    const matVisor = new THREE.MeshStandardMaterial({ color: 0x050811, roughness: 0.1, metalness: 0.85 });
+
+    const makeJoint = (r, mat = matAccent) => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 18), mat);
+      m.castShadow = true;
+      return m;
+    };
+    const makeSeg = (rT, rB, mat) => {
+      const g = new THREE.Group();
+      const geo = new THREE.CylinderGeometry(rT, rB, 1.0, 18);
+      geo.translate(0, 0.5, 0);
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true;
+      g.add(m);
+      return g;
+    };
+
+    this.joints = {
+      pelvis: makeJoint(0.095, matLimb),
+      waist: makeJoint(0.088, matAccent),
+      chest: makeJoint(0.105, matSuit),
+      neck: makeJoint(0.052, matSkin),
+      head: new THREE.Group(),
+      shL: makeJoint(0.06, matAccent), shR: makeJoint(0.06, matAccent),
+      elbL: makeJoint(0.046, matLimb), elbR: makeJoint(0.046, matLimb),
+      handL: makeJoint(0.05, matAccent), handR: makeJoint(0.05, new THREE.MeshStandardMaterial({color:0x10b981, emissive:0x10b981, emissiveIntensity:0.4})),
+      hipL: makeJoint(0.065, matLimb), hipR: makeJoint(0.065, matLimb),
+      kneeL: makeJoint(0.054, matLimb), kneeR: makeJoint(0.054, matLimb),
+      ankleL: makeJoint(0.045, matLimb), ankleR: makeJoint(0.045, matLimb)
+    };
+
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.115, 24, 24), matSkin);
+    cranium.scale.set(0.92, 1.08, 0.98);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.052, 0.10), matVisor);
+    visor.position.set(0, 0.015, 0.075);
+    const visorGlow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.014, 0.106), matAccent);
+    visorGlow.position.set(0, 0.015, 0.076);
+    this.joints.head.add(cranium, visor, visorGlow);
+
+    this.bones = {
+      lowerTorso: makeSeg(0.135, 0.115, matSuit),
+      upperTorso: makeSeg(0.16, 0.135, matSuit),
+      clavicle: makeSeg(0.042, 0.042, matAccent),
+      pelvisBar: makeSeg(0.052, 0.052, matLimb),
+      uArmL: makeSeg(0.052, 0.044, matSuit), fArmL: makeSeg(0.044, 0.035, matSkin),
+      uArmR: makeSeg(0.052, 0.044, matSuit), fArmR: makeSeg(0.044, 0.035, matSkin),
+      thighL: makeSeg(0.075, 0.056, matLimb), calfL: makeSeg(0.055, 0.042, matLimb),
+      thighR: makeSeg(0.075, 0.056, matLimb), calfR: makeSeg(0.055, 0.042, matLimb),
+      shoeL: new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.055, 0.22), matLimb),
+      shoeR: new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.055, 0.22), matLimb)
+    };
+
+    Object.values(this.joints).forEach(j => this.group.add(j));
+    Object.values(this.bones).forEach(b => this.group.add(b));
+  }
+
+  _align(seg, pA, pB) {
+    const dir = new this.THREE.Vector3().subVectors(pB, pA);
+    const len = dir.length();
+    if (len < 1e-4) return;
+    seg.position.copy(pA);
+    seg.scale.set(1, len, 1);
+    seg.quaternion.setFromUnitVectors(new this.THREE.Vector3(0, 1, 0), dir.normalize());
+  }
+
+  solveIK(root, target, l1, l2, pole) {
+    const THREE = this.THREE;
+    const diff = new THREE.Vector3().subVectors(target, root);
+    const rawDist = diff.length();
+    const maxR = l1 + l2 - 0.003;
+    const minR = Math.abs(l1 - l2) + 0.01;
+    const d = Math.max(minR, Math.min(rawDist, maxR));
+    const eff = root.clone().add(diff.clone().normalize().multiplyScalar(d));
+
+    const cosA = (l1*l1 + d*d - l2*l2) / (2 * l1 * d);
+    const ang = Math.acos(Math.max(-1, Math.min(1, cosA)));
+    const u = new THREE.Vector3().subVectors(eff, root).normalize();
+    const pProj = pole.clone().sub(u.clone().multiplyScalar(pole.dot(u)));
+    if (pProj.lengthSq() < 1e-5) pProj.set(0, 0, 1);
+    pProj.normalize();
+
+    const mid = root.clone()
+      .add(u.clone().multiplyScalar(l1 * Math.cos(ang)))
+      .add(pProj.multiplyScalar(l1 * Math.sin(ang)));
+    return { mid, end: eff, rawDist };
+  }
+
+  applyMetadataCommand(cmd) {
+    this.command = { ...this.command, ...cmd };
+  }
+
+  update(dt, elapsed) {
+    const THREE = this.THREE;
+    const cmd = this.command;
+    const base = cmd.base || 'IDLE_STAND';
+    const k = Math.min(1, dt * 10);
+
+    const targetYaw = ((cmd.headingDeg || 0) * Math.PI) / 180;
+    this.current.headingRad += (targetYaw - this.current.headingRad) * k;
+    const fwd = new THREE.Vector3(Math.sin(this.current.headingRad), 0, Math.cos(this.current.headingRad));
+    const right = new THREE.Vector3(fwd.z, 0, -fwd.x);
+
+    const basePos = cmd.pos ? this.spxToThree(cmd.pos) : new THREE.Vector3(0,0,0);
+    let tPelvis = new THREE.Vector3(basePos.x, 0.88, basePos.z);
+    let tFootL = new THREE.Vector3(), tFootR = new THREE.Vector3();
+    let tHandL = new THREE.Vector3(), tHandR = new THREE.Vector3();
+    let tGaze = new THREE.Vector3();
+    let tPitch = ((cmd.spineLeanDeg ?? 4) * Math.PI) / 180;
+    let isLying = false;
+    const breath = Math.sin(elapsed * 2.5) * 0.012;
+
+    if (base === 'IDLE_STAND' || base === 'INTERACT_FRIDGE') {
+      tPelvis.set(basePos.x, 0.88 + breath, basePos.z);
+      tFootL.copy(basePos).addScaledVector(right, -0.13).add(new THREE.Vector3(0, 0.03, 0));
+      tFootR.copy(basePos).addScaledVector(right, 0.13).add(new THREE.Vector3(0, 0.03, 0));
+      tHandL.copy(tPelvis).addScaledVector(right, -0.23).addScaledVector(fwd, 0.06);
+      tHandR.copy(tPelvis).addScaledVector(right, 0.23).addScaledVector(fwd, 0.06);
+      tGaze.copy(tPelvis).addScaledVector(fwd, 2.0).add(new THREE.Vector3(0, 0.65, 0));
+    } else if (base === 'CROUCH') {
+      tPelvis.set(basePos.x, 0.52 + breath*0.5, basePos.z);
+      tPitch = (26 * Math.PI) / 180;
+      tFootL.copy(basePos).addScaledVector(right, -0.15).addScaledVector(fwd, 0.10).add(new THREE.Vector3(0, 0.03, 0));
+      tFootR.copy(basePos).addScaledVector(right, 0.15).addScaledVector(fwd, -0.08).add(new THREE.Vector3(0, 0.03, 0));
+      tHandL.copy(tPelvis).addScaledVector(right, -0.20).addScaledVector(fwd, 0.26);
+      tHandR.copy(tPelvis).addScaledVector(right, 0.20).addScaledVector(fwd, 0.26);
+      tGaze.copy(tPelvis).addScaledVector(fwd, 2.0).add(new THREE.Vector3(0, 0.45, 0));
+    } else if (base === 'SIT_WORK' || base === 'SIT_RELAXED') {
+      const seatZ = cmd.pelvis?.seatElevationM ?? 0.46;
+      tPelvis.set(basePos.x, seatZ, basePos.z);
+      tFootL.copy(basePos).addScaledVector(right, -0.14).addScaledVector(fwd, 0.42).add(new THREE.Vector3(0, 0.03, 0));
+      tFootR.copy(basePos).addScaledVector(right, 0.14).addScaledVector(fwd, 0.42).add(new THREE.Vector3(0, 0.03, 0));
+      const typ = base === 'SIT_WORK' ? Math.sin(elapsed * 16) * 0.015 : 0;
+      tHandL.copy(basePos).addScaledVector(right, -0.18).addScaledVector(fwd, 0.46).add(new THREE.Vector3(0, 0.76 + typ, 0));
+      tHandR.copy(basePos).addScaledVector(right, 0.18).addScaledVector(fwd, 0.46).add(new THREE.Vector3(0, 0.76 - typ, 0));
+      tGaze.copy(basePos).addScaledVector(fwd, 1.4).add(new THREE.Vector3(0, 1.12, 0));
+    } else if (base === 'LIE_SUPINE') {
+      isLying = true;
+      const bedZ = cmd.pelvis?.seatElevationM ?? 0.54;
+      tPelvis.set(basePos.x, bedZ, basePos.z);
+      tPitch = (-86 * Math.PI) / 180;
+      tFootL.copy(basePos).addScaledVector(right, -0.13).addScaledVector(fwd, 0.78).add(new THREE.Vector3(0, bedZ - 0.02, 0));
+      tFootR.copy(basePos).addScaledVector(right, 0.13).addScaledVector(fwd, 0.78).add(new THREE.Vector3(0, bedZ - 0.02, 0));
+      tHandL.copy(basePos).addScaledVector(right, -0.25).addScaledVector(fwd, 0.05).add(new THREE.Vector3(0, bedZ + 0.05, 0));
+      tHandR.copy(basePos).addScaledVector(right, 0.25).addScaledVector(fwd, 0.05).add(new THREE.Vector3(0, bedZ + 0.05, 0));
+      tGaze.copy(basePos).add(new THREE.Vector3(0, 3.0, 0));
+    } else if (base === 'WALK' || base === 'RUN') {
+      const isRun = base === 'RUN';
+      const freq = isRun ? 10.5 : 6.4;
+      const stride = isRun ? 0.46 : 0.28;
+      const lift = isRun ? 0.22 : 0.11;
+      this.current.locomotionPhase += dt * freq;
+      const ph = this.current.locomotionPhase;
+      const bob = Math.abs(Math.sin(ph)) * (isRun ? 0.075 : 0.038);
+      tPelvis.set(basePos.x, (isRun ? 0.84 : 0.88) + bob, basePos.z);
+      tPitch = ((isRun ? 18 : 8) * Math.PI) / 180;
+
+      const sL = Math.sin(ph) * stride, sR = -Math.sin(ph) * stride;
+      const lL = Math.max(0, Math.cos(ph)) * lift, lR = Math.max(0, -Math.cos(ph)) * lift;
+      tFootL.copy(basePos).addScaledVector(right, -0.12).addScaledVector(fwd, sL).add(new THREE.Vector3(0, 0.03 + lL, 0));
+      tFootR.copy(basePos).addScaledVector(right, 0.12).addScaledVector(fwd, sR).add(new THREE.Vector3(0, 0.03 + lR, 0));
+
+      const swing = isRun ? 0.34 : 0.20;
+      const pump = isRun ? 0.22 : 0.04;
+      tHandL.copy(tPelvis).addScaledVector(right, -0.23).addScaledVector(fwd, -sL * swing).add(new THREE.Vector3(0, pump + Math.abs(sL)*0.08, 0));
+      tHandR.copy(tPelvis).addScaledVector(right, 0.23).addScaledVector(fwd, -sR * swing).add(new THREE.Vector3(0, pump + Math.abs(sR)*0.08, 0));
+      tGaze.copy(tPelvis).addScaledVector(fwd, 3.0).add(new THREE.Vector3(0, 0.65, 0));
+    }
+
+    // Explicit Socket Overrides + Auto-Lean
+    let autoLeanRad = 0;
+    const applyHandCmd = (hCmd, defV, isL) => {
+      if (!hCmd || hCmd.op === 'NONE' || !hCmd.targetPos) return defV;
+      const tv = this.spxToThree(hCmd.targetPos);
+      tv.y += (hCmd.liftZ || 0);
+      const approxSh = tPelvis.clone().add(new THREE.Vector3(0, 0.44, 0)).addScaledVector(right, isL ? -0.21 : 0.21);
+      const dist = approxSh.distanceTo(tv);
+      if (dist > 0.58 && !isLying) {
+        autoLeanRad = Math.max(autoLeanRad, Math.min(1, (dist - 0.58) / 0.32) * ((22 * Math.PI) / 180));
+      }
+      return tv;
+    };
+
+    tHandL = applyHandCmd(cmd.leftHand, tHandL, true);
+    tHandR = applyHandCmd(cmd.rightHand, tHandR, false);
+    tPitch += autoLeanRad;
+    if (cmd.gaze?.targetPos) tGaze = this.spxToThree(cmd.gaze.targetPos);
+
+    this.current.pelvisWorld.lerp(tPelvis, k);
+    this.current.spinePitchRad += (tPitch - this.current.spinePitchRad) * k;
+    this.current.handLWorld.lerp(tHandL, k);
+    this.current.handRWorld.lerp(tHandR, k);
+    this.current.footLWorld.lerp(tFootL, k);
+    this.current.footRWorld.lerp(tFootR, k);
+    this.current.gazeWorld.lerp(tGaze, k);
+
+    const pelvis = this.current.pelvisWorld;
+    const pitch = this.current.spinePitchRad;
+    const spineUp = new THREE.Vector3(fwd.x * Math.sin(pitch), Math.cos(pitch), fwd.z * Math.sin(pitch)).normalize();
+
+    const waist = pelvis.clone().addScaledVector(spineUp, this.lengths.spineLower);
+    const chest = waist.clone().addScaledVector(spineUp, this.lengths.spineUpper);
+    const neck = chest.clone().addScaledVector(spineUp, this.lengths.neck);
+    const headP = neck.clone().addScaledVector(spineUp, 0.12);
+
+    const shL = chest.clone().addScaledVector(right, -0.21);
+    const shR = chest.clone().addScaledVector(right, 0.21);
+    const hipL = pelvis.clone().addScaledVector(right, -0.11);
+    const hipR = pelvis.clone().addScaledVector(right, 0.11);
+
+    const kneePole = isLying ? new THREE.Vector3(0, 1, 0) : fwd.clone().add(new THREE.Vector3(0, 0.2, 0)).normalize();
+    const elbPoleL = fwd.clone().multiplyScalar(-0.6).addScaledVector(right, -0.5).add(new THREE.Vector3(0, -0.5, 0)).normalize();
+    const elbPoleR = fwd.clone().multiplyScalar(-0.6).addScaledVector(right, 0.5).add(new THREE.Vector3(0, -0.5, 0)).normalize();
+
+    const legL = this.solveIK(hipL, this.current.footLWorld, 0.43, 0.42, kneePole);
+    const legR = this.solveIK(hipR, this.current.footRWorld, 0.43, 0.42, kneePole);
+    const armL = this.solveIK(shL, this.current.handLWorld, 0.30, 0.28, elbPoleL);
+    const armR = this.solveIK(shR, this.current.handRWorld, 0.30, 0.28, elbPoleR);
+
+    this.joints.pelvis.position.copy(pelvis);
+    this.joints.waist.position.copy(waist);
+    this.joints.chest.position.copy(chest);
+    this.joints.neck.position.copy(neck);
+    this.joints.head.position.copy(headP);
+    this.joints.head.lookAt(this.current.gazeWorld);
+
+    this.joints.shL.position.copy(shL); this.joints.shR.position.copy(shR);
+    this.joints.elbL.position.copy(armL.mid); this.joints.elbR.position.copy(armR.mid);
+    this.joints.handL.position.copy(armL.end); this.joints.handR.position.copy(armR.end);
+
+    this.joints.hipL.position.copy(hipL); this.joints.hipR.position.copy(hipR);
+    this.joints.kneeL.position.copy(legL.mid); this.joints.kneeR.position.copy(legR.mid);
+    this.joints.ankleL.position.copy(legL.end); this.joints.ankleR.position.copy(legR.end);
+
+    this._align(this.bones.lowerTorso, pelvis, waist);
+    this._align(this.bones.upperTorso, waist, chest);
+    this._align(this.bones.clavicle, shL, shR);
+    this._align(this.bones.pelvisBar, hipL, hipR);
+    this._align(this.bones.uArmL, shL, armL.mid); this._align(this.bones.fArmL, armL.mid, armL.end);
+    this._align(this.bones.uArmR, shR, armR.mid); this._align(this.bones.fArmR, armR.mid, armR.end);
+    this._align(this.bones.thighL, hipL, legL.mid); this._align(this.bones.calfL, legL.mid, legL.end);
+    this._align(this.bones.thighR, hipR, legR.mid); this._align(this.bones.calfR, legR.mid, legR.end);
+
+    this.bones.shoeL.position.copy(legL.end).addScaledVector(fwd, 0.05);
+    this.bones.shoeL.rotation.set(0, this.current.headingRad, 0);
+    this.bones.shoeR.position.copy(legR.end).addScaledVector(fwd, 0.05);
+    this.bones.shoeR.rotation.set(0, this.current.headingRad, 0);
+
+    const statusFn = d => (d <= 0.70 ? 'COMFORT (<=0.70m)' : d <= 0.90 ? 'AUTO_LEAN (<=0.90m)' : 'OUT_OF_REACH (>0.90m)');
+    this.telemetry = {
+      base,
+      spinePitchDeg: Number(((pitch * 180) / Math.PI).toFixed(1)),
+      leftReachM: Number(armL.rawDist.toFixed(2)),
+      rightReachM: Number(armR.rawDist.toFixed(2)),
+      leftStatus: statusFn(armL.rawDist),
+      rightStatus: statusFn(armR.rawDist),
+      pelvisZ: Number(pelvis.y.toFixed(2))
+    };
+  }
+}
+
+// Setup Three.js Scene & Context Furniture Proxies
+const container = document.getElementById('webglContainer');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06090f);
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.shadowMap.enabled = true;
+container.appendChild(renderer.domElement);
+
+const hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e293b, 0.85);
+scene.add(hemiLight);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+dirLight.position.set(3, 6, 4);
+dirLight.castShadow = true;
+scene.add(dirLight);
+
+const grid = new THREE.GridHelper(8, 16, 0x00e5ff, 0x1e293b);
+scene.add(grid);
+
+// Context Furniture Group (Chair, Desk, Bed, Fridge, Target Sphere)
+const propsGroup = new THREE.Group();
+scene.add(propsGroup);
+
+const matProp = new THREE.MeshStandardMaterial({ color: 0x1e293b, transparent: true, opacity: 0.65 });
+const chairSeat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.45, 0.52), matProp);
+chairSeat.position.set(0, 0.225, 0);
+const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.65), matProp);
+deskTop.position.set(0, 0.73, 0.62);
+const bedMattress = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.52, 1.9), matProp);
+bedMattress.position.set(0, 0.26, 0.25);
+const fridgeBox = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.80, 0.75), matProp);
+fridgeBox.position.set(0, 0.90, 0.88);
+
+// Articulated Fridge Door
+const doorPivot = new THREE.Group();
+doorPivot.position.set(-0.425, 0.95, 0.50);
+const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.84, 1.70, 0.05), new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.75 }));
+doorLeaf.position.set(0.42, 0, 0);
+doorPivot.add(doorLeaf);
+
+// Interactive Right-Hand Target Marker
+const targetOrb = new THREE.Mesh(
+  new THREE.SphereGeometry(0.055, 16, 16),
+  new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xf43f5e, emissiveIntensity: 0.6 })
+);
+scene.add(targetOrb);
+
+propsGroup.add(chairSeat, deskTop, bedMattress, fridgeBox, doorPivot);
+
+// Instantiate Standalone SPXCharacterActor
+const actor = new SPXCharacterActor(THREE, { id: 'actor_leo' });
+scene.add(actor.group);
+
+let activeMode = 'SIT_WORK';
+let choreoTime = 0;
+
+const PRESETS = {
+  IDLE_STAND: {
+    base: 'IDLE_STAND',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: 4,
+    pelvis: { relation: 'floor' },
+    leftHand: { op: 'NONE' },
+    rightHand: { op: 'NONE' },
+    gaze: { op: 'FORWARD', targetPos: [0, 2.0, 1.55] }
+  },
+  WALK: {
+    base: 'WALK',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: 8,
+    leftHand: { op: 'NONE' },
+    rightHand: { op: 'NONE' },
+    gaze: { op: 'FORWARD', targetPos: [0, 3.0, 1.55] }
+  },
+  RUN: {
+    base: 'RUN',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: 18,
+    leftHand: { op: 'NONE' },
+    rightHand: { op: 'NONE' },
+    gaze: { op: 'FORWARD', targetPos: [0, 3.5, 1.50] }
+  },
+  SIT_WORK: {
+    base: 'SIT_WORK',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: 6,
+    pelvis: { relation: 'sitting_on', targetSocket: 'chair_exec#seat_0', seatElevationM: 0.46 },
+    leftHand: { op: 'OPERATE', targetPos: [-0.20, 0.46, 0.76] },
+    rightHand: { op: 'GRASP', targetPos: [0.24, 0.48, 0.78] },
+    gaze: { op: 'LOOK_AT', targetPos: [0, 0.75, 1.15] }
+  },
+  SIT_RELAXED: {
+    base: 'SIT_RELAXED',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: -14,
+    pelvis: { relation: 'sitting_on', targetSocket: 'sofa_main#seat_center', seatElevationM: 0.44 },
+    leftHand: { op: 'NONE' },
+    rightHand: { op: 'NONE' },
+    gaze: { op: 'LOOK_AT', targetPos: [0, 2.5, 1.10] }
+  },
+  LIE_SUPINE: {
+    base: 'LIE_SUPINE',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: -86,
+    pelvis: { relation: 'lying_on', targetSocket: 'bed_queen#sleep_center', seatElevationM: 0.54 },
+    leftHand: { op: 'NONE' },
+    rightHand: { op: 'NONE' },
+    gaze: { op: 'LOOK_AT', targetPos: [0, 0.2, 2.80] }
+  },
+  CROUCH: {
+    base: 'CROUCH',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: 26,
+    leftHand: { op: 'NONE' },
+    rightHand: { op: 'TOUCH', targetPos: [0.22, 0.45, 0.35] },
+    gaze: { op: 'LOOK_AT', targetPos: [0.22, 0.85, 0.35] }
+  },
+  INTERACT_FRIDGE: {
+    base: 'INTERACT_FRIDGE',
+    pos: [0, 0, 0],
+    headingDeg: 0,
+    spineLeanDeg: 10,
+    leftHand: { op: 'HOLD_OPEN', targetPos: [-0.30, 0.42, 1.05] },
+    rightHand: { op: 'GRASP', targetPos: [0.12, 0.66, 1.12] },
+    gaze: { op: 'LOOK_AT', targetPos: [0.12, 0.66, 1.12] }
+  }
+};
+
+function updatePropVisibility(mode) {
+  chairSeat.visible = (mode === 'SIT_WORK' || mode === 'SIT_RELAXED');
+  deskTop.visible = (mode === 'SIT_WORK');
+  bedMattress.visible = (mode === 'LIE_SUPINE');
+  fridgeBox.visible = (mode === 'INTERACT_FRIDGE');
+  doorPivot.visible = (mode === 'INTERACT_FRIDGE');
+}
+
+function loadPreset(name) {
+  activeMode = name;
+  document.querySelectorAll('.preset-bar button').forEach(b => b.classList.remove('active'));
+  const btn = document.getElementById('btn_' + name);
+  if (btn) btn.classList.add('active');
+
+  if (name === 'CHOREO_LOOP') {
+    choreoTime = 0;
+    return;
+  }
+
+  const cmd = JSON.parse(JSON.stringify(PRESETS[name]));
+  actor.applyMetadataCommand(cmd);
+  updatePropVisibility(name);
+
+  document.getElementById('slHeading').value = cmd.headingDeg || 0;
+  document.getElementById('slLean').value = cmd.spineLeanDeg || 6;
+  if (cmd.rightHand?.targetPos) {
+    document.getElementById('slRx').value = cmd.rightHand.targetPos[0];
+    document.getElementById('slRy').value = cmd.rightHand.targetPos[1];
+    document.getElementById('slRz').value = cmd.rightHand.targetPos[2];
+  }
+  syncEditorAndJSX(cmd);
+}
+
+function onSliderChange() {
+  if (activeMode === 'CHOREO_LOOP') activeMode = actor.command.base;
+  const headingDeg = parseFloat(document.getElementById('slHeading').value);
+  const spineLeanDeg = parseFloat(document.getElementById('slLean').value);
+  const rx = parseFloat(document.getElementById('slRx').value);
+  const ry = parseFloat(document.getElementById('slRy').value);
+  const rz = parseFloat(document.getElementById('slRz').value);
+  const doorDeg = parseFloat(document.getElementById('slDoor').value);
+
+  document.getElementById('lblHeading').textContent = headingDeg + '°';
+  document.getElementById('lblLean').textContent = spineLeanDeg + '°';
+  document.getElementById('lblRx').textContent = rx.toFixed(2) + 'm';
+  document.getElementById('lblRy').textContent = ry.toFixed(2) + 'm';
+  document.getElementById('lblRz').textContent = rz.toFixed(2) + 'm';
+  document.getElementById('lblDoor').textContent = doorDeg + '°';
+
+  doorPivot.rotation.y = -(doorDeg * Math.PI) / 180;
+
+  const cmd = {
+    ...actor.command,
+    headingDeg,
+    spineLeanDeg,
+    rightHand: { op: 'GRASP', targetPos: [rx, ry, rz] }
+  };
+  if (activeMode === 'INTERACT_FRIDGE') {
+    const rad = (doorDeg * Math.PI) / 180;
+    cmd.leftHand = {
+      op: 'HOLD_OPEN',
+      targetPos: [Number((-0.425 + Math.cos(rad)*0.78).toFixed(2)), Number((0.50 - Math.sin(rad)*0.78).toFixed(2)), 1.05]
+    };
+  }
+  actor.applyMetadataCommand(cmd);
+  syncEditorAndJSX(cmd);
+}
+
+function applyEditorJSON() {
+  try {
+    const parsed = JSON.parse(document.getElementById('cmdEditor').value);
+    activeMode = parsed.base || 'IDLE_STAND';
+    updatePropVisibility(activeMode);
+    actor.applyMetadataCommand(parsed);
+    syncEditorAndJSX(parsed);
+  } catch (e) {
+    alert('Invalid JSON in Metadata Command Editor: ' + e.message);
+  }
+}
+
+function syncEditorAndJSX(cmd) {
+  document.getElementById('cmdEditor').value = JSON.stringify(cmd, null, 2);
+  document.getElementById('hudState').textContent = `State: ${cmd.base} | Pelvis Z: ${(cmd.pelvis?.seatElevationM ?? 0.88)}m`;
+
+  const lHandStr = cmd.leftHand?.op && cmd.leftHand.op !== 'NONE'
+    ? `
+    leftHand={{ op: "${cmd.leftHand.op}", targetPos: ${JSON.stringify(cmd.leftHand.targetPos)} }}` : '';
+  const rHandStr = cmd.rightHand?.op && cmd.rightHand.op !== 'NONE'
+    ? `
+    rightHand={{ op: "${cmd.rightHand.op}", targetPos: ${JSON.stringify(cmd.rightHand.targetPos)} }}` : '';
+
+  document.getElementById('jsxMirror').textContent = `<Actor id="${actor.id}" type="ACTOR_PERSON" headingDeg={${cmd.headingDeg || 0}}>
+  <Pose
+    base="${cmd.base}"
+    spineLeanDeg={${cmd.spineLeanDeg || 0}}
+    pelvis={${JSON.stringify(cmd.pelvis || { relation: 'floor' })}}${lHandStr}${rHandStr}
+    gaze={${JSON.stringify(cmd.gaze || { op: 'FORWARD' })}}
+  />
+</Actor>`;
+}
+
+let lastTime = performance.now();
+function animate(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  const elapsed = now / 1000;
+
+  if ( container.clientWidth !== renderer.domElement.width || container.clientHeight !== renderer.domElement.height ) {
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    camera.aspect = container.clientWidth / container.clientHeight;
+    camera.updateProjectionMatrix();
+  }
+
+  // Automatic multi-state demo sequence if CHOREO_LOOP is active
+  if (activeMode === 'CHOREO_LOOP') {
+    choreoTime = (choreoTime + dt) % 14.0;
+    const sequence = [
+      { t: 0, mode: 'SIT_WORK' },
+      { t: 3.0, mode: 'IDLE_STAND' },
+      { t: 5.0, mode: 'WALK' },
+      { t: 8.0, mode: 'RUN' },
+      { t: 10.5, mode: 'INTERACT_FRIDGE' },
+      { t: 12.5, mode: 'LIE_SUPINE' }
+    ];
+    let chosen = 'SIT_WORK';
+    for (const s of sequence) { if (choreoTime >= s.t) chosen = s.mode; }
+    if (actor.command.base !== chosen) {
+      const cmd = JSON.parse(JSON.stringify(PRESETS[chosen]));
+      actor.applyMetadataCommand(cmd);
+      updatePropVisibility(chosen);
+      syncEditorAndJSX(cmd);
+    }
+  }
+
+  actor.update(dt, elapsed);
+
+  // Position target orb at active rightHand targetPos if present
+  if (actor.command.rightHand?.targetPos && actor.command.rightHand.op !== 'NONE') {
+    targetOrb.visible = true;
+    targetOrb.position.copy(actor.spxToThree(actor.command.rightHand.targetPos));
+  } else {
+    targetOrb.visible = false;
+  }
+
+  // Update Orbit Camera
+  const camYaw = (parseFloat(document.getElementById('slCamYaw').value) * Math.PI) / 180;
+  const camDist = parseFloat(document.getElementById('slCamDist').value);
+  document.getElementById('lblCamYaw').textContent = document.getElementById('slCamYaw').value + '°';
+  document.getElementById('lblCamDist').textContent = camDist.toFixed(1) + 'm';
+
+  camera.position.set(Math.sin(camYaw) * camDist, 1.35, Math.cos(camYaw) * camDist);
+  camera.lookAt(0, 0.82, 0.25);
+
+  // Update Telemetry Card
+  const tel = actor.telemetry;
+  const pillClass = (s) => s.startsWith('COMFORT') ? 'pill-ok' : s.startsWith('AUTO') ? 'pill-warn' : 'pill-err';
+  document.getElementById('telemetryCard').innerHTML = `
+    <div><strong>Active State:</strong> <code>${tel.base}</code></div>
+    <div><strong>Pelvis Height (Z):</strong> <code>${tel.pelvisZ}m</code></div>
+    <div><strong>Solved Spine Lean:</strong> <code>${tel.spinePitchDeg}°</code></div>
+    <div><strong>Left Hand IK:</strong> <code>${tel.leftReachM}m</code> <span class="pill ${pillClass(tel.leftStatus)}">${tel.leftStatus}</span></div>
+    <div><strong>Right Hand IK:</strong> <code>${tel.rightReachM}m</code> <span class="pill ${pillClass(tel.rightStatus)}">${tel.rightStatus}</span></div>
+  `;
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+
+function downloadStandaloneJS() {
+  const blob = new Blob([SPXCharacterActor.toString()], { type: 'application/javascript' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'SPXCharacterActor.js';
+  a.click();
+}
+
+loadPreset('SIT_WORK');
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>

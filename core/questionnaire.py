@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 class QuestionnaireState:
     project_id: str
     premise: str = ""
-    media_scope: str = "film"  # film, short_story, comic, trailer
+    media_scope: str = "agnostic"  # agnostic, film, short_story, comic, trailer, music_video
     visual_style: str = "live_clear"
     aspect_ratio: str = "16:9"
     creative_freedom: str = "balanced"  # strict, balanced, creative
@@ -60,7 +60,7 @@ class QuestionnaireManager:
         return QuestionnaireState(
             project_id=data.get("project_id", "unknown"),
             premise=data.get("premise", ""),
-            media_scope=data.get("media_scope", "film"),
+            media_scope=data.get("media_scope", "agnostic"),
             visual_style=data.get("visual_style", "live_clear"),
             aspect_ratio=data.get("aspect_ratio", "16:9"),
             creative_freedom=data.get("creative_freedom", "balanced"),
@@ -118,9 +118,9 @@ class QuestionnaireManager:
         from core.local_project import LocalProject
         proj = LocalProject(self.root)
         if proj.exists():
-            manifest = proj.get_manifest()
             if media_scope:
-                manifest.scope = media_scope
+                proj.update_scope(media_scope)
+            manifest = proj.get_manifest()
             if visual_style:
                 manifest.media_style = visual_style
             if aspect_ratio:

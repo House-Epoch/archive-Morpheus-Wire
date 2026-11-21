@@ -2,20 +2,33 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "studio-web",
+      "name": "studio-local",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "apps/morpheus-studio", "run", "dev:web"],
       "port": 5173,
       "autoPort": false
     },
     {
-      "name": "gateway",
-      "runtimeExecutable": "python",
+      "name": "studio-local-logged",
+      "runtimeExecutable": "powershell.exe",
       "runtimeArgs": [
-        "-m", "uvicorn", "web.gateway_app:app",
-        "--host", "127.0.0.1", "--port", "3000"
+        "-NoProfile",
+        "-Command",
+        "$root = [Environment]::GetEnvironmentVariable('CENTRAL_DOCS_DIR','User'); if (-not $root) { $root = Join-Path $HOME 'Dropbox\\01-Central-Docs' }; $log = Join-Path $root ('Morpheus Wire\\logs\\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '_studio-local.log'); $env:NO_COLOR = '1'; $env:FORCE_COLOR = '0'; npm --prefix apps/morpheus-studio run dev:web 2>&1 | ForEach-Object { $line = \"$_\"; Add-Content -LiteralPath $log -Value $line -Encoding UTF8; $line }"
       ],
-      "port": 3000
+      "port": 5173,
+      "autoPort": false
+    },
+    {
+      "name": "studio-verify-logged",
+      "runtimeExecutable": "powershell.exe",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$root = [Environment]::GetEnvironmentVariable('CENTRAL_DOCS_DIR','User'); if (-not $root) { $root = Join-Path $HOME 'Dropbox\\01-Central-Docs' }; $log = Join-Path $root ('Morpheus Wire\\logs\\' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '_studio-verify.log'); $env:NO_COLOR = '1'; $env:FORCE_COLOR = '0'; npm --prefix apps/morpheus-studio run dev:web -- --port 5174 --strictPort 2>&1 | Tee-Object -FilePath $log"
+      ],
+      "port": 5174,
+      "autoPort": false
     }
   ]
 }

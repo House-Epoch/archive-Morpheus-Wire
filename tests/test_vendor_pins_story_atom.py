@@ -58,7 +58,7 @@ def test_submodule_initialized_rejects_empty_dir(tmp_path: Path) -> None:
 def test_story_vendor_status_reports_package_without_git(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     _p2_prompt_tree(vendor)
     status = story_vendor_status(tmp_path)
@@ -71,7 +71,7 @@ def test_story_vendor_status_reports_package_without_git(
 def test_prompt_library_absent_when_agent_prompts_empty(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     (vendor / "agent_prompts").mkdir()
     status = story_vendor_status(tmp_path)
@@ -82,7 +82,7 @@ def test_prompt_library_absent_when_agent_prompts_empty(
 def test_prompt_library_absent_on_old_roles_only_tree(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     (vendor / "agent_prompts" / "roles").mkdir(parents=True)
     (vendor / "agent_prompts" / "roles" / "cast_agent.md").write_text("# old\n", encoding="utf-8")
@@ -96,7 +96,7 @@ def test_prompt_library_absent_on_old_roles_only_tree(
 def test_prompt_library_absent_on_dlgx_only_tree(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     agents = vendor / "agent_prompts" / "agents" / "dlgx_agent"
     shared = vendor / "agent_prompts" / "shared_context"
@@ -110,7 +110,7 @@ def test_prompt_library_absent_on_dlgx_only_tree(
 def test_prompt_library_absent_when_shared_context_empty(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     agents = vendor / "agent_prompts" / "agents" / "cast_agent"
     shared = vendor / "agent_prompts" / "shared_context"
@@ -126,7 +126,7 @@ def test_prompt_library_absent_when_shared_context_empty(
 def test_prompt_library_absent_when_trailer_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     _p2_prompt_tree(vendor, omit="trailer.md")
     status = story_vendor_status(tmp_path)
@@ -136,7 +136,7 @@ def test_prompt_library_absent_when_trailer_missing(
 def test_prompt_library_absent_when_2_emit_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     _p2_prompt_tree(vendor, omit="2_emit.md")
     status = story_vendor_status(tmp_path)
@@ -146,7 +146,7 @@ def test_prompt_library_absent_when_2_emit_missing(
 def test_prompt_library_absent_when_3_thinking_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     _p2_prompt_tree(vendor, omit="3_thinking.md")
     status = story_vendor_status(tmp_path)
@@ -156,7 +156,7 @@ def test_prompt_library_absent_when_3_thinking_missing(
 def test_prompt_library_present_on_full_p2_tree(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = _vendor_package(tmp_path)
     _p2_prompt_tree(vendor)
     status = story_vendor_status(tmp_path)
@@ -165,7 +165,7 @@ def test_prompt_library_present_on_full_p2_tree(
 
 
 def test_storyatom_engine_vendor_dir_without_git(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     vendor = tmp_path / STORY_SUBMODULE
     (vendor / "storyatom").mkdir(parents=True)
     (vendor / "storyatom" / "__init__.py").write_text("# package\n", encoding="utf-8")
@@ -176,11 +176,11 @@ def test_storyatom_engine_vendor_dir_without_git(tmp_path: Path, monkeypatch) ->
 def test_storyatom_engine_unavailable_when_package_missing(
     tmp_path: Path, monkeypatch
 ) -> None:
-    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(tmp_path))
+    monkeypatch.setenv("MORPHEUSWIRE_STORY_ATOM_DIR", str(tmp_path / STORY_SUBMODULE))
     (tmp_path / STORY_SUBMODULE).mkdir()
     engine = SubprocessStoryAtomEngine()
     try:
         engine.vendor_dir()
         assert False, "expected StoryAtomUnavailableError"
     except StoryAtomUnavailableError as exc:
-        assert "not initialized" in str(exc)
+        assert "Story Atom engine is not at" in str(exc)

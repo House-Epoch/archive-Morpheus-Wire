@@ -1,8 +1,8 @@
 {
   "name": "morpheus-studio",
   "private": true,
-  "version": "0.4.13",
-  "description": "Morpheus Wire web studio",
+  "version": "0.5.0",
+  "description": "Morpheus Wire: story to screen, on your own machine",
   "homepage": "https://github.com/houseepoch/Morpheus-Wire-IO",
   "repository": {
     "type": "git",
@@ -16,42 +16,65 @@
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "npm run dev:web",
-    "dev:web": "vite --configLoader runner --host 0.0.0.0",
+    "dev:web": "vite --configLoader runner",
     "dev:electron": "electron electron/main.cjs",
     "build": "npm run build:web",
     "build:web": "tsc -b && vite build --configLoader runner",
+    "build:electron": "node scripts/build-electron.mjs",
+    "build:exe": "npm run build:electron && node scripts/build-exe.mjs",
     "lint": "eslint .",
     "test": "vitest run src --configLoader runner",
     "preview": "vite preview --configLoader runner",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
-    "test:e2e:smoke": "playwright test --grep @smoke",
-    "test:e2e:report": "playwright show-report"
+    "build:runtime": "python scripts/prepare_runtime.py",
+    "build:brand": "electron scripts/brand/render-brand.cjs installer/brand/raw && python scripts/brand/compose_brand.py installer/brand/raw installer electron/assets public",
+    "studio:status": "node scripts/studio-sync.mjs status",
+    "studio:pull": "node scripts/studio-sync.mjs pull",
+    "studio:export-patch": "node scripts/studio-sync.mjs export-patch",
+    "update": "node scripts/studio-update.mjs apply",
+    "update:check": "node scripts/studio-update.mjs status",
+    "cli": "node scripts/studio-cli.mjs",
+    "spatial": "node scripts/studio-cli.mjs spatial",
+    "mcp": "node scripts/studio-cli.mjs mcp-stdio"
   },
   "dependencies": {
-    "@stripe/react-stripe-js": "^3.10.0",
-    "@stripe/stripe-js": "^5.10.0",
-    "@supabase/supabase-js": "^2.57.4",
+    "@babel/parser": "^7.26.0",
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "@resvg/resvg-js": "^2.6.2",
+    "archiver": "^8.0.0",
+    "commander": "^12.1.0",
+    "d3-force": "^3.0.0",
+    "express": "^5.3.0",
+    "gpt-tokenizer": "^4.1.0",
     "lucide-react": "^0.562.0",
+    "mammoth": "^1.13.0",
+    "motion": "^14.7.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.4.299",
+    "pixi.js": "^8.22.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-joyride": "^3.1.0",
     "recharts": "^2.15.4",
+    "sharp": "^0.35.5",
     "sonner": "^2.0.7",
+    "word-extractor": "^1.0.4",
+    "ws": "^8.18.0",
+    "zod": "^3.24.1",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
-    "@playwright/test": "^1.60.0",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
+    "@types/d3-force": "^3.0.10",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",
     "autoprefixer": "^10.4.23",
     "electron": "^44.5.1",
+    "electron-builder": "^26.15.3",
     "eslint": "^9.39.1",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
@@ -64,5 +87,165 @@
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4",
     "vitest": "^3.2.4"
+  },
+  "build": {
+    "appId": "io.morpheuswire.studio",
+    "productName": "Morpheus Wire",
+    "directories": {
+      "output": "release",
+      "buildResources": "installer"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "!electron/**/*.test.*",
+      "operator/**/*",
+      "!operator/**/*.test.mjs",
+      "vendor/story-atom/**/*",
+      "vendor/spatiallang/**/*",
+      "scripts/studio-cli.mjs",
+      "scripts/studio-sync.mjs",
+      "scripts/studio-update.mjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "installer/icon.ico",
+      "executableName": "Morpheus Wire",
+      "requestedExecutionLevel": "asInvoker",
+      "legalTrademarks": "Morpheus Wire"
+    },
+    "mac": {
+      "icon": "electron/assets/icon.png"
+    },
+    "linux": {
+      "icon": "electron/assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Morpheus Wire",
+      "menuCategory": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "installer/icon.ico",
+      "uninstallerIcon": "installer/icon.ico",
+      "installerHeaderIcon": "installer/icon.ico",
+      "installerSidebar": "installer/installerSidebar.bmp",
+      "uninstallerSidebar": "installer/uninstallerSidebar.bmp",
+      "installerHeader": "installer/installerHeader.bmp",
+      "include": "installer/installer.nsh",
+      "uninstallDisplayName": "Morpheus Wire",
+      "artifactName": "Morpheus-Wire-Setup-${version}.${ext}"
+    },
+    "extraResources": [
+      {
+        "from": "../../cli",
+        "to": "backend/cli",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../core",
+        "to": "backend/core",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../mcp",
+        "to": "backend/mcp",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../pipeline",
+        "to": "backend/pipeline",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../media",
+        "to": "backend/media",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**"
+        ]
+      },
+      {
+        "from": "../../skills",
+        "to": "backend/skills",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc",
+          "!**/tests/**",
+          "!story_atom/engine/samples/**",
+          "!story_atom/engine/docs/**",
+          "!**/.git*"
+        ]
+      },
+      {
+        "from": "../../requirements.txt",
+        "to": "backend/requirements.txt"
+      },
+      {
+        "from": "build/runtime/python",
+        "to": "python",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "build/runtime/bin",
+        "to": "bin"
+      },
+      {
+        "from": "build/demo",
+        "to": "demo",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "electronDist": "node_modules/electron/dist",
+    "copyright": "Copyright © 2026 House Epoch",
+    "asarUnpack": [
+      "electron/**/*",
+      "operator/**/*",
+      "vendor/story-atom/**/*",
+      "vendor/spatiallang/**/*",
+      "scripts/**/*"
+    ]
   }
 }

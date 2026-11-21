@@ -234,6 +234,15 @@ class StoryAtomGraph:
         root = Path(project_dir)
         sandbox = find_sandbox_dir(root)
         graph = load_project_graph(sandbox) if sandbox is not None else None
+        if not isinstance(graph, dict) or not graph.get("nodes"):
+            canonical_graph = root / "graph" / "project_graph.json"
+            if canonical_graph.is_file():
+                try:
+                    loaded = json.loads(canonical_graph.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict) and loaded.get("nodes"):
+                        graph = loaded
+                except Exception:
+                    pass
         if not isinstance(graph, dict):
             graph = {"nodes": []}
         production = load_production_state(root)
@@ -251,7 +260,7 @@ class StoryAtomGraph:
 
     @property
     def ready(self) -> bool:
-        return bool(self.sandbox_dir and (self.graph.get("nodes") or []))
+        return bool((self.sandbox_dir or (self.project_dir / "graph").is_dir()) and (self.graph.get("nodes") or []))
 
     def counts(self) -> dict[str, int]:
         # The handle already owns the package selected against store.db.
