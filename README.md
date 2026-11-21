@@ -26,3 +26,16 @@ python recover_private.py owner-recovery/github-records github-records.tar.gz
 ```
 
 The recovery command checks the complete decrypted file against its recorded SHA-256 digest. Inspect the resulting tar archive in a private location.
+
+## Unpublished work and service records
+
+`local-product-code/recovery.json` maps reviewed working files and historical changes to content under `local-product-code/file-contents/`. `mixed-product-files/` records the source of each selected file from a shared repository.
+
+The `unpublished-base` supplement contains a Git bundle and manifests for staged, unstaged and untracked product files. The `service-history` supplement contains the exported deployment statuses and reviewed CI logs for the four service repositories. The `lucid-lines-records` supplement contains the older Lucid Lines archive's GitHub metadata. Use each directory name with `recover_private.py`. After extracting the unpublished supplement in a private directory, restore its Git bundle using:
+
+```sh
+git clone --mirror local-product-preservation.bundle local-product-preservation.git
+git -C local-product-preservation.git fsck --full
+```
+
+The recovered clone preserves original commits by their IDs. File manifests identify local file states and reviewed exclusions. GitHub does not return configured secret values. Selected CI logs have sensitive assignments redacted. Access to services, original repository URLs, deployment identities and secrets are outside the Git restoration.
