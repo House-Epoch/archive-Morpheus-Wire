@@ -1470,6 +1470,19 @@
     "head": "1ee2d9756381f098622927488930974c6ccf14ff"
   },
   {
+    "name": "lucid-lines-archive",
+    "refs": [
+      "refs/heads/main 7c87c7220e26a0261ada04dbf24b992dbc8e657d"
+    ],
+    "head": "7c87c7220e26a0261ada04dbf24b992dbc8e657d",
+    "default_branch": "main",
+    "readers": [
+      "NK-house",
+      "YellowjacketXVI",
+      "earljarred-ux"
+    ]
+  },
+  {
     "name": "morpheus-archive",
     "refs": [
       "refs/heads/main 7d32ee55d40f2b39048645eeb932254577db2312"
