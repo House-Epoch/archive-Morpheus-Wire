@@ -39,3 +39,11 @@ git -C local-product-preservation.git fsck --full
 ```
 
 The recovered clone preserves original commits by their IDs. File manifests identify local file states and reviewed exclusions. GitHub does not return configured secret values. Selected CI logs have sensitive assignments redacted. Access to services, original repository URLs, deployment identities and secrets are outside the Git restoration.
+
+To restore all captured original unpublished commits and stashes, decrypt `unpublished-base`, `unpublished-history` and `unpublished-addendum` into a single private directory. Name each resulting tar file after its supplement, for example `unpublished-base.tar.gz`. From the archive clone, run:
+
+```sh
+python restore_unpublished.py . ../decrypted-supplements ../restored-unpublished.git
+```
+
+The tool restores the bundles in dependency order, reconstructs reference objects, checks each recorded original commit and runs a full Git integrity check. The tar files also contain working-file manifests. For formerly unlinked worktrees, the manifest records the original blob ID for each captured file, including working copies with Windows line endings. The original Git staging state was unavailable for those directories.
