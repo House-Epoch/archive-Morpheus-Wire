@@ -1,0 +1,23 @@
+{
+ "stage": "pregraph",
+ "name": "Temporal pass",
+ "recorded": "2026-10-18T08:36:39.425Z",
+ "status": "skipped",
+ "node_counts": {
+  "L4.characters": 22,
+  "L4.props": 148,
+  "L6.dialogue": 10,
+  "L6.sound": 15,
+  "L4.locations": 18,
+  "L6.ambience": 3,
+  "L6.movement": 70,
+  "L2.story_time": 5,
+  "L6.wardrobe": 1,
+  "L4.information": 18,
+  "L3.events": 3
+ },
+ "edge_count": 0,
+ "observations": [
+  "Temporal pass locked from loop_20261018_075035 (872 finds) — not re-run in this record"
+ ]
+}

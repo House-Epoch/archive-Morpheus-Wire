@@ -10,8 +10,8 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "paths": {
-      "@storyatom/graph-navigator": ["../../packages/graph-navigator/src/index.ts"],
-      "@storyatom/source-view": ["../../packages/source-view/src/index.ts"]
+      "@storyatom/graph-navigator": ["../../story-atom/display/graph-navigator/src/index.ts"],
+      "@storyatom/source-view": ["../../story-atom/display/source-view/src/index.ts"]
     }
   },
   "include": ["src"]

@@ -64,6 +64,7 @@ let projects: Project[] = [], graph: Graph | null = null, src: SourceView | null
 
 const nav = new GraphNavigator($('nav'), { onWindow: (lo, hi) => src?.focus(lo, hi) });
 
+let loadedKey = '', syncNext = false;
 async function refresh(selectId?: string, stateId?: string) {
   projects = await (await fetch('/api/projects')).json();
   $<HTMLSelectElement>('proj').innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)} · ${new Date(p.created).toLocaleString()}</option>`).join('')
@@ -81,6 +82,7 @@ async function openState(p: Project, stateId: string) {
   $<HTMLSelectElement>('state').value = stateId;
   const st = await (await fetch(`/api/projects/${p.id}/states/${stateId}`)).json();
   graph = st.graph as Graph;
+  { const key = p.id + '|' + stateId, inc = syncNext && key === loadedKey; syncNext = false; loadedKey = key; if (inc) { await nav.sync(graph); return; } }
   $('note').textContent = graph.project?.note ?? '';
   src = new SourceView($('source'), graph.source?.text ?? '', graph.timepoints, i => nav.setWindow(i));
   setMode(mode);
@@ -121,7 +123,7 @@ $('live').onclick = async () => {
     import.meta.hot.on('storyatom:run-progress', async (p: any) => {
       if (!run || p.id !== run.id) return;
       status = (p.stage === 'pregraph' ? 'Stage 1 · ' : 'Stage 2 · ') + (p.stage === 'pregraph' ? `Pre-graph ${p.done}/${p.total} time points${p.errors ? ` · <span style="color:#fca5a5">${p.errors} failed calls</span>` : ''}` : 'Adjust: aligning + coalescing');
-      if (p.graph) await nav.load({ ...p.graph, source: run.source, project: { id: run.id, name: run.name } });
+      if (p.graph) await nav.sync({ ...p.graph, source: run.source, project: { id: run.id, name: run.name } });
     });
     import.meta.hot.on('storyatom:run-start', async (d: any) => {
       clearInterval(tick); run = d; status = 'Pre-graph: starting';
@@ -213,5 +215,37 @@ $('replay').onclick = async () => {
     }
   }
 };
+
+// ── FOLLOW-LIVE: the agent loop writes runs to disk; follow them by polling, independent of who started the run.
+{
+  let follow = true, sig = '';
+  const pill = document.createElement('button');
+  pill.className = 'ml-1.5 rounded-full border border-ink-700 px-2.5 py-0.5 text-[11px] text-ink-300';
+  const paint = () => { pill.innerHTML = follow ? '<span style="color:#3ddc84">●</span> Following live' : '○ Follow live'; };
+  pill.onclick = () => { follow = !follow; paint(); }; paint();
+  $('live').insertAdjacentElement('afterend', pill);
+  $('proj').addEventListener('change', () => { follow = false; paint(); });
+  const pull = async () => {
+    if (!follow) return;
+    try {
+      const list: Project[] = await (await fetch('/api/projects')).json();
+      const newest = [...list].sort((a, b) => +new Date(b.created) - +new Date(a.created))[0]; if (!newest) return;
+      const last = newest.states[newest.states.length - 1];
+      const now = `${newest.id}|${newest.name}|${last?.id}|${last?.created}|${last?.counts?.nodes}|${last?.counts?.edges}`;
+      if (now === sig) return; sig = now;
+      projects = list;
+      $<HTMLSelectElement>('proj').innerHTML = projects.map(p => `<option value="${p.id}">${esc(p.name)} · ${new Date(p.created).toLocaleString()}</option>`).join('');
+      syncNext = true; await openProject(newest.id, last?.id);
+    } catch {}
+  };
+  // SA_EVENTS: the Story Atom service pushes every job/operator change; the UI reloads on push. Poll is a 10 s fallback.
+  const SA = (import.meta as any).env?.VITE_SA_URL || 'http://localhost:7788';
+  const es = new EventSource(SA + '/events');
+  es.addEventListener('update', () => pull());
+  es.onopen = () => { pill.title = 'connected to Story Atom service'; };
+  es.onerror = () => { pill.title = 'Story Atom service not reachable — falling back to polling'; };
+  setInterval(pull, 10000);
+  (window as any).__sa = { url: SA, control: (run: string, action: string, text?: string) => fetch(`${SA}/api/runs/${run}/control`, { method: 'POST', body: JSON.stringify({ action, text }) }).then(r => r.json()) };
+}
 
 refresh();

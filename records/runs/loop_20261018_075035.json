@@ -1,0 +1,228 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T08:27:14.766Z",
+  "commit": "47ccd76",
+  "branch": "story-atom-v2-reasoning",
+  "run_id": "loop_20261018_075035",
+  "label": "twopass run",
+  "question": "How much clean, connected graph does this pipeline produce from the raw source, and at what time and cost per stage?",
+  "change": "Pass one point form per 40-time-point window; pass two vertical canon pass over the same windows.",
+  "mode": "twopass",
+  "model": "codex-mcp-client 0.162.0",
+  "source": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+  "source_sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+  "time_points": 172,
+  "stages": {
+    "pregraph": {
+      "status": "ran",
+      "duration_ms": 80167,
+      "node_counts": {
+        "L4.characters": 22,
+        "L4.props": 148,
+        "L6.dialogue": 10,
+        "L6.sound": 15,
+        "L4.locations": 18,
+        "L6.ambience": 3,
+        "L6.movement": 70,
+        "L2.story_time": 5,
+        "L6.wardrobe": 1,
+        "L4.information": 18,
+        "L3.events": 3
+      },
+      "edge_count": 0,
+      "metrics": {
+        "jobs": {
+          "value": 5,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 80117,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 16023,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 20305,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 466,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 35891,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 313,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 188,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 0,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 31,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.8,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 1.8,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "5 jobs accepted, 0 rejected; wall 80 s, agent 80 s",
+        "Slowest jobs: P1_point T_0001..T_0040 20305 ms · P1_point T_0041..T_0080 19227 ms · P1_point T_0121..T_0160 17921 ms",
+        "Duplicate candidates (name-token overlap, unverified): loc_the_last_light_bar ~ loc_the_last_light_bar_kitchen_back_hall · prop_phone ~ prop_phone_charger · prop_phone ~ prop_phone_in_a_belt_case · prop_empty_glasses ~ prop_glasses · prop_untouched_water ~ prop_water · prop_glasses ~ prop_dark_rimmed_glasses · prop_stainless_steel_counter ~ prop_counter · prop_plates ~ prop_empty_plates · prop_apartment_for_rent_flyer ~ prop_flyer · prop_neon_sign ~ prop_sign · +21 more"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_075035/stages/pregraph.json"
+      ]
+    },
+    "adjust": {
+      "status": "ran",
+      "duration_ms": 108077,
+      "node_counts": {
+        "L4.characters": 18,
+        "L4.props": 143,
+        "L6.dialogue": 7,
+        "L6.sound": 15,
+        "L4.locations": 18,
+        "L6.ambience": 3,
+        "L6.movement": 70,
+        "L2.story_time": 5,
+        "L6.wardrobe": 1,
+        "L4.information": 18,
+        "L3.events": 3
+      },
+      "edge_count": 0,
+      "metrics": {
+        "jobs": {
+          "value": 5,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 1,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 116609,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 21595,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 34421,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 678,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 41004,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 301,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 179,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 0,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 27,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.8,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 1.8,
+          "unit": "nodes"
+        },
+        "ids_added": {
+          "value": 18,
+          "unit": "nodes"
+        },
+        "ids_dropped": {
+          "value": 30,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "5 jobs accepted, 1 rejected; wall 108 s, agent 117 s",
+        "Slowest jobs: P2_canon T_0041..T_0080 34421 ms · P2_canon T_0121..T_0160 26447 ms · P2_canon T_0001..T_0040 23590 ms",
+        "Rejections: P2_canon  — missing 40 time points",
+        "Duplicate candidates (name-token overlap, unverified): loc_the_last_light_bar ~ loc_the_last_light_bar_kitchen_back_hall · prop_phone ~ prop_phone_charger · prop_phone ~ prop_phone_in_a_belt_case · prop_empty_glasses ~ prop_glasses · prop_untouched_water ~ prop_water · prop_glasses ~ prop_dark_rimmed_glasses · prop_stainless_steel_counter ~ prop_counter · prop_plates ~ prop_empty_plates · prop_neon_sign ~ prop_sign · prop_cardboard_box ~ prop_box · +17 more",
+        "vs temporal pass: 18 node ids added, 30 dropped/merged away"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_075035/stages/adjust.json"
+      ]
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  }
+}

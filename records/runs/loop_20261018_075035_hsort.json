@@ -1,0 +1,148 @@
+{
+  "schema": "storyatom.run/v1",
+  "timestamp": "2026-10-18T08:27:04.738Z",
+  "commit": "47ccd76",
+  "branch": "story-atom-v2-reasoning",
+  "run_id": "loop_20261018_075035_hsort",
+  "label": "horizontal sorter test (pass 1 locked from loop_20261018_075035)",
+  "question": "How much clean, connected graph does this pipeline produce from the raw source, and at what time and cost per stage?",
+  "change": "Temporal pass locked from a prior run; graph repair by horizontal per-type sorters (L4, L6) — merges applied only with cited evidence.",
+  "mode": "hsort",
+  "model": null,
+  "source": "D:\\developer portal\\Story Atom\\storyatom-research\\data\\theres_something_about_julie.txt",
+  "source_sha256": "6da2c5d53ff2d1a255ca24c75f52bde6666d8a997224115c47b4d0b59457ffab",
+  "time_points": 172,
+  "stages": {
+    "pregraph": {
+      "status": "skipped",
+      "node_counts": {
+        "L4.characters": 22,
+        "L4.props": 148,
+        "L6.dialogue": 10,
+        "L6.sound": 15,
+        "L4.locations": 18,
+        "L6.ambience": 3,
+        "L6.movement": 70,
+        "L2.story_time": 5,
+        "L6.wardrobe": 1,
+        "L4.information": 18,
+        "L3.events": 3
+      },
+      "edge_count": 0,
+      "observations": [
+        "Temporal pass locked from loop_20261018_075035 (872 finds) — not re-run in this record"
+      ]
+    },
+    "adjust": {
+      "status": "ran",
+      "duration_ms": 76098,
+      "node_counts": {
+        "L4.characters": 17,
+        "L4.locations": 15,
+        "L4.props": 141,
+        "L4.information": 18,
+        "L6.dialogue": 7,
+        "L6.sound": 15,
+        "L6.movement": 70,
+        "L6.ambience": 3,
+        "L6.wardrobe": 1,
+        "L2.story_time": 5,
+        "L3.events": 3
+      },
+      "edge_count": 412,
+      "metrics": {
+        "jobs": {
+          "value": 9,
+          "unit": "calls"
+        },
+        "rejections": {
+          "value": 0,
+          "unit": "calls",
+          "better": "lower"
+        },
+        "agent_ms": {
+          "value": 31804,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_mean": {
+          "value": 3534,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_job_max": {
+          "value": 11736,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "ms_per_time_point": {
+          "value": 0,
+          "unit": "ms",
+          "better": "lower"
+        },
+        "answer_chars": {
+          "value": 54282,
+          "unit": "chars",
+          "better": "lower"
+        },
+        "nodes_total": {
+          "value": 295,
+          "unit": "nodes"
+        },
+        "entity_nodes": {
+          "value": 173,
+          "unit": "nodes"
+        },
+        "relation_edges": {
+          "value": 412,
+          "unit": "edges",
+          "better": "higher"
+        },
+        "duplicate_candidates": {
+          "value": 24,
+          "unit": "pairs",
+          "better": "lower"
+        },
+        "floating_pct": {
+          "value": 21.3,
+          "unit": "%",
+          "better": "lower"
+        },
+        "dialogue_owned_pct": {
+          "value": 100,
+          "unit": "%",
+          "better": "higher"
+        },
+        "character_coverage_pct": {
+          "value": 98.8,
+          "unit": "%",
+          "better": "higher"
+        },
+        "nodes_per_time_point": {
+          "value": 1.7,
+          "unit": "nodes"
+        },
+        "ids_added": {
+          "value": 2,
+          "unit": "nodes"
+        },
+        "ids_dropped": {
+          "value": 20,
+          "unit": "nodes"
+        }
+      },
+      "observations": [
+        "9 jobs accepted, 0 rejected; wall 76 s, agent 32 s",
+        "Slowest jobs: S_characters L4 11736 ms · S_dialogue L6 10978 ms · S_locations L4 8971 ms",
+        "Duplicate candidates (name-token overlap, unverified): loc_the_last_light_bar ~ loc_the_last_light_bar_kitchen_back_hall · loc_landing ~ loc_evan_s_apartment_landing · prop_photographs ~ prop_vintage_photographs · prop_glasses ~ prop_empty_glasses · prop_glasses ~ prop_dark_rimmed_glasses · prop_phone ~ prop_phone_charger · prop_phone ~ prop_phone_in_a_belt_case · prop_door ~ prop_front_door · prop_door ~ prop_stockroom_door · prop_plates ~ prop_empty_plates · +14 more",
+        "vs temporal pass: 2 node ids added, 20 dropped/merged away"
+      ],
+      "artifacts": [
+        "records/loop/loop_20261018_075035_hsort/stages/adjust.json"
+      ]
+    },
+    "use": {
+      "status": "not_reached"
+    }
+  }
+}

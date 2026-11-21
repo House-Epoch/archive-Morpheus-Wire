@@ -1,0 +1,2247 @@
+{
+ "stage": "adjust",
+ "name": "Graph repair",
+ "recorded": "2026-10-18T08:46:54.107Z",
+ "status": "ran",
+ "duration_ms": 29652,
+ "node_counts": {
+  "L4.characters": 13,
+  "L6.dialogue": 147,
+  "L4.locations": 14,
+  "L2.story_time": 17
+ },
+ "edge_count": 148,
+ "metrics": {
+  "jobs": {
+   "value": 6,
+   "unit": "calls"
+  },
+  "rejections": {
+   "value": 0,
+   "unit": "calls",
+   "better": "lower"
+  },
+  "agent_ms": {
+   "value": 29594,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_job_mean": {
+   "value": 4932,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_job_max": {
+   "value": 8062,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_time_point": {
+   "value": 172,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "answer_chars": {
+   "value": 699,
+   "unit": "chars",
+   "better": "lower"
+  },
+  "nodes_total": {
+   "value": 191,
+   "unit": "nodes"
+  },
+  "entity_nodes": {
+   "value": 27,
+   "unit": "nodes"
+  },
+  "relation_edges": {
+   "value": 148,
+   "unit": "edges",
+   "better": "higher"
+  },
+  "duplicate_candidates": {
+   "value": 1,
+   "unit": "pairs",
+   "better": "lower"
+  },
+  "floating_pct": {
+   "value": 10.4,
+   "unit": "%",
+   "better": "lower"
+  },
+  "dialogue_owned_pct": {
+   "value": 100,
+   "unit": "%",
+   "better": "higher"
+  },
+  "character_coverage_pct": {
+   "value": 98.8,
+   "unit": "%",
+   "better": "higher"
+  },
+  "nodes_per_time_point": {
+   "value": 1.1,
+   "unit": "nodes"
+  },
+  "character_merges": {
+   "value": 1,
+   "unit": "merges"
+  },
+  "ids_added": {
+   "value": 0,
+   "unit": "nodes"
+  },
+  "ids_dropped": {
+   "value": 2,
+   "unit": "nodes"
+  }
+ },
+ "observations": [
+  "6 jobs accepted, 0 rejected; wall 30 s, agent 30 s",
+  "Slowest jobs: B_window T_0121..T_0150 8062 ms · B_window T_0151..T_0172 6977 ms · B_window T_0001..T_0030 4286 ms",
+  "Duplicate candidates (name-token overlap, unverified): location_last_light_bar ~ location_last_light_bar_kitchen_back_hall",
+  "vs temporal pass: 0 node ids added, 2 dropped/merged away"
+ ],
+ "artifacts": [
+  "records/loop/loop_20261018_083907/stages/adjust.json"
+ ],
+ "_nodes": [
+  {
+   "id": "character_evan",
+   "type": "L4.characters",
+   "label": "Evan",
+   "at": [
+    "T_0002",
+    "T_0003",
+    "T_0005",
+    "T_0006",
+    "T_0007",
+    "T_0008",
+    "T_0009",
+    "T_0010",
+    "T_0012",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0020",
+    "T_0021",
+    "T_0022",
+    "T_0023",
+    "T_0030",
+    "T_0031",
+    "T_0032",
+    "T_0033",
+    "T_0034",
+    "T_0035",
+    "T_0036",
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041",
+    "T_0042",
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055",
+    "T_0056",
+    "T_0057",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0065",
+    "T_0066",
+    "T_0067",
+    "T_0068",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0079",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0086",
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0107",
+    "T_0108",
+    "T_0109",
+    "T_0110",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0118",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0122",
+    "T_0123",
+    "T_0124",
+    "T_0125",
+    "T_0126",
+    "T_0127",
+    "T_0128",
+    "T_0129",
+    "T_0130",
+    "T_0131",
+    "T_0132",
+    "T_0133",
+    "T_0134",
+    "T_0135",
+    "T_0136",
+    "T_0137",
+    "T_0138",
+    "T_0139",
+    "T_0140",
+    "T_0141",
+    "T_0142",
+    "T_0143",
+    "T_0144",
+    "T_0145",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0149",
+    "T_0150",
+    "T_0151",
+    "T_0152",
+    "T_0153",
+    "T_0154",
+    "T_0155",
+    "T_0156",
+    "T_0157",
+    "T_0158",
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163",
+    "T_0164",
+    "T_0165",
+    "T_0166",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "dialogue_how_we_met",
+   "type": "L6.dialogue",
+   "label": "Evan voice-over asks how they met",
+   "at": [
+    "T_0002"
+   ]
+  },
+  {
+   "id": "location_last_light_bar",
+   "type": "L4.locations",
+   "label": "The Last Light Bar",
+   "at": [
+    "T_0003",
+    "T_0004",
+    "T_0005",
+    "T_0006",
+    "T_0007",
+    "T_0008",
+    "T_0009",
+    "T_0010",
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0014",
+    "T_0015",
+    "T_0016",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0020",
+    "T_0021",
+    "T_0022",
+    "T_0028",
+    "T_0029",
+    "T_0030",
+    "T_0031",
+    "T_0032",
+    "T_0033",
+    "T_0034",
+    "T_0035",
+    "T_0057",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0065",
+    "T_0066",
+    "T_0067",
+    "T_0068",
+    "T_0069",
+    "T_0070",
+    "T_0071",
+    "T_0072",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0085",
+    "T_0086",
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0118",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0156",
+    "T_0168",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "dialogue_opinions",
+   "type": "L6.dialogue",
+   "label": "Evan voice-over says everyone had an opinion",
+   "at": [
+    "T_0003"
+   ]
+  },
+  {
+   "id": "story_time_night",
+   "type": "L2.story_time",
+   "label": "Night",
+   "at": [
+    "T_0003",
+    "T_0164",
+    "T_0165",
+    "T_0166",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "story_time_early_september",
+   "type": "L2.story_time",
+   "label": "Early September",
+   "at": [
+    "T_0004"
+   ]
+  },
+  {
+   "id": "location_jersey_shore_town",
+   "type": "L4.locations",
+   "label": "A Jersey Shore town",
+   "at": [
+    "T_0004"
+   ]
+  },
+  {
+   "id": "character_milo_grant",
+   "type": "L4.characters",
+   "label": "Milo Grant",
+   "at": [
+    "T_0009",
+    "T_0010",
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0021",
+    "T_0025",
+    "T_0026",
+    "T_0027",
+    "T_0032",
+    "T_0033",
+    "T_0034",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0067",
+    "T_0068",
+    "T_0072",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0080",
+    "T_0085",
+    "T_0086",
+    "T_0097",
+    "T_0098",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116"
+   ]
+  },
+  {
+   "id": "dialogue_geometry",
+   "type": "L6.dialogue",
+   "label": "Milo comments on Evan's arrangement",
+   "at": [
+    "T_0010"
+   ]
+  },
+  {
+   "id": "dialogue_glass",
+   "type": "L6.dialogue",
+   "label": "Evan replies about the glass",
+   "at": [
+    "T_0010"
+   ]
+  },
+  {
+   "id": "character_man",
+   "type": "L4.characters",
+   "label": "A Man",
+   "at": [
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0022"
+   ]
+  },
+  {
+   "id": "dialogue_coaster",
+   "type": "L6.dialogue",
+   "label": "Milo jokes about the coaster",
+   "at": [
+    "T_0011"
+   ]
+  },
+  {
+   "id": "dialogue_water",
+   "type": "L6.dialogue",
+   "label": "Evan asks for water for the man",
+   "at": [
+    "T_0012"
+   ]
+  },
+  {
+   "id": "dialogue_whiskey",
+   "type": "L6.dialogue",
+   "label": "Milo says the man requested whiskey",
+   "at": [
+    "T_0012"
+   ]
+  },
+  {
+   "id": "character_rosa_vega",
+   "type": "L4.characters",
+   "label": "Rosa Vega",
+   "at": [
+    "T_0013",
+    "T_0014",
+    "T_0015",
+    "T_0016",
+    "T_0019",
+    "T_0023",
+    "T_0024",
+    "T_0025",
+    "T_0026",
+    "T_0027",
+    "T_0028",
+    "T_0029",
+    "T_0059",
+    "T_0065",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "dialogue_creepy",
+   "type": "L6.dialogue",
+   "label": "Milo calls the situation creepy but useful",
+   "at": [
+    "T_0013"
+   ]
+  },
+  {
+   "id": "character_customer",
+   "type": "L4.characters",
+   "label": "Customer",
+   "at": [
+    "T_0015",
+    "T_0065",
+    "T_0068",
+    "T_0089",
+    "T_0119"
+   ]
+  },
+  {
+   "id": "dialogue_finished",
+   "type": "L6.dialogue",
+   "label": "Rosa asks whether the customer is finished",
+   "at": [
+    "T_0015"
+   ]
+  },
+  {
+   "id": "dialogue_thinking",
+   "type": "L6.dialogue",
+   "label": "Customer says they were considering another drink",
+   "at": [
+    "T_0015"
+   ]
+  },
+  {
+   "id": "character_ben_russo",
+   "type": "L4.characters",
+   "label": "Ben Russo",
+   "at": [
+    "T_0016",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0020",
+    "T_0021",
+    "T_0031",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0109",
+    "T_0111",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0118",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0122",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "dialogue_think_faster",
+   "type": "L6.dialogue",
+   "label": "Rosa tells the customer to decide",
+   "at": [
+    "T_0016"
+   ]
+  },
+  {
+   "id": "dialogue_found_woman",
+   "type": "L6.dialogue",
+   "label": "Ben says he found Evan a woman",
+   "at": [
+    "T_0017"
+   ]
+  },
+  {
+   "id": "dialogue_missing",
+   "type": "L6.dialogue",
+   "label": "Evan asks if she is missing",
+   "at": [
+    "T_0017"
+   ]
+  },
+  {
+   "id": "dialogue_date",
+   "type": "L6.dialogue",
+   "label": "Ben clarifies that it is a date",
+   "at": [
+    "T_0018"
+   ]
+  },
+  {
+   "id": "dialogue_disappointing",
+   "type": "L6.dialogue",
+   "label": "Evan jokes about disappointing her",
+   "at": [
+    "T_0018"
+   ]
+  },
+  {
+   "id": "dialogue_last_funny",
+   "type": "L6.dialogue",
+   "label": "Ben insists the previous date was funny",
+   "at": [
+    "T_0019"
+   ]
+  },
+  {
+   "id": "dialogue_husband",
+   "type": "L6.dialogue",
+   "label": "Evan recalls the date brought her husband",
+   "at": [
+    "T_0019"
+   ]
+  },
+  {
+   "id": "dialogue_liked_him",
+   "type": "L6.dialogue",
+   "label": "Rosa says she liked him",
+   "at": [
+    "T_0019"
+   ]
+  },
+  {
+   "id": "dialogue_not_the_point",
+   "type": "L6.dialogue",
+   "label": "Evan says the date is not the point",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "dialogue_you",
+   "type": "L6.dialogue",
+   "label": "Ben begins a reply",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "dialogue_life_outside",
+   "type": "L6.dialogue",
+   "label": "Ben says Evan needs a life outside the bar",
+   "at": [
+    "T_0021"
+   ]
+  },
+  {
+   "id": "dialogue_upstairs",
+   "type": "L6.dialogue",
+   "label": "Evan says he goes upstairs",
+   "at": [
+    "T_0021"
+   ]
+  },
+  {
+   "id": "dialogue_socks",
+   "type": "L6.dialogue",
+   "label": "Milo jokes about Evan's short commute",
+   "at": [
+    "T_0021"
+   ]
+  },
+  {
+   "id": "dialogue_sixteen",
+   "type": "L6.dialogue",
+   "label": "Evan corrects the stair count",
+   "at": [
+    "T_0021"
+   ]
+  },
+  {
+   "id": "dialogue_they_dont_change",
+   "type": "L6.dialogue",
+   "label": "Evan says the stairs do not change",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "location_last_light_bar_kitchen_back_hall",
+   "type": "L4.locations",
+   "label": "The Last Light Bar kitchen and back hall",
+   "at": [
+    "T_0023",
+    "T_0024",
+    "T_0025",
+    "T_0026",
+    "T_0027"
+   ]
+  },
+  {
+   "id": "dialogue_own_car",
+   "type": "L6.dialogue",
+   "label": "Evan suggests the man may own a car",
+   "at": [
+    "T_0023"
+   ]
+  },
+  {
+   "id": "dialogue_table_four",
+   "type": "L6.dialogue",
+   "label": "Rosa reports a request from table four",
+   "at": [
+    "T_0025"
+   ]
+  },
+  {
+   "id": "dialogue_tuesday",
+   "type": "L6.dialogue",
+   "label": "Milo responds to the late requests",
+   "at": [
+    "T_0026"
+   ]
+  },
+  {
+   "id": "dialogue_teachers",
+   "type": "L6.dialogue",
+   "label": "Rosa defends the teachers' requests",
+   "at": [
+    "T_0027"
+   ]
+  },
+  {
+   "id": "character_local_teachers",
+   "type": "L4.characters",
+   "label": "Three Local Teachers",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "character_peruvian_couple",
+   "type": "L4.characters",
+   "label": "Peruvian Couple",
+   "at": [
+    "T_0029",
+    "T_0030"
+   ]
+  },
+  {
+   "id": "dialogue_spanish_exchange",
+   "type": "L6.dialogue",
+   "label": "Rosa exchanges words with the couple",
+   "at": [
+    "T_0030"
+   ]
+  },
+  {
+   "id": "dialogue_renting_unit",
+   "type": "L6.dialogue",
+   "label": "Ben asks when Evan will rent the back unit",
+   "at": [
+    "T_0031"
+   ]
+  },
+  {
+   "id": "dialogue_tomorrow",
+   "type": "L6.dialogue",
+   "label": "Evan says the unit will be rented tomorrow",
+   "at": [
+    "T_0031",
+    "T_0035"
+   ]
+  },
+  {
+   "id": "dialogue_flyer",
+   "type": "L6.dialogue",
+   "label": "Evan says Mrs. Bell answered the flyer",
+   "at": [
+    "T_0032"
+   ]
+  },
+  {
+   "id": "dialogue_slumlord",
+   "type": "L6.dialogue",
+   "label": "Milo teases Evan about being a landlord",
+   "at": [
+    "T_0032"
+   ]
+  },
+  {
+   "id": "story_time_closing",
+   "type": "L2.story_time",
+   "label": "Later at closing",
+   "at": [
+    "T_0033",
+    "T_0034",
+    "T_0035"
+   ]
+  },
+  {
+   "id": "dialogue_granddaughter",
+   "type": "L6.dialogue",
+   "label": "Milo asks about Mrs. Bell's granddaughter",
+   "at": [
+    "T_0033"
+   ]
+  },
+  {
+   "id": "dialogue_seventy",
+   "type": "L6.dialogue",
+   "label": "Evan says Mrs. Bell is seventy and gives Milo a task",
+   "at": [
+    "T_0033"
+   ]
+  },
+  {
+   "id": "location_corner_street_post",
+   "type": "L4.locations",
+   "label": "Corner street post outside the bar",
+   "at": [
+    "T_0036",
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041"
+   ]
+  },
+  {
+   "id": "story_time_earlier_that_week",
+   "type": "L2.story_time",
+   "label": "Earlier that week",
+   "at": [
+    "T_0036",
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041"
+   ]
+  },
+  {
+   "id": "character_julie",
+   "type": "L4.characters",
+   "label": "Julie",
+   "at": [
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041",
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055",
+    "T_0056",
+    "T_0068",
+    "T_0069",
+    "T_0070",
+    "T_0071",
+    "T_0072",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0085",
+    "T_0086",
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097",
+    "T_0105",
+    "T_0106",
+    "T_0108",
+    "T_0109",
+    "T_0110",
+    "T_0111",
+    "T_0117",
+    "T_0118",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0122",
+    "T_0136",
+    "T_0137",
+    "T_0142",
+    "T_0143",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0149",
+    "T_0150",
+    "T_0151",
+    "T_0154",
+    "T_0155",
+    "T_0156",
+    "T_0157",
+    "T_0158",
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163",
+    "T_0168",
+    "T_0169",
+    "T_0170",
+    "T_0171",
+    "T_0172"
+   ]
+  },
+  {
+   "id": "dialogue_ordinance",
+   "type": "L6.dialogue",
+   "label": "Officer Reed cites the posting ordinance",
+   "at": [
+    "T_0038"
+   ]
+  },
+  {
+   "id": "dialogue_staples",
+   "type": "L6.dialogue",
+   "label": "Evan jokes about the staples on the pole",
+   "at": [
+    "T_0039"
+   ]
+  },
+  {
+   "id": "dialogue_my_beat",
+   "type": "L6.dialogue",
+   "label": "Officer Reed begins explaining her beat",
+   "at": [
+    "T_0039"
+   ]
+  },
+  {
+   "id": "dialogue_community_service",
+   "type": "L6.dialogue",
+   "label": "Evan offers to remove existing posters",
+   "at": [
+    "T_0040"
+   ]
+  },
+  {
+   "id": "location_last_light_side_stairs",
+   "type": "L4.locations",
+   "label": "The Last Light side stairs",
+   "at": [
+    "T_0042",
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0154"
+   ]
+  },
+  {
+   "id": "story_time_next_afternoon",
+   "type": "L2.story_time",
+   "label": "The next afternoon",
+   "at": [
+    "T_0042",
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055"
+   ]
+  },
+  {
+   "id": "dialogue_little_room",
+   "type": "L6.dialogue",
+   "label": "Evan remarks on the small apartment",
+   "at": [
+    "T_0044"
+   ]
+  },
+  {
+   "id": "dialogue_smell",
+   "type": "L6.dialogue",
+   "label": "Evan asks whether June smelled him",
+   "at": [
+    "T_0045"
+   ]
+  },
+  {
+   "id": "location_rear_apartment",
+   "type": "L4.locations",
+   "label": "Rear apartment",
+   "at": [
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055"
+   ]
+  },
+  {
+   "id": "dialogue_soap",
+   "type": "L6.dialogue",
+   "label": "June identifies Evan's soap",
+   "at": [
+    "T_0046"
+   ]
+  },
+  {
+   "id": "dialogue_what_soap",
+   "type": "L6.dialogue",
+   "label": "June asks what soap he uses",
+   "at": [
+    "T_0046"
+   ]
+  },
+  {
+   "id": "dialogue_sale",
+   "type": "L6.dialogue",
+   "label": "Evan says he uses whichever soap is on sale",
+   "at": [
+    "T_0046"
+   ]
+  },
+  {
+   "id": "dialogue_lease",
+   "type": "L6.dialogue",
+   "label": "Evan explains the lease requirements",
+   "at": [
+    "T_0049"
+   ]
+  },
+  {
+   "id": "dialogue_good_face",
+   "type": "L6.dialogue",
+   "label": "June compliments Evan's face",
+   "at": [
+    "T_0050"
+   ]
+  },
+  {
+   "id": "dialogue_apartment",
+   "type": "L6.dialogue",
+   "label": "Evan jokes that the compliment comes with the apartment",
+   "at": [
+    "T_0050"
+   ]
+  },
+  {
+   "id": "dialogue_next_door",
+   "type": "L6.dialogue",
+   "label": "Evan clarifies that he lives next door",
+   "at": [
+    "T_0051"
+   ]
+  },
+  {
+   "id": "dialogue_i_know",
+   "type": "L6.dialogue",
+   "label": "June says she knows",
+   "at": [
+    "T_0051",
+    "T_0056",
+    "T_0096"
+   ]
+  },
+  {
+   "id": "dialogue_temporary_key",
+   "type": "L6.dialogue",
+   "label": "Evan gives June a temporary key and instructions",
+   "at": [
+    "T_0052"
+   ]
+  },
+  {
+   "id": "dialogue_enjoy_walls",
+   "type": "L6.dialogue",
+   "label": "Evan excuses himself so June can enjoy the apartment",
+   "at": [
+    "T_0054"
+   ]
+  },
+  {
+   "id": "dialogue_every_night",
+   "type": "L6.dialogue",
+   "label": "June asks whether Evan is there every night",
+   "at": [
+    "T_0054"
+   ]
+  },
+  {
+   "id": "dialogue_mostly",
+   "type": "L6.dialogue",
+   "label": "Evan says he is there most nights",
+   "at": [
+    "T_0054"
+   ]
+  },
+  {
+   "id": "dialogue_lovely",
+   "type": "L6.dialogue",
+   "label": "June responds approvingly",
+   "at": [
+    "T_0054"
+   ]
+  },
+  {
+   "id": "dialogue_make_something",
+   "type": "L6.dialogue",
+   "label": "June offers to make Evan something",
+   "at": [
+    "T_0055"
+   ]
+  },
+  {
+   "id": "dialogue_no_need",
+   "type": "L6.dialogue",
+   "label": "Evan says she does not have to",
+   "at": [
+    "T_0055"
+   ]
+  },
+  {
+   "id": "location_evan_apartment_landing",
+   "type": "L4.locations",
+   "label": "Evan's apartment landing",
+   "at": [
+    "T_0056"
+   ]
+  },
+  {
+   "id": "story_time_evening",
+   "type": "L2.story_time",
+   "label": "Evening",
+   "at": [
+    "T_0056",
+    "T_0057",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0118",
+    "T_0119",
+    "T_0120",
+    "T_0121"
+   ]
+  },
+  {
+   "id": "dialogue_bake",
+   "type": "L6.dialogue",
+   "label": "Milo asks whether Evan baked",
+   "at": [
+    "T_0058"
+   ]
+  },
+  {
+   "id": "dialogue_tenant",
+   "type": "L6.dialogue",
+   "label": "Evan explains the pie is for a prospective tenant",
+   "at": [
+    "T_0058"
+   ]
+  },
+  {
+   "id": "dialogue_sex",
+   "type": "L6.dialogue",
+   "label": "Milo asks whether Evan slept with a tenant",
+   "at": [
+    "T_0058"
+   ]
+  },
+  {
+   "id": "dialogue_prospective",
+   "type": "L6.dialogue",
+   "label": "Evan clarifies she is only a prospective tenant",
+   "at": [
+    "T_0058"
+   ]
+  },
+  {
+   "id": "dialogue_who_made",
+   "type": "L6.dialogue",
+   "label": "Rosa asks who made the pie",
+   "at": [
+    "T_0059"
+   ]
+  },
+  {
+   "id": "dialogue_june",
+   "type": "L6.dialogue",
+   "label": "Evan says June made it",
+   "at": [
+    "T_0059"
+   ]
+  },
+  {
+   "id": "dialogue_pie_good",
+   "type": "L6.dialogue",
+   "label": "Milo says the pie is good",
+   "at": [
+    "T_0060"
+   ]
+  },
+  {
+   "id": "dialogue_annoyingly",
+   "type": "L6.dialogue",
+   "label": "Evan agrees the pie is annoyingly good",
+   "at": [
+    "T_0061"
+   ]
+  },
+  {
+   "id": "story_time_afternoon",
+   "type": "L2.story_time",
+   "label": "Afternoon",
+   "at": [
+    "T_0062",
+    "T_0063"
+   ]
+  },
+  {
+   "id": "dialogue_pastry_case",
+   "type": "L6.dialogue",
+   "label": "Ben asks whether the pie is a plea for help",
+   "at": [
+    "T_0063"
+   ]
+  },
+  {
+   "id": "dialogue_keeps_leaving",
+   "type": "L6.dialogue",
+   "label": "Evan says June keeps leaving pies",
+   "at": [
+    "T_0063"
+   ]
+  },
+  {
+   "id": "dialogue_met_someone",
+   "type": "L6.dialogue",
+   "label": "Ben tells Evan to say he has met someone",
+   "at": [
+    "T_0063"
+   ]
+  },
+  {
+   "id": "story_time_another_afternoon",
+   "type": "L2.story_time",
+   "label": "Another afternoon",
+   "at": [
+    "T_0064",
+    "T_0065"
+   ]
+  },
+  {
+   "id": "dialogue_eat_pie",
+   "type": "L6.dialogue",
+   "label": "Evan tells Ben to eat the pie",
+   "at": [
+    "T_0064"
+   ]
+  },
+  {
+   "id": "story_time_thursday",
+   "type": "L2.story_time",
+   "label": "By Thursday",
+   "at": [
+    "T_0066"
+   ]
+  },
+  {
+   "id": "dialogue_relationship",
+   "type": "L6.dialogue",
+   "label": "Evan voice-over describes an unexpected relationship",
+   "at": [
+    "T_0066"
+   ]
+  },
+  {
+   "id": "story_time_late_night",
+   "type": "L2.story_time",
+   "label": "Late night several days into the week",
+   "at": [
+    "T_0067",
+    "T_0068",
+    "T_0069",
+    "T_0070",
+    "T_0071",
+    "T_0072",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0085",
+    "T_0086"
+   ]
+  },
+  {
+   "id": "character_door_holder",
+   "type": "L4.characters",
+   "label": "Door-holder",
+   "at": [
+    "T_0072"
+   ]
+  },
+  {
+   "id": "dialogue_milo_tap",
+   "type": "L6.dialogue",
+   "label": "Evan calls Milo's attention to the open tap",
+   "at": [
+    "T_0075"
+   ]
+  },
+  {
+   "id": "dialogue_got_it",
+   "type": "L6.dialogue",
+   "label": "Milo says he has it handled",
+   "at": [
+    "T_0075"
+   ]
+  },
+  {
+   "id": "dialogue_coffee",
+   "type": "L6.dialogue",
+   "label": "Julie compares the spilled beer to coffee",
+   "at": [
+    "T_0077"
+   ]
+  },
+  {
+   "id": "dialogue_testing",
+   "type": "L6.dialogue",
+   "label": "Milo says he was testing something",
+   "at": [
+    "T_0077"
+   ]
+  },
+  {
+   "id": "character_two_local_regulars",
+   "type": "L4.characters",
+   "label": "Two Local Regulars",
+   "at": [
+    "T_0078",
+    "T_0079",
+    "T_0080"
+   ]
+  },
+  {
+   "id": "dialogue_scientific",
+   "type": "L6.dialogue",
+   "label": "Milo describes the bar's operation as scientific",
+   "at": [
+    "T_0078"
+   ]
+  },
+  {
+   "id": "dialogue_advanced",
+   "type": "L6.dialogue",
+   "label": "Julie says the operation looks advanced",
+   "at": [
+    "T_0078"
+   ]
+  },
+  {
+   "id": "dialogue_cover_me",
+   "type": "L6.dialogue",
+   "label": "Milo asks Evan to cover for him",
+   "at": [
+    "T_0079"
+   ]
+  },
+  {
+   "id": "dialogue_flooding",
+   "type": "L6.dialogue",
+   "label": "Julie asks whether Evan maintains the bar",
+   "at": [
+    "T_0082"
+   ]
+  },
+  {
+   "id": "dialogue_grilled_cheese",
+   "type": "L6.dialogue",
+   "label": "Evan suggests grilled cheese",
+   "at": [
+    "T_0083"
+   ]
+  },
+  {
+   "id": "dialogue_strongly",
+   "type": "L6.dialogue",
+   "label": "Julie says she likes grilled cheese",
+   "at": [
+    "T_0083"
+   ]
+  },
+  {
+   "id": "dialogue_right_kitchen",
+   "type": "L6.dialogue",
+   "label": "Evan says she has come to the right kitchen",
+   "at": [
+    "T_0083"
+   ]
+  },
+  {
+   "id": "dialogue_standing_up",
+   "type": "L6.dialogue",
+   "label": "Evan describes how he eats grilled cheese",
+   "at": [
+    "T_0084"
+   ]
+  },
+  {
+   "id": "dialogue_have_what_youre_having",
+   "type": "L6.dialogue",
+   "label": "Julie orders what Evan is having with seating and a plate",
+   "at": [
+    "T_0085"
+   ]
+  },
+  {
+   "id": "story_time_later",
+   "type": "L2.story_time",
+   "label": "Later",
+   "at": [
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097"
+   ]
+  },
+  {
+   "id": "dialogue_sandwich",
+   "type": "L6.dialogue",
+   "label": "Julie asks whether the sandwich is Evan's",
+   "at": [
+    "T_0088"
+   ]
+  },
+  {
+   "id": "dialogue_in_theory",
+   "type": "L6.dialogue",
+   "label": "Evan says the sandwich is his in theory",
+   "at": [
+    "T_0088"
+   ]
+  },
+  {
+   "id": "dialogue_come_eat",
+   "type": "L6.dialogue",
+   "label": "Julie tells Evan to eat his sandwich",
+   "at": [
+    "T_0088"
+   ]
+  },
+  {
+   "id": "dialogue_working",
+   "type": "L6.dialogue",
+   "label": "Evan says he is working",
+   "at": [
+    "T_0089"
+   ]
+  },
+  {
+   "id": "dialogue_demanding",
+   "type": "L6.dialogue",
+   "label": "Julie comments on the sleeping customer",
+   "at": [
+    "T_0089"
+   ]
+  },
+  {
+   "id": "dialogue_owned_place",
+   "type": "L6.dialogue",
+   "label": "Julie asks how long Evan has owned the bar",
+   "at": [
+    "T_0092"
+   ]
+  },
+  {
+   "id": "dialogue_six_years",
+   "type": "L6.dialogue",
+   "label": "Evan says he has owned it six years",
+   "at": [
+    "T_0092"
+   ]
+  },
+  {
+   "id": "dialogue_like_it",
+   "type": "L6.dialogue",
+   "label": "Evan says the place is not new",
+   "at": [
+    "T_0093"
+   ]
+  },
+  {
+   "id": "dialogue_go_back",
+   "type": "L6.dialogue",
+   "label": "Julie says she likes that people return to the bar",
+   "at": [
+    "T_0093"
+   ]
+  },
+  {
+   "id": "dialogue_friends",
+   "type": "L6.dialogue",
+   "label": "Evan agrees that people return",
+   "at": [
+    "T_0094"
+   ]
+  },
+  {
+   "id": "dialogue_im_julie",
+   "type": "L6.dialogue",
+   "label": "Julie introduces herself",
+   "at": [
+    "T_0096"
+   ]
+  },
+  {
+   "id": "dialogue_evan",
+   "type": "L6.dialogue",
+   "label": "Evan gives his name",
+   "at": [
+    "T_0096",
+    "T_0146"
+   ]
+  },
+  {
+   "id": "dialogue_right",
+   "type": "L6.dialogue",
+   "label": "Evan responds",
+   "at": [
+    "T_0096",
+    "T_0150"
+   ]
+  },
+  {
+   "id": "dialogue_pretend",
+   "type": "L6.dialogue",
+   "label": "Julie asks whether she should pretend not to notice",
+   "at": [
+    "T_0097"
+   ]
+  },
+  {
+   "id": "dialogue_milos_name",
+   "type": "L6.dialogue",
+   "label": "Evan jokes he might give Julie Milo's name",
+   "at": [
+    "T_0097"
+   ]
+  },
+  {
+   "id": "location_second_chance_records",
+   "type": "L4.locations",
+   "label": "Second Chance Records",
+   "at": [
+    "T_0098",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0107",
+    "T_0108",
+    "T_0109",
+    "T_0110",
+    "T_0111"
+   ]
+  },
+  {
+   "id": "story_time_next_day",
+   "type": "L2.story_time",
+   "label": "The next day",
+   "at": [
+    "T_0098",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0107",
+    "T_0108",
+    "T_0109",
+    "T_0110",
+    "T_0111"
+   ]
+  },
+  {
+   "id": "dialogue_julie_visit",
+   "type": "L6.dialogue",
+   "label": "Evan tells Ben about Julie's visit",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "dialogue_julie",
+   "type": "L6.dialogue",
+   "label": "Evan tells Ben that Julie is gorgeous and funny",
+   "at": [
+    "T_0100"
+   ]
+  },
+  {
+   "id": "dialogue_what_mean",
+   "type": "L6.dialogue",
+   "label": "Ben asks what Evan means",
+   "at": [
+    "T_0100"
+   ]
+  },
+  {
+   "id": "dialogue_phone_rings",
+   "type": "L6.dialogue",
+   "label": "Ben jokes that Milo spills beer when the phone rings",
+   "at": [
+    "T_0101"
+   ]
+  },
+  {
+   "id": "dialogue_had_to_see",
+   "type": "L6.dialogue",
+   "label": "Evan says Ben had to see Julie",
+   "at": [
+    "T_0101"
+   ]
+  },
+  {
+   "id": "dialogue_what_doing",
+   "type": "L6.dialogue",
+   "label": "Ben asks what Evan is doing",
+   "at": [
+    "T_0103"
+   ]
+  },
+  {
+   "id": "dialogue_contact",
+   "type": "L6.dialogue",
+   "label": "Ben asks whether Evan dropped a contact lens",
+   "at": [
+    "T_0104"
+   ]
+  },
+  {
+   "id": "dialogue_pie_lady",
+   "type": "L6.dialogue",
+   "label": "Evan says the visitor is the older woman from upstairs",
+   "at": [
+    "T_0104"
+   ]
+  },
+  {
+   "id": "dialogue_public_store",
+   "type": "L6.dialogue",
+   "label": "Ben points out that the shop is open to the public",
+   "at": [
+    "T_0106"
+   ]
+  },
+  {
+   "id": "dialogue_dont_look",
+   "type": "L6.dialogue",
+   "label": "Evan tells Ben not to look at him",
+   "at": [
+    "T_0106"
+   ]
+  },
+  {
+   "id": "dialogue_all_today",
+   "type": "L6.dialogue",
+   "label": "Ben asks whether June needs anything else",
+   "at": [
+    "T_0111"
+   ]
+  },
+  {
+   "id": "dialogue_both",
+   "type": "L6.dialogue",
+   "label": "Ben questions whether both men had a role",
+   "at": [
+    "T_0112"
+   ]
+  },
+  {
+   "id": "dialogue_angel",
+   "type": "L6.dialogue",
+   "label": "Ben jokes about an angel ordering American cheese",
+   "at": [
+    "T_0113"
+   ]
+  },
+  {
+   "id": "dialogue_didnt_say_angel",
+   "type": "L6.dialogue",
+   "label": "Evan says he did not call Julie an angel",
+   "at": [
+    "T_0113"
+   ]
+  },
+  {
+   "id": "dialogue_that_was_me",
+   "type": "L6.dialogue",
+   "label": "Milo says he called her an angel",
+   "at": [
+    "T_0113"
+   ]
+  },
+  {
+   "id": "dialogue_would_think",
+   "type": "L6.dialogue",
+   "label": "Milo says he would also doubt the story",
+   "at": [
+    "T_0114"
+   ]
+  },
+  {
+   "id": "dialogue_belt_case",
+   "type": "L6.dialogue",
+   "label": "Milo jokes about a belt case",
+   "at": [
+    "T_0115"
+   ]
+  },
+  {
+   "id": "dialogue_bottle_opener",
+   "type": "L6.dialogue",
+   "label": "Evan says the belt item is a bottle opener",
+   "at": [
+    "T_0115"
+   ]
+  },
+  {
+   "id": "dialogue_not_better",
+   "type": "L6.dialogue",
+   "label": "Milo says that is not better",
+   "at": [
+    "T_0115"
+   ]
+  },
+  {
+   "id": "dialogue_hallucination",
+   "type": "L6.dialogue",
+   "label": "Ben tells Evan that the woman is a workplace hallucination",
+   "at": [
+    "T_0116"
+   ]
+  },
+  {
+   "id": "dialogue_oh_my_god",
+   "type": "L6.dialogue",
+   "label": "Ben reacts loudly to Julie's arrival",
+   "at": [
+    "T_0117"
+   ]
+  },
+  {
+   "id": "dialogue_early",
+   "type": "L6.dialogue",
+   "label": "Julie asks whether she is early",
+   "at": [
+    "T_0119"
+   ]
+  },
+  {
+   "id": "dialogue_no",
+   "type": "L6.dialogue",
+   "label": "Evan says she is not",
+   "at": [
+    "T_0119"
+   ]
+  },
+  {
+   "id": "dialogue_hi_evan",
+   "type": "L6.dialogue",
+   "label": "Julie greets Evan",
+   "at": [
+    "T_0121"
+   ]
+  },
+  {
+   "id": "dialogue_hi",
+   "type": "L6.dialogue",
+   "label": "Evan greets Julie",
+   "at": [
+    "T_0121"
+   ]
+  },
+  {
+   "id": "location_julie_house_attic",
+   "type": "L4.locations",
+   "label": "Julie's house attic",
+   "at": [
+    "T_0122",
+    "T_0123",
+    "T_0124",
+    "T_0125",
+    "T_0126",
+    "T_0127",
+    "T_0128",
+    "T_0129",
+    "T_0130",
+    "T_0131",
+    "T_0132",
+    "T_0133",
+    "T_0134",
+    "T_0135",
+    "T_0136",
+    "T_0137",
+    "T_0138",
+    "T_0139",
+    "T_0140",
+    "T_0141",
+    "T_0142",
+    "T_0143",
+    "T_0144",
+    "T_0145",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0149",
+    "T_0150",
+    "T_0151"
+   ]
+  },
+  {
+   "id": "story_time_weeks_later_night",
+   "type": "L2.story_time",
+   "label": "Night weeks later",
+   "at": [
+    "T_0122",
+    "T_0123",
+    "T_0124",
+    "T_0125",
+    "T_0126",
+    "T_0127",
+    "T_0128",
+    "T_0129",
+    "T_0130",
+    "T_0131",
+    "T_0132",
+    "T_0133",
+    "T_0134",
+    "T_0135",
+    "T_0136",
+    "T_0137",
+    "T_0138",
+    "T_0139",
+    "T_0140",
+    "T_0141",
+    "T_0142",
+    "T_0143",
+    "T_0144",
+    "T_0145",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0149",
+    "T_0150",
+    "T_0151",
+    "T_0152",
+    "T_0153",
+    "T_0157",
+    "T_0158"
+   ]
+  },
+  {
+   "id": "dialogue_two_minutes",
+   "type": "L6.dialogue",
+   "label": "Evan says he will fix the leak in two minutes",
+   "at": [
+    "T_0127"
+   ]
+  },
+  {
+   "id": "dialogue_what_was_that",
+   "type": "L6.dialogue",
+   "label": "Julie asks what happened",
+   "at": [
+    "T_0136"
+   ]
+  },
+  {
+   "id": "dialogue_knocked_something",
+   "type": "L6.dialogue",
+   "label": "Evan says he knocked something over and is okay",
+   "at": [
+    "T_0137"
+   ]
+  },
+  {
+   "id": "dialogue_roof_patch",
+   "type": "L6.dialogue",
+   "label": "Evan apologizes for trying to repair the roof from inside",
+   "at": [
+    "T_0147"
+   ]
+  },
+  {
+   "id": "dialogue_vintage_photographs",
+   "type": "L6.dialogue",
+   "label": "Julie describes her collection and writing hobby",
+   "at": [
+    "T_0149"
+   ]
+  },
+  {
+   "id": "dialogue_photograph",
+   "type": "L6.dialogue",
+   "label": "Evan says one photograph briefly looked like them",
+   "at": [
+    "T_0150"
+   ]
+  },
+  {
+   "id": "dialogue_photographs",
+   "type": "L6.dialogue",
+   "label": "Julie says old photographs resemble people in the dark",
+   "at": [
+    "T_0151"
+   ]
+  },
+  {
+   "id": "location_julie_bathroom",
+   "type": "L4.locations",
+   "label": "Julie's bathroom",
+   "at": [
+    "T_0152",
+    "T_0153",
+    "T_0157",
+    "T_0158"
+   ]
+  },
+  {
+   "id": "story_time_flashback",
+   "type": "L2.story_time",
+   "label": "Flashback",
+   "at": [
+    "T_0154",
+    "T_0155",
+    "T_0156"
+   ]
+  },
+  {
+   "id": "location_traffic_stop",
+   "type": "L4.locations",
+   "label": "Police traffic stop",
+   "at": [
+    "T_0155",
+    "T_0156"
+   ]
+  },
+  {
+   "id": "dialogue_you_okay",
+   "type": "L6.dialogue",
+   "label": "Julie asks if Evan is okay",
+   "at": [
+    "T_0157"
+   ]
+  },
+  {
+   "id": "dialogue_just_a_second",
+   "type": "L6.dialogue",
+   "label": "Evan says he needs a second",
+   "at": [
+    "T_0157"
+   ]
+  },
+  {
+   "id": "dialogue_ive_got_you",
+   "type": "L6.dialogue",
+   "label": "Julie tells Evan she has him",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "location_julie_garden_bedroom",
+   "type": "L4.locations",
+   "label": "Julie's garden bedroom",
+   "at": [
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163"
+   ]
+  },
+  {
+   "id": "story_time_weeks_later",
+   "type": "L2.story_time",
+   "label": "Weeks later",
+   "at": [
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163"
+   ]
+  },
+  {
+   "id": "dialogue_book",
+   "type": "L6.dialogue",
+   "label": "Evan says the men were in the book",
+   "at": [
+    "T_0160"
+   ]
+  },
+  {
+   "id": "dialogue_like_you",
+   "type": "L6.dialogue",
+   "label": "Julie says she will not kill Evan because she likes him",
+   "at": [
+    "T_0160"
+   ]
+  },
+  {
+   "id": "dialogue_owen",
+   "type": "L6.dialogue",
+   "label": "Evan reacts to the name Owen",
+   "at": [
+    "T_0160"
+   ]
+  },
+  {
+   "id": "dialogue_name",
+   "type": "L6.dialogue",
+   "label": "Julie says she knows Evan's name",
+   "at": [
+    "T_0161"
+   ]
+  },
+  {
+   "id": "dialogue_face",
+   "type": "L6.dialogue",
+   "label": "Evan says Julie's door and apartment made him think of Owen",
+   "at": [
+    "T_0161"
+   ]
+  },
+  {
+   "id": "dialogue_wanted_sure",
+   "type": "L6.dialogue",
+   "label": "Julie says she wanted to be sure",
+   "at": [
+    "T_0162"
+   ]
+  },
+  {
+   "id": "dialogue_officer_reed",
+   "type": "L6.dialogue",
+   "label": "Evan asks about Officer Reed",
+   "at": [
+    "T_0162"
+   ]
+  },
+  {
+   "id": "dialogue_space",
+   "type": "L6.dialogue",
+   "label": "A shared line says Evan is being given space because Julie asked",
+   "at": [
+    "T_0163"
+   ]
+  },
+  {
+   "id": "character_dr_leena",
+   "type": "L4.characters",
+   "label": "Dr. Leena",
+   "at": [
+    "T_0164",
+    "T_0165",
+    "T_0166",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "location_hospital_interview_room",
+   "type": "L4.locations",
+   "label": "Hospital interview room",
+   "at": [
+    "T_0164",
+    "T_0165",
+    "T_0166",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "dialogue_julie_same_woman",
+   "type": "L6.dialogue",
+   "label": "Evan says Julie changes her appearance and is also June and Officer Reed",
+   "at": [
+    "T_0165"
+   ]
+  },
+  {
+   "id": "dialogue_asking_me",
+   "type": "L6.dialogue",
+   "label": "Dr. Shah begins responding to Evan",
+   "at": [
+    "T_0165"
+   ]
+  },
+  {
+   "id": "dialogue_ex_girlfriend",
+   "type": "L6.dialogue",
+   "label": "Dr. Shah restates Evan's claim",
+   "at": [
+    "T_0166"
+   ]
+  },
+  {
+   "id": "dialogue_changes",
+   "type": "L6.dialogue",
+   "label": "Evan begins explaining that Julie changes her appearance",
+   "at": [
+    "T_0166"
+   ]
+  },
+  {
+   "id": "character_hospital_attendant",
+   "type": "L4.characters",
+   "label": "Attendant",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "dialogue_believe_me",
+   "type": "L6.dialogue",
+   "label": "Evan pleads to be believed",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "story_time_day",
+   "type": "L2.story_time",
+   "label": "Day",
+   "at": [
+    "T_0168",
+    "T_0169",
+    "T_0170",
+    "T_0171"
+   ]
+  },
+  {
+   "id": "dialogue_closes_file",
+   "type": "L6.dialogue",
+   "label": "Officer Reed thanks Ben and closes the six-week file",
+   "at": [
+    "T_0169"
+   ]
+  },
+  {
+   "id": "location_last_light_sidewalk",
+   "type": "L4.locations",
+   "label": "The Last Light sidewalk",
+   "at": [
+    "T_0170",
+    "T_0171",
+    "T_0172"
+   ]
+  },
+  {
+   "id": "story_time_morning",
+   "type": "L2.story_time",
+   "label": "Morning",
+   "at": [
+    "T_0172"
+   ]
+  }
+ ]
+}

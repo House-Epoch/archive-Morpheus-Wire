@@ -13,7 +13,7 @@ import { execSync } from 'node:child_process';
 
 export const RUN_SCHEMA = 'storyatom.run/v1';
 export const STAGES = ['pregraph', 'adjust', 'use'];
-export const STAGE_LABELS = { pregraph: 'Pre-graph', adjust: 'Graph adjustment', use: 'Using' };
+export const STAGE_LABELS = { pregraph: 'Temporal pass', adjust: 'Graph repair', use: 'Graph fidelity' };
 export const STAGE_STATUS = ['ran', 'failed', 'skipped', 'not_reached'];
 export const ENTRY_STATUS = ['keep', 'rethink', 'cut', 'open'];
 export const QUESTION_STATUS = ['open', 'answered', 'dropped'];

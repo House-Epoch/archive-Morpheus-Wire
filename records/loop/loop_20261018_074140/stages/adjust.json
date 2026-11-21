@@ -1,0 +1,2883 @@
+{
+ "stage": "adjust",
+ "name": "Graph repair",
+ "recorded": "2026-10-18T08:36:39.373Z",
+ "status": "ran",
+ "duration_ms": 74285,
+ "node_counts": {
+  "L4.characters": 23,
+  "L6.dialogue": 9,
+  "L6.sound": 11,
+  "L4.locations": 13,
+  "L6.ambience": 8,
+  "L5.character_interior": 7,
+  "L4.props": 68,
+  "L6.movement": 100,
+  "L6.wardrobe": 5,
+  "L3.events": 35,
+  "L2.story_time": 7
+ },
+ "edge_count": 0,
+ "metrics": {
+  "jobs": {
+   "value": 5,
+   "unit": "calls"
+  },
+  "rejections": {
+   "value": 0,
+   "unit": "calls",
+   "better": "lower"
+  },
+  "agent_ms": {
+   "value": 74243,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_job_mean": {
+   "value": 14849,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_job_max": {
+   "value": 22773,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "ms_per_time_point": {
+   "value": 432,
+   "unit": "ms",
+   "better": "lower"
+  },
+  "answer_chars": {
+   "value": 66539,
+   "unit": "chars",
+   "better": "lower"
+  },
+  "nodes_total": {
+   "value": 286,
+   "unit": "nodes"
+  },
+  "entity_nodes": {
+   "value": 104,
+   "unit": "nodes"
+  },
+  "relation_edges": {
+   "value": 0,
+   "unit": "edges",
+   "better": "higher"
+  },
+  "duplicate_candidates": {
+   "value": 14,
+   "unit": "pairs",
+   "better": "lower"
+  },
+  "floating_pct": {
+   "value": 100,
+   "unit": "%",
+   "better": "lower"
+  },
+  "dialogue_owned_pct": {
+   "value": 100,
+   "unit": "%",
+   "better": "higher"
+  },
+  "character_coverage_pct": {
+   "value": 98.8,
+   "unit": "%",
+   "better": "higher"
+  },
+  "nodes_per_time_point": {
+   "value": 1.7,
+   "unit": "nodes"
+  },
+  "ids_added": {
+   "value": 210,
+   "unit": "nodes"
+  },
+  "ids_dropped": {
+   "value": 234,
+   "unit": "nodes"
+  }
+ },
+ "observations": [
+  "5 jobs accepted, 0 rejected; wall 74 s, agent 74 s",
+  "Slowest jobs: P2_canon T_0001..T_0040 22773 ms · P2_canon T_0041..T_0080 15344 ms · P2_canon T_0121..T_0160 15221 ms",
+  "Duplicate candidates (name-token overlap, unverified): loc_loc_the_last_light_bar ~ loc_loc_the_last_light_bar_kitchen_and_back_hall · loc_loc_the_last_light_bar ~ loc_loc_the_last_light_bar_kitchen · prop_prop_phone ~ prop_prop_phone_charger · prop_prop_phone ~ prop_prop_phone_video · loc_loc_the_last_light_bar_kitchen_and_back_hall ~ loc_loc_the_last_light_bar_kitchen · prop_prop_pie ~ prop_prop_cherry_pie_chalkboard · chr_chr_julie ~ chr_chr_julie_hart · prop_prop_plate ~ prop_prop_breakfast_plate · prop_prop_leather_journal ~ prop_prop_journal · prop_prop_open_journal ~ prop_prop_journal · +4 more",
+  "vs temporal pass: 210 node ids added, 234 dropped/merged away"
+ ],
+ "artifacts": [
+  "records/loop/loop_20261018_074140/stages/adjust.json"
+ ],
+ "_nodes": [
+  {
+   "id": "chr_chr_evan_mercer",
+   "type": "L4.characters",
+   "label": "chr_evan_mercer",
+   "at": [
+    "T_0002",
+    "T_0003",
+    "T_0005",
+    "T_0006",
+    "T_0007",
+    "T_0008",
+    "T_0010",
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0020",
+    "T_0021",
+    "T_0022",
+    "T_0023",
+    "T_0031",
+    "T_0032",
+    "T_0033",
+    "T_0034",
+    "T_0035",
+    "T_0036",
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041",
+    "T_0042",
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055",
+    "T_0056",
+    "T_0057",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0061",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0065",
+    "T_0066",
+    "T_0067",
+    "T_0068",
+    "T_0075",
+    "T_0076",
+    "T_0079",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0085",
+    "T_0086",
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097",
+    "T_0098",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0107",
+    "T_0108",
+    "T_0109",
+    "T_0110",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0122",
+    "T_0123",
+    "T_0124",
+    "T_0125",
+    "T_0126",
+    "T_0127",
+    "T_0128",
+    "T_0129",
+    "T_0130",
+    "T_0131",
+    "T_0132",
+    "T_0133",
+    "T_0134",
+    "T_0135",
+    "T_0136",
+    "T_0137",
+    "T_0138",
+    "T_0139",
+    "T_0140",
+    "T_0141",
+    "T_0142",
+    "T_0143",
+    "T_0144",
+    "T_0145",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0149",
+    "T_0150",
+    "T_0151",
+    "T_0152",
+    "T_0153",
+    "T_0154",
+    "T_0155",
+    "T_0156",
+    "T_0157",
+    "T_0158",
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163",
+    "T_0164",
+    "T_0165",
+    "T_0166",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "dialogue:chr_evan_mercer",
+   "type": "L6.dialogue",
+   "label": "chr_evan_mercer",
+   "at": [
+    "T_0002",
+    "T_0003",
+    "T_0010",
+    "T_0017",
+    "T_0018",
+    "T_0020",
+    "T_0023",
+    "T_0031",
+    "T_0033",
+    "T_0035",
+    "T_0039",
+    "T_0040",
+    "T_0044",
+    "T_0049",
+    "T_0050",
+    "T_0052",
+    "T_0055",
+    "T_0058",
+    "T_0059",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0066",
+    "T_0084",
+    "T_0088",
+    "T_0092",
+    "T_0094",
+    "T_0096",
+    "T_0097",
+    "T_0104",
+    "T_0106",
+    "T_0120",
+    "T_0121",
+    "T_0127",
+    "T_0137",
+    "T_0147",
+    "T_0148",
+    "T_0150",
+    "T_0157",
+    "T_0162",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "sound:cup_touches_table_chair_shifts_breath",
+   "type": "L6.sound",
+   "label": "cup touches table; chair shifts; breath",
+   "at": [
+    "T_0002"
+   ]
+  },
+  {
+   "id": "loc_loc_the_last_light_bar",
+   "type": "L4.locations",
+   "label": "loc_the_last_light_bar",
+   "at": [
+    "T_0003",
+    "T_0004",
+    "T_0005",
+    "T_0013",
+    "T_0017",
+    "T_0020",
+    "T_0029",
+    "T_0030",
+    "T_0031",
+    "T_0034",
+    "T_0058",
+    "T_0059",
+    "T_0063",
+    "T_0064",
+    "T_0065",
+    "T_0066",
+    "T_0067",
+    "T_0068",
+    "T_0078",
+    "T_0082",
+    "T_0112",
+    "T_0121",
+    "T_0122",
+    "T_0168",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "ambience:bar_interior",
+   "type": "L6.ambience",
+   "label": "bar interior",
+   "at": [
+    "T_0003"
+   ]
+  },
+  {
+   "id": "ambience:jersey_shore_town_tourists_leaving",
+   "type": "L6.ambience",
+   "label": "Jersey Shore town, tourists leaving",
+   "at": [
+    "T_0004"
+   ]
+  },
+  {
+   "id": "ambience:crooked_floorboards_good_taps_jukebox",
+   "type": "L6.ambience",
+   "label": "crooked floorboards, good taps, jukebox",
+   "at": [
+    "T_0005"
+   ]
+  },
+  {
+   "id": "character_interior:chr_evan_mercer",
+   "type": "L5.character_interior",
+   "label": "chr_evan_mercer",
+   "at": [
+    "T_0006",
+    "T_0021",
+    "T_0035",
+    "T_0060",
+    "T_0105",
+    "T_0133",
+    "T_0134",
+    "T_0150"
+   ]
+  },
+  {
+   "id": "prop_prop_salt_shakers",
+   "type": "L4.props",
+   "label": "prop_salt_shakers",
+   "at": [
+    "T_0007"
+   ]
+  },
+  {
+   "id": "movement:swaps_chipped_glass_squares_coaster_aligns_salt_shakers",
+   "type": "L6.movement",
+   "label": "swaps chipped glass; squares coaster; aligns salt shakers",
+   "at": [
+    "T_0007"
+   ]
+  },
+  {
+   "id": "prop_prop_coaster",
+   "type": "L4.props",
+   "label": "prop_coaster",
+   "at": [
+    "T_0008"
+   ]
+  },
+  {
+   "id": "movement:catches_himself_and_crooks_coaster_back",
+   "type": "L6.movement",
+   "label": "catches himself and crooks coaster back",
+   "at": [
+    "T_0008"
+   ]
+  },
+  {
+   "id": "chr_chr_milo_grant",
+   "type": "L4.characters",
+   "label": "chr_milo_grant",
+   "at": [
+    "T_0009",
+    "T_0010",
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0021",
+    "T_0022",
+    "T_0023",
+    "T_0025",
+    "T_0026",
+    "T_0027",
+    "T_0032",
+    "T_0033",
+    "T_0034",
+    "T_0058",
+    "T_0059",
+    "T_0060",
+    "T_0067",
+    "T_0068",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0080",
+    "T_0085",
+    "T_0097",
+    "T_0098",
+    "T_0101",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117"
+   ]
+  },
+  {
+   "id": "character_interior:chr_milo_grant",
+   "type": "L5.character_interior",
+   "label": "chr_milo_grant",
+   "at": [
+    "T_0009"
+   ]
+  },
+  {
+   "id": "dialogue:chr_milo_grant",
+   "type": "L6.dialogue",
+   "label": "chr_milo_grant",
+   "at": [
+    "T_0011",
+    "T_0012",
+    "T_0013",
+    "T_0021",
+    "T_0022",
+    "T_0026",
+    "T_0027",
+    "T_0032",
+    "T_0060",
+    "T_0075",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0113",
+    "T_0114",
+    "T_0115"
+   ]
+  },
+  {
+   "id": "chr_chr_man_in_nice_jacket",
+   "type": "L4.characters",
+   "label": "chr_man_in_nice_jacket",
+   "at": [
+    "T_0012",
+    "T_0013",
+    "T_0022"
+   ]
+  },
+  {
+   "id": "prop_prop_phone",
+   "type": "L4.props",
+   "label": "prop_phone",
+   "at": [
+    "T_0012"
+   ]
+  },
+  {
+   "id": "movement:checks_phone_by_the_door",
+   "type": "L6.movement",
+   "label": "checks phone by the door",
+   "at": [
+    "T_0012"
+   ]
+  },
+  {
+   "id": "chr_chr_rosa_vega",
+   "type": "L4.characters",
+   "label": "chr_rosa_vega",
+   "at": [
+    "T_0013",
+    "T_0014",
+    "T_0015",
+    "T_0019",
+    "T_0024",
+    "T_0025",
+    "T_0026",
+    "T_0027",
+    "T_0028",
+    "T_0029",
+    "T_0030",
+    "T_0059",
+    "T_0065",
+    "T_0168",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "wardrobe:chr_rosa_vega",
+   "type": "L6.wardrobe",
+   "label": "chr_rosa_vega",
+   "at": [
+    "T_0014"
+   ]
+  },
+  {
+   "id": "character_interior:chr_rosa_vega",
+   "type": "L5.character_interior",
+   "label": "chr_rosa_vega",
+   "at": [
+    "T_0014",
+    "T_0027"
+   ]
+  },
+  {
+   "id": "chr_chr_customer",
+   "type": "L4.characters",
+   "label": "chr_customer",
+   "at": [
+    "T_0015"
+   ]
+  },
+  {
+   "id": "dialogue:chr_customer",
+   "type": "L6.dialogue",
+   "label": "chr_customer",
+   "at": [
+    "T_0015"
+   ]
+  },
+  {
+   "id": "movement:collects_two_empty_glasses",
+   "type": "L6.movement",
+   "label": "collects two empty glasses",
+   "at": [
+    "T_0015"
+   ]
+  },
+  {
+   "id": "chr_chr_ben_russo",
+   "type": "L4.characters",
+   "label": "chr_ben_russo",
+   "at": [
+    "T_0016",
+    "T_0017",
+    "T_0018",
+    "T_0019",
+    "T_0020",
+    "T_0031",
+    "T_0032",
+    "T_0063",
+    "T_0064",
+    "T_0098",
+    "T_0099",
+    "T_0100",
+    "T_0101",
+    "T_0102",
+    "T_0103",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0109",
+    "T_0111",
+    "T_0112",
+    "T_0113",
+    "T_0114",
+    "T_0115",
+    "T_0116",
+    "T_0117",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0122",
+    "T_0168",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "character_interior:chr_ben_russo",
+   "type": "L5.character_interior",
+   "label": "chr_ben_russo",
+   "at": [
+    "T_0016"
+   ]
+  },
+  {
+   "id": "prop_prop_empty_basket",
+   "type": "L4.props",
+   "label": "prop_empty_basket",
+   "at": [
+    "T_0019"
+   ]
+  },
+  {
+   "id": "dialogue:chr_rosa_vega",
+   "type": "L6.dialogue",
+   "label": "chr_rosa_vega",
+   "at": [
+    "T_0019"
+   ]
+  },
+  {
+   "id": "prop_prop_jukebox",
+   "type": "L4.props",
+   "label": "prop_jukebox",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "sound:jukebox_sputters",
+   "type": "L6.sound",
+   "label": "jukebox sputters",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "movement:fixes_jukebox_cable_while_looking_at_ben",
+   "type": "L6.movement",
+   "label": "fixes jukebox cable while looking at Ben",
+   "at": [
+    "T_0020"
+   ]
+  },
+  {
+   "id": "prop_prop_phone_charger",
+   "type": "L4.props",
+   "label": "prop_phone_charger",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "movement:collects_birthday_cake_and_phone_charger_leaves_on_foot",
+   "type": "L6.movement",
+   "label": "collects birthday cake and phone charger; leaves on foot",
+   "at": [
+    "T_0022"
+   ]
+  },
+  {
+   "id": "prop_prop_untouched_water",
+   "type": "L4.props",
+   "label": "prop_untouched_water",
+   "at": [
+    "T_0023"
+   ]
+  },
+  {
+   "id": "movement:holds_up_untouched_water",
+   "type": "L6.movement",
+   "label": "holds up untouched water",
+   "at": [
+    "T_0023"
+   ]
+  },
+  {
+   "id": "loc_loc_the_last_light_bar_kitchen_and_back_hall",
+   "type": "L4.locations",
+   "label": "loc_the_last_light_bar_kitchen_and_back_hall",
+   "at": [
+    "T_0024"
+   ]
+  },
+  {
+   "id": "prop_prop_commercial_dishwasher",
+   "type": "L4.props",
+   "label": "prop_commercial_dishwasher",
+   "at": [
+    "T_0024"
+   ]
+  },
+  {
+   "id": "movement:slides_bus_tub_onto_counter",
+   "type": "L6.movement",
+   "label": "slides bus tub onto counter",
+   "at": [
+    "T_0024"
+   ]
+  },
+  {
+   "id": "loc_loc_the_last_light_bar_kitchen",
+   "type": "L4.locations",
+   "label": "loc_the_last_light_bar_kitchen",
+   "at": [
+    "T_0025"
+   ]
+  },
+  {
+   "id": "prop_prop_ice",
+   "type": "L4.props",
+   "label": "prop_ice",
+   "at": [
+    "T_0025"
+   ]
+  },
+  {
+   "id": "movement:scoops_ice",
+   "type": "L6.movement",
+   "label": "scoops ice",
+   "at": [
+    "T_0025"
+   ]
+  },
+  {
+   "id": "prop_prop_three_plates",
+   "type": "L4.props",
+   "label": "prop_three_plates",
+   "at": [
+    "T_0028"
+   ]
+  },
+  {
+   "id": "movement:carries_fries_and_plates_through_swinging_door",
+   "type": "L6.movement",
+   "label": "carries fries and plates through swinging door",
+   "at": [
+    "T_0028"
+   ]
+  },
+  {
+   "id": "chr_chr_three_local_teachers",
+   "type": "L4.characters",
+   "label": "chr_three_local_teachers",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "events:rosa_serves_local_teachers_with_red_pens_and_spelling_tests",
+   "type": "L3.events",
+   "label": "Rosa serves local teachers with red pens and spelling tests",
+   "at": [
+    "T_0029"
+   ]
+  },
+  {
+   "id": "chr_chr_older_peruvian_couple",
+   "type": "L4.characters",
+   "label": "chr_older_peruvian_couple",
+   "at": [
+    "T_0030"
+   ]
+  },
+  {
+   "id": "prop_prop_empty_plates",
+   "type": "L4.props",
+   "label": "prop_empty_plates",
+   "at": [
+    "T_0030"
+   ]
+  },
+  {
+   "id": "movement:swaps_empty_plates_and_speaks_spanish_with_couple",
+   "type": "L6.movement",
+   "label": "swaps empty plates and speaks Spanish with couple",
+   "at": [
+    "T_0030"
+   ]
+  },
+  {
+   "id": "movement:wipes_bar",
+   "type": "L6.movement",
+   "label": "wipes bar",
+   "at": [
+    "T_0031"
+   ]
+  },
+  {
+   "id": "chr_chr_mrs_bell",
+   "type": "L4.characters",
+   "label": "chr_mrs_bell",
+   "at": [
+    "T_0032"
+   ]
+  },
+  {
+   "id": "prop_prop_apartment_for_rent_flyer",
+   "type": "L4.props",
+   "label": "prop_apartment_for_rent_flyer",
+   "at": [
+    "T_0032",
+    "T_0041"
+   ]
+  },
+  {
+   "id": "prop_prop_front_door_deadbolt",
+   "type": "L4.props",
+   "label": "prop_front_door_deadbolt",
+   "at": [
+    "T_0034"
+   ]
+  },
+  {
+   "id": "movement:counts_drawer_and_locks_deadbolt",
+   "type": "L6.movement",
+   "label": "counts drawer and locks deadbolt",
+   "at": [
+    "T_0034"
+   ]
+  },
+  {
+   "id": "prop_prop_neon_sign",
+   "type": "L4.props",
+   "label": "prop_neon_sign",
+   "at": [
+    "T_0035"
+   ]
+  },
+  {
+   "id": "sound:room_goes_dark",
+   "type": "L6.sound",
+   "label": "room goes dark",
+   "at": [
+    "T_0035"
+   ]
+  },
+  {
+   "id": "movement:turns_off_neon_sign",
+   "type": "L6.movement",
+   "label": "turns off neon sign",
+   "at": [
+    "T_0035"
+   ]
+  },
+  {
+   "id": "loc_loc_corner_street_post_outside_bar",
+   "type": "L4.locations",
+   "label": "loc_corner_street_post_outside_bar",
+   "at": [
+    "T_0036",
+    "T_0037"
+   ]
+  },
+  {
+   "id": "prop_prop_utility_pole",
+   "type": "L4.props",
+   "label": "prop_utility_pole",
+   "at": [
+    "T_0036"
+   ]
+  },
+  {
+   "id": "movement:staples_rental_flyer_to_utility_pole",
+   "type": "L6.movement",
+   "label": "staples rental flyer to utility pole",
+   "at": [
+    "T_0036"
+   ]
+  },
+  {
+   "id": "chr_chr_officer_reed",
+   "type": "L4.characters",
+   "label": "chr_officer_reed",
+   "at": [
+    "T_0037",
+    "T_0038",
+    "T_0039",
+    "T_0040",
+    "T_0041",
+    "T_0155",
+    "T_0156",
+    "T_0162",
+    "T_0163",
+    "T_0165",
+    "T_0168",
+    "T_0169",
+    "T_0170",
+    "T_0171",
+    "T_0172"
+   ]
+  },
+  {
+   "id": "prop_prop_patrol_cruiser",
+   "type": "L4.props",
+   "label": "prop_patrol_cruiser",
+   "at": [
+    "T_0037"
+   ]
+  },
+  {
+   "id": "character_interior:chr_officer_reed",
+   "type": "L5.character_interior",
+   "label": "chr_officer_reed",
+   "at": [
+    "T_0037",
+    "T_0041"
+   ]
+  },
+  {
+   "id": "dialogue:chr_officer_reed",
+   "type": "L6.dialogue",
+   "label": "chr_officer_reed",
+   "at": [
+    "T_0038",
+    "T_0163",
+    "T_0169"
+   ]
+  },
+  {
+   "id": "movement:studies_evan_and_glances_at_flyer",
+   "type": "L6.movement",
+   "label": "studies Evan and glances at flyer",
+   "at": [
+    "T_0041"
+   ]
+  },
+  {
+   "id": "loc_loc_the_last_light_exterior_stairs",
+   "type": "L4.locations",
+   "label": "loc_the_last_light_exterior_stairs",
+   "at": [
+    "T_0042",
+    "T_0043",
+    "T_0044"
+   ]
+  },
+  {
+   "id": "prop_prop_cardboard_box",
+   "type": "L4.props",
+   "label": "prop_cardboard_box",
+   "at": [
+    "T_0042"
+   ]
+  },
+  {
+   "id": "movement:carries_cardboard_box_up_stairs",
+   "type": "L6.movement",
+   "label": "carries cardboard box up stairs",
+   "at": [
+    "T_0042"
+   ]
+  },
+  {
+   "id": "story_time:next_afternoon",
+   "type": "L2.story_time",
+   "label": "next afternoon",
+   "at": [
+    "T_0042"
+   ]
+  },
+  {
+   "id": "chr_chr_june_bell",
+   "type": "L4.characters",
+   "label": "chr_june_bell",
+   "at": [
+    "T_0043",
+    "T_0044",
+    "T_0045",
+    "T_0046",
+    "T_0047",
+    "T_0048",
+    "T_0049",
+    "T_0050",
+    "T_0051",
+    "T_0052",
+    "T_0053",
+    "T_0054",
+    "T_0055",
+    "T_0056",
+    "T_0057",
+    "T_0104",
+    "T_0105",
+    "T_0106",
+    "T_0108",
+    "T_0110",
+    "T_0111",
+    "T_0154",
+    "T_0155",
+    "T_0165"
+   ]
+  },
+  {
+   "id": "prop_prop_handbag",
+   "type": "L4.props",
+   "label": "prop_handbag",
+   "at": [
+    "T_0043"
+   ]
+  },
+  {
+   "id": "movement:follows_evan_closely",
+   "type": "L6.movement",
+   "label": "follows Evan closely",
+   "at": [
+    "T_0043"
+   ]
+  },
+  {
+   "id": "wardrobe:chr_june_bell",
+   "type": "L6.wardrobe",
+   "label": "chr_june_bell",
+   "at": [
+    "T_0043"
+   ]
+  },
+  {
+   "id": "character_interior:chr_june_bell",
+   "type": "L5.character_interior",
+   "label": "chr_june_bell",
+   "at": [
+    "T_0044",
+    "T_0048"
+   ]
+  },
+  {
+   "id": "dialogue:chr_june_bell",
+   "type": "L6.dialogue",
+   "label": "chr_june_bell",
+   "at": [
+    "T_0045",
+    "T_0046",
+    "T_0051",
+    "T_0054",
+    "T_0056"
+   ]
+  },
+  {
+   "id": "movement:sniffs_beside_evan_s_neck",
+   "type": "L6.movement",
+   "label": "sniffs beside Evan's neck",
+   "at": [
+    "T_0045"
+   ]
+  },
+  {
+   "id": "loc_loc_rear_apartment",
+   "type": "L4.locations",
+   "label": "loc_rear_apartment",
+   "at": [
+    "T_0046",
+    "T_0047",
+    "T_0048"
+   ]
+  },
+  {
+   "id": "prop_prop_small_case",
+   "type": "L4.props",
+   "label": "prop_small_case",
+   "at": [
+    "T_0047"
+   ]
+  },
+  {
+   "id": "movement:sets_carton_down",
+   "type": "L6.movement",
+   "label": "sets carton down",
+   "at": [
+    "T_0047"
+   ]
+  },
+  {
+   "id": "prop_prop_kitchen_carton",
+   "type": "L4.props",
+   "label": "prop_kitchen_carton",
+   "at": [
+    "T_0048",
+    "T_0124"
+   ]
+  },
+  {
+   "id": "movement:pauses_at_unusually_light_carton",
+   "type": "L6.movement",
+   "label": "pauses at unusually light carton",
+   "at": [
+    "T_0048"
+   ]
+  },
+  {
+   "id": "prop_prop_folder",
+   "type": "L4.props",
+   "label": "prop_folder",
+   "at": [
+    "T_0049"
+   ]
+  },
+  {
+   "id": "movement:holds_evan_s_hands",
+   "type": "L6.movement",
+   "label": "holds Evan's hands",
+   "at": [
+    "T_0050"
+   ]
+  },
+  {
+   "id": "movement:eases_fingers_free",
+   "type": "L6.movement",
+   "label": "eases fingers free",
+   "at": [
+    "T_0051"
+   ]
+  },
+  {
+   "id": "prop_prop_brass_key",
+   "type": "L4.props",
+   "label": "prop_brass_key",
+   "at": [
+    "T_0052"
+   ]
+  },
+  {
+   "id": "movement:puts_key_in_handbag",
+   "type": "L6.movement",
+   "label": "puts key in handbag",
+   "at": [
+    "T_0052"
+   ]
+  },
+  {
+   "id": "movement:evan_guides_june_back_into_room_june_turns_toward_him_again",
+   "type": "L6.movement",
+   "label": "Evan guides June back into room; June turns toward him again",
+   "at": [
+    "T_0053"
+   ]
+  },
+  {
+   "id": "events:evan_and_june_create_a_polite_revolving_door_pattern",
+   "type": "L3.events",
+   "label": "Evan and June create a polite revolving-door pattern",
+   "at": [
+    "T_0053"
+   ]
+  },
+  {
+   "id": "movement:gets_door_between_them",
+   "type": "L6.movement",
+   "label": "gets door between them",
+   "at": [
+    "T_0054"
+   ]
+  },
+  {
+   "id": "movement:closes_door_it_opens_an_inch",
+   "type": "L6.movement",
+   "label": "closes door; it opens an inch",
+   "at": [
+    "T_0055"
+   ]
+  },
+  {
+   "id": "loc_loc_evan_s_apartment_landing",
+   "type": "L4.locations",
+   "label": "loc_evan_s_apartment_landing",
+   "at": [
+    "T_0056",
+    "T_0057",
+    "T_0061",
+    "T_0062"
+   ]
+  },
+  {
+   "id": "movement:closes_door",
+   "type": "L6.movement",
+   "label": "closes door",
+   "at": [
+    "T_0056"
+   ]
+  },
+  {
+   "id": "prop_prop_note_for_evan_signed_june_with_two_hearts",
+   "type": "L4.props",
+   "label": "prop_note_for_evan_signed_june_with_two_hearts",
+   "at": [
+    "T_0057"
+   ]
+  },
+  {
+   "id": "movement:picks_up_pie_and_looks_at_june_s_closed_door",
+   "type": "L6.movement",
+   "label": "picks up pie and looks at June's closed door",
+   "at": [
+    "T_0057"
+   ]
+  },
+  {
+   "id": "prop_prop_pie",
+   "type": "L4.props",
+   "label": "prop_pie",
+   "at": [
+    "T_0058",
+    "T_0061",
+    "T_0062",
+    "T_0063",
+    "T_0064",
+    "T_0115"
+   ]
+  },
+  {
+   "id": "movement:cuts_pie_into_slices",
+   "type": "L6.movement",
+   "label": "cuts pie into slices",
+   "at": [
+    "T_0058"
+   ]
+  },
+  {
+   "id": "movement:tastes_pie_and_stops_working",
+   "type": "L6.movement",
+   "label": "tastes pie and stops working",
+   "at": [
+    "T_0059"
+   ]
+  },
+  {
+   "id": "prop_prop_serving_knife",
+   "type": "L4.props",
+   "label": "prop_serving_knife",
+   "at": [
+    "T_0060"
+   ]
+  },
+  {
+   "id": "movement:tastes_pie_from_serving_knife_twice",
+   "type": "L6.movement",
+   "label": "tastes pie from serving knife twice",
+   "at": [
+    "T_0060"
+   ]
+  },
+  {
+   "id": "events:another_pie_and_note_appear",
+   "type": "L3.events",
+   "label": "Another pie and note appear",
+   "at": [
+    "T_0061"
+   ]
+  },
+  {
+   "id": "wardrobe:chr_evan_mercer",
+   "type": "L6.wardrobe",
+   "label": "chr_evan_mercer",
+   "at": [
+    "T_0062"
+   ]
+  },
+  {
+   "id": "movement:pushes_plate_toward_ben",
+   "type": "L6.movement",
+   "label": "pushes plate toward Ben",
+   "at": [
+    "T_0064"
+   ]
+  },
+  {
+   "id": "chr_chr_three_delighted_customers",
+   "type": "L4.characters",
+   "label": "chr_three_delighted_customers",
+   "at": [
+    "T_0065"
+   ]
+  },
+  {
+   "id": "prop_prop_cherry_pie_chalkboard",
+   "type": "L4.props",
+   "label": "prop_cherry_pie_chalkboard",
+   "at": [
+    "T_0065"
+   ]
+  },
+  {
+   "id": "movement:writes_price_back",
+   "type": "L6.movement",
+   "label": "writes price back",
+   "at": [
+    "T_0065"
+   ]
+  },
+  {
+   "id": "events:three_plates_slide_toward_delighted_customers",
+   "type": "L3.events",
+   "label": "Three plates slide toward delighted customers",
+   "at": [
+    "T_0065"
+   ]
+  },
+  {
+   "id": "events:evan_narrates_opening_a_dessert_business_with_june_s_pies",
+   "type": "L3.events",
+   "label": "Evan narrates opening a dessert business with June's pies",
+   "at": [
+    "T_0066"
+   ]
+  },
+  {
+   "id": "chr_chr_four_lingering_customers",
+   "type": "L4.characters",
+   "label": "chr_four_lingering_customers",
+   "at": [
+    "T_0067"
+   ]
+  },
+  {
+   "id": "movement:finish_quiet_shift",
+   "type": "L6.movement",
+   "label": "finish quiet shift",
+   "at": [
+    "T_0067"
+   ]
+  },
+  {
+   "id": "story_time:several_days_into_week",
+   "type": "L2.story_time",
+   "label": "several days into week",
+   "at": [
+    "T_0067"
+   ]
+  },
+  {
+   "id": "chr_chr_julie",
+   "type": "L4.characters",
+   "label": "chr_julie",
+   "at": [
+    "T_0068",
+    "T_0069",
+    "T_0070",
+    "T_0071",
+    "T_0072",
+    "T_0073",
+    "T_0074",
+    "T_0075",
+    "T_0076",
+    "T_0077",
+    "T_0078",
+    "T_0079",
+    "T_0080",
+    "T_0081",
+    "T_0082",
+    "T_0083",
+    "T_0084",
+    "T_0085",
+    "T_0087",
+    "T_0088",
+    "T_0089",
+    "T_0090",
+    "T_0091",
+    "T_0092",
+    "T_0093",
+    "T_0094",
+    "T_0095",
+    "T_0096",
+    "T_0097",
+    "T_0116",
+    "T_0117",
+    "T_0118",
+    "T_0119",
+    "T_0120",
+    "T_0121",
+    "T_0122",
+    "T_0136",
+    "T_0137",
+    "T_0142",
+    "T_0146",
+    "T_0147",
+    "T_0148",
+    "T_0149",
+    "T_0150",
+    "T_0151",
+    "T_0155",
+    "T_0156",
+    "T_0157",
+    "T_0158",
+    "T_0159",
+    "T_0160",
+    "T_0161",
+    "T_0162",
+    "T_0163",
+    "T_0164",
+    "T_0167",
+    "T_0171"
+   ]
+  },
+  {
+   "id": "movement:pauses_in_doorway",
+   "type": "L6.movement",
+   "label": "pauses in doorway",
+   "at": [
+    "T_0068"
+   ]
+  },
+  {
+   "id": "ambience:blue_neon_doorway",
+   "type": "L6.ambience",
+   "label": "blue neon doorway",
+   "at": [
+    "T_0068"
+   ]
+  },
+  {
+   "id": "movement:clasps_hands_behind_back",
+   "type": "L6.movement",
+   "label": "clasps hands behind back",
+   "at": [
+    "T_0069"
+   ]
+  },
+  {
+   "id": "wardrobe:chr_julie",
+   "type": "L6.wardrobe",
+   "label": "chr_julie",
+   "at": [
+    "T_0069",
+    "T_0118"
+   ]
+  },
+  {
+   "id": "character_interior:chr_julie",
+   "type": "L5.character_interior",
+   "label": "chr_julie",
+   "at": [
+    "T_0070",
+    "T_0071",
+    "T_0093"
+   ]
+  },
+  {
+   "id": "chr_chr_door_holder",
+   "type": "L4.characters",
+   "label": "chr_door_holder",
+   "at": [
+    "T_0071",
+    "T_0072"
+   ]
+  },
+  {
+   "id": "movement:smiles_at_door_holder",
+   "type": "L6.movement",
+   "label": "smiles at door-holder",
+   "at": [
+    "T_0071"
+   ]
+  },
+  {
+   "id": "movement:keeps_holding_open_door_after_julie_passes",
+   "type": "L6.movement",
+   "label": "keeps holding open door after Julie passes",
+   "at": [
+    "T_0072"
+   ]
+  },
+  {
+   "id": "events:door_holder_holds_door_open_for_nobody",
+   "type": "L3.events",
+   "label": "Door-holder holds door open for nobody",
+   "at": [
+    "T_0072"
+   ]
+  },
+  {
+   "id": "prop_prop_pint_glass",
+   "type": "L4.props",
+   "label": "prop_pint_glass",
+   "at": [
+    "T_0073"
+   ]
+  },
+  {
+   "id": "sound:beer_spills",
+   "type": "L6.sound",
+   "label": "beer spills",
+   "at": [
+    "T_0073"
+   ]
+  },
+  {
+   "id": "movement:watches_julie_beer_spills_onto_knuckles",
+   "type": "L6.movement",
+   "label": "watches Julie; beer spills onto knuckles",
+   "at": [
+    "T_0073"
+   ]
+  },
+  {
+   "id": "prop_prop_stack_of_napkins",
+   "type": "L4.props",
+   "label": "prop_stack_of_napkins",
+   "at": [
+    "T_0074"
+   ]
+  },
+  {
+   "id": "movement:moves_down_bar_with_napkins_leaving_tap_open",
+   "type": "L6.movement",
+   "label": "moves down bar with napkins, leaving tap open",
+   "at": [
+    "T_0074"
+   ]
+  },
+  {
+   "id": "events:beer_pours_into_drain_grate",
+   "type": "L3.events",
+   "label": "Beer pours into drain grate",
+   "at": [
+    "T_0074"
+   ]
+  },
+  {
+   "id": "movement:leans_on_bar_in_front_of_julie",
+   "type": "L6.movement",
+   "label": "leans on bar in front of Julie",
+   "at": [
+    "T_0075"
+   ]
+  },
+  {
+   "id": "dialogue:chr_julie",
+   "type": "L6.dialogue",
+   "label": "chr_julie",
+   "at": [
+    "T_0076",
+    "T_0082",
+    "T_0083",
+    "T_0085",
+    "T_0089",
+    "T_0093",
+    "T_0119",
+    "T_0136",
+    "T_0146",
+    "T_0149",
+    "T_0151",
+    "T_0160",
+    "T_0161",
+    "T_0164"
+   ]
+  },
+  {
+   "id": "movement:wipes_dry_counter_while_flexing_forearm",
+   "type": "L6.movement",
+   "label": "wipes dry counter while flexing forearm",
+   "at": [
+    "T_0076"
+   ]
+  },
+  {
+   "id": "chr_chr_two_local_regulars",
+   "type": "L4.characters",
+   "label": "chr_two_local_regulars",
+   "at": [
+    "T_0078",
+    "T_0079"
+   ]
+  },
+  {
+   "id": "movement:enter_in_softball_jerseys",
+   "type": "L6.movement",
+   "label": "enter in softball jerseys",
+   "at": [
+    "T_0078"
+   ]
+  },
+  {
+   "id": "movement:slides_down_bar_to_greet_regulars",
+   "type": "L6.movement",
+   "label": "slides down bar to greet regulars",
+   "at": [
+    "T_0079"
+   ]
+  },
+  {
+   "id": "movement:gives_julie_an_apologetic_nod",
+   "type": "L6.movement",
+   "label": "gives Julie an apologetic nod",
+   "at": [
+    "T_0080"
+   ]
+  },
+  {
+   "id": "prop_prop_cash_register",
+   "type": "L4.props",
+   "label": "prop_cash_register",
+   "at": [
+    "T_0081"
+   ]
+  },
+  {
+   "id": "movement:removes_glasses_and_sits_beside_till",
+   "type": "L6.movement",
+   "label": "removes glasses and sits beside till",
+   "at": [
+    "T_0081"
+   ]
+  },
+  {
+   "id": "movement:laughs_warmly",
+   "type": "L6.movement",
+   "label": "laughs warmly",
+   "at": [
+    "T_0084"
+   ]
+  },
+  {
+   "id": "movement:smooths_shirt",
+   "type": "L6.movement",
+   "label": "smooths shirt",
+   "at": [
+    "T_0085"
+   ]
+  },
+  {
+   "id": "prop_prop_cutting_board",
+   "type": "L4.props",
+   "label": "prop_cutting_board",
+   "at": [
+    "T_0086"
+   ]
+  },
+  {
+   "id": "movement:aligns_bar_spoon_parallel_to_cutting_board_and_sets_it_down",
+   "type": "L6.movement",
+   "label": "aligns bar spoon parallel to cutting board and sets it down",
+   "at": [
+    "T_0086"
+   ]
+  },
+  {
+   "id": "prop_prop_wax_paper",
+   "type": "L4.props",
+   "label": "prop_wax_paper",
+   "at": [
+    "T_0087"
+   ]
+  },
+  {
+   "id": "movement:leaves_half_sandwich_on_wax_paper",
+   "type": "L6.movement",
+   "label": "leaves half-sandwich on wax paper",
+   "at": [
+    "T_0087"
+   ]
+  },
+  {
+   "id": "prop_prop_half_sandwich",
+   "type": "L4.props",
+   "label": "prop_half_sandwich",
+   "at": [
+    "T_0088"
+   ]
+  },
+  {
+   "id": "chr_chr_sleeping_regular",
+   "type": "L4.characters",
+   "label": "chr_sleeping_regular",
+   "at": [
+    "T_0089"
+   ]
+  },
+  {
+   "id": "prop_prop_plate",
+   "type": "L4.props",
+   "label": "prop_plate",
+   "at": [
+    "T_0090"
+   ]
+  },
+  {
+   "id": "movement:brings_plate_over_and_squares_napkin_dispenser_then_leaves_it",
+   "type": "L6.movement",
+   "label": "brings plate over and squares napkin dispenser, then leaves it",
+   "at": [
+    "T_0090"
+   ]
+  },
+  {
+   "id": "prop_prop_framed_liquor_license",
+   "type": "L4.props",
+   "label": "prop_framed_liquor_license",
+   "at": [
+    "T_0091",
+    "T_0092"
+   ]
+  },
+  {
+   "id": "movement:notices_evan_s_habit_and_smiles",
+   "type": "L6.movement",
+   "label": "notices Evan's habit and smiles",
+   "at": [
+    "T_0091"
+   ]
+  },
+  {
+   "id": "prop_prop_cheddar",
+   "type": "L4.props",
+   "label": "prop_cheddar",
+   "at": [
+    "T_0094"
+   ]
+  },
+  {
+   "id": "movement:gets_melted_cheddar_on_chin",
+   "type": "L6.movement",
+   "label": "gets melted cheddar on chin",
+   "at": [
+    "T_0094"
+   ]
+  },
+  {
+   "id": "prop_prop_napkin",
+   "type": "L4.props",
+   "label": "prop_napkin",
+   "at": [
+    "T_0095"
+   ]
+  },
+  {
+   "id": "movement:laughs_with_relief",
+   "type": "L6.movement",
+   "label": "laughs with relief",
+   "at": [
+    "T_0095"
+   ]
+  },
+  {
+   "id": "movement:watches_from_far_end_of_bar",
+   "type": "L6.movement",
+   "label": "watches from far end of bar",
+   "at": [
+    "T_0097"
+   ]
+  },
+  {
+   "id": "loc_loc_second_chance_records",
+   "type": "L4.locations",
+   "label": "loc_second_chance_records",
+   "at": [
+    "T_0098",
+    "T_0099",
+    "T_0111"
+   ]
+  },
+  {
+   "id": "movement:straightens_shirt",
+   "type": "L6.movement",
+   "label": "straightens shirt",
+   "at": [
+    "T_0098"
+   ]
+  },
+  {
+   "id": "story_time:next_day",
+   "type": "L2.story_time",
+   "label": "next day",
+   "at": [
+    "T_0098"
+   ]
+  },
+  {
+   "id": "prop_prop_record",
+   "type": "L4.props",
+   "label": "prop_record",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "movement:unpacks_delivery_in_back",
+   "type": "L6.movement",
+   "label": "unpacks delivery in back",
+   "at": [
+    "T_0099"
+   ]
+  },
+  {
+   "id": "dialogue:chr_ben_russo",
+   "type": "L6.dialogue",
+   "label": "chr_ben_russo",
+   "at": [
+    "T_0100",
+    "T_0101",
+    "T_0103",
+    "T_0111",
+    "T_0112",
+    "T_0116",
+    "T_0117"
+   ]
+  },
+  {
+   "id": "prop_prop_crate_of_lps",
+   "type": "L4.props",
+   "label": "prop_crate_of_lps",
+   "at": [
+    "T_0102"
+   ]
+  },
+  {
+   "id": "sound:front_door_chimes",
+   "type": "L6.sound",
+   "label": "front door chimes",
+   "at": [
+    "T_0102"
+   ]
+  },
+  {
+   "id": "movement:drops_behind_counter",
+   "type": "L6.movement",
+   "label": "drops behind counter",
+   "at": [
+    "T_0102"
+   ]
+  },
+  {
+   "id": "movement:gestures_from_floor_to_be_quiet",
+   "type": "L6.movement",
+   "label": "gestures from floor to be quiet",
+   "at": [
+    "T_0103"
+   ]
+  },
+  {
+   "id": "movement:looks_toward_front_of_shop",
+   "type": "L6.movement",
+   "label": "looks toward front of shop",
+   "at": [
+    "T_0104"
+   ]
+  },
+  {
+   "id": "movement:moves_slowly_past_front_display",
+   "type": "L6.movement",
+   "label": "moves slowly past front display",
+   "at": [
+    "T_0105"
+   ]
+  },
+  {
+   "id": "sound:sneaker_squeaks",
+   "type": "L6.sound",
+   "label": "sneaker squeaks",
+   "at": [
+    "T_0107"
+   ]
+  },
+  {
+   "id": "movement:crawls_behind_bargain_cd_racks_toward_stockroom",
+   "type": "L6.movement",
+   "label": "crawls behind bargain CD racks toward stockroom",
+   "at": [
+    "T_0107"
+   ]
+  },
+  {
+   "id": "prop_prop_we_buy_your_unwanted_collections_sign",
+   "type": "L4.props",
+   "label": "prop_we_buy_your_unwanted_collections_sign",
+   "at": [
+    "T_0108"
+   ]
+  },
+  {
+   "id": "movement:sturdy_shoes_pause_at_aisle_end",
+   "type": "L6.movement",
+   "label": "sturdy shoes pause at aisle end",
+   "at": [
+    "T_0108"
+   ]
+  },
+  {
+   "id": "movement:waves_dismissively_toward_exit",
+   "type": "L6.movement",
+   "label": "waves dismissively toward exit",
+   "at": [
+    "T_0109"
+   ]
+  },
+  {
+   "id": "sound:door_clicks_shut",
+   "type": "L6.sound",
+   "label": "door clicks shut",
+   "at": [
+    "T_0110"
+   ]
+  },
+  {
+   "id": "movement:scrambles_out_stockroom_door",
+   "type": "L6.movement",
+   "label": "scrambles out stockroom door",
+   "at": [
+    "T_0110"
+   ]
+  },
+  {
+   "id": "prop_prop_lp",
+   "type": "L4.props",
+   "label": "prop_lp",
+   "at": [
+    "T_0111"
+   ]
+  },
+  {
+   "id": "movement:sets_lp_on_counter",
+   "type": "L6.movement",
+   "label": "sets LP on counter",
+   "at": [
+    "T_0111"
+   ]
+  },
+  {
+   "id": "movement:stocks_glasses",
+   "type": "L6.movement",
+   "label": "stocks glasses",
+   "at": [
+    "T_0112"
+   ]
+  },
+  {
+   "id": "story_time:that_evening",
+   "type": "L2.story_time",
+   "label": "that evening",
+   "at": [
+    "T_0112"
+   ]
+  },
+  {
+   "id": "movement:gestures_at_his_face",
+   "type": "L6.movement",
+   "label": "gestures at his face",
+   "at": [
+    "T_0114"
+   ]
+  },
+  {
+   "id": "movement:takes_bite_of_pie",
+   "type": "L6.movement",
+   "label": "takes bite of pie",
+   "at": [
+    "T_0115"
+   ]
+  },
+  {
+   "id": "sound:bar_door_opens",
+   "type": "L6.sound",
+   "label": "bar door opens",
+   "at": [
+    "T_0116"
+   ]
+  },
+  {
+   "id": "movement:stops_in_doorway",
+   "type": "L6.movement",
+   "label": "stops in doorway",
+   "at": [
+    "T_0117"
+   ]
+  },
+  {
+   "id": "prop_prop_gold_pendant",
+   "type": "L4.props",
+   "label": "prop_gold_pendant",
+   "at": [
+    "T_0118"
+   ]
+  },
+  {
+   "id": "chr_chr_bar_customers",
+   "type": "L4.characters",
+   "label": "chr_bar_customers",
+   "at": [
+    "T_0119"
+   ]
+  },
+  {
+   "id": "events:customers_look_at_ben_then_julie",
+   "type": "L3.events",
+   "label": "Customers look at Ben then Julie",
+   "at": [
+    "T_0119"
+   ]
+  },
+  {
+   "id": "movement:grins",
+   "type": "L6.movement",
+   "label": "grins",
+   "at": [
+    "T_0120"
+   ]
+  },
+  {
+   "id": "events:room_recovers",
+   "type": "L3.events",
+   "label": "Room recovers",
+   "at": [
+    "T_0120"
+   ]
+  },
+  {
+   "id": "movement:puts_hands_on_head_and_points_at_julie_and_evan",
+   "type": "L6.movement",
+   "label": "puts hands on head and points at Julie and Evan",
+   "at": [
+    "T_0121"
+   ]
+  },
+  {
+   "id": "loc_loc_julie_s_house_attic",
+   "type": "L4.locations",
+   "label": "loc_julie_s_house_attic",
+   "at": [
+    "T_0122",
+    "T_0123",
+    "T_0124",
+    "T_0125"
+   ]
+  },
+  {
+   "id": "ambience:rain",
+   "type": "L6.ambience",
+   "label": "rain",
+   "at": [
+    "T_0122",
+    "T_0123"
+   ]
+  },
+  {
+   "id": "story_time:weeks_later",
+   "type": "L2.story_time",
+   "label": "weeks later",
+   "at": [
+    "T_0122",
+    "T_0159"
+   ]
+  },
+  {
+   "id": "events:ben_silently_signals_julie_is_real",
+   "type": "L3.events",
+   "label": "Ben silently signals Julie is real",
+   "at": [
+    "T_0122"
+   ]
+  },
+  {
+   "id": "prop_prop_storage_boxes",
+   "type": "L4.props",
+   "label": "prop_storage_boxes",
+   "at": [
+    "T_0123"
+   ]
+  },
+  {
+   "id": "events:water_glints_beneath_a_wet_attic_seam",
+   "type": "L3.events",
+   "label": "Water glints beneath a wet attic seam",
+   "at": [
+    "T_0123"
+   ]
+  },
+  {
+   "id": "movement:lifts_mixing_bowl_from_carton_and_notices_loose_shingle_patch",
+   "type": "L6.movement",
+   "label": "lifts mixing bowl from carton and notices loose shingle patch",
+   "at": [
+    "T_0124"
+   ]
+  },
+  {
+   "id": "prop_prop_flashlight",
+   "type": "L4.props",
+   "label": "prop_flashlight",
+   "at": [
+    "T_0125",
+    "T_0134"
+   ]
+  },
+  {
+   "id": "events:fresh_steel_pry_mark_in_wood_suggests_flashing_was_pulled_from_inside",
+   "type": "L3.events",
+   "label": "Fresh steel pry mark in wood suggests flashing was pulled from inside",
+   "at": [
+    "T_0125"
+   ]
+  },
+  {
+   "id": "prop_prop_wood_offcuts",
+   "type": "L4.props",
+   "label": "prop_wood_offcuts",
+   "at": [
+    "T_0126"
+   ]
+  },
+  {
+   "id": "events:open_toolbox_holds_claw_hammer_nails_and_wood_offcuts",
+   "type": "L3.events",
+   "label": "Open toolbox holds claw hammer, nails, and wood offcuts",
+   "at": [
+    "T_0126"
+   ]
+  },
+  {
+   "id": "prop_prop_two_low_crates",
+   "type": "L4.props",
+   "label": "prop_two_low_crates",
+   "at": [
+    "T_0127"
+   ]
+  },
+  {
+   "id": "movement:sets_bowl_beside_steps_and_starts_repair",
+   "type": "L6.movement",
+   "label": "sets bowl beside steps and starts repair",
+   "at": [
+    "T_0127"
+   ]
+  },
+  {
+   "id": "prop_prop_hammer",
+   "type": "L4.props",
+   "label": "prop_hammer",
+   "at": [
+    "T_0128",
+    "T_0130"
+   ]
+  },
+  {
+   "id": "movement:tests_plank_across_crates_and_climbs_with_scrap_wood_and_hammer",
+   "type": "L6.movement",
+   "label": "tests plank across crates and climbs with scrap wood and hammer",
+   "at": [
+    "T_0128"
+   ]
+  },
+  {
+   "id": "prop_prop_nail",
+   "type": "L4.props",
+   "label": "prop_nail",
+   "at": [
+    "T_0129"
+   ]
+  },
+  {
+   "id": "movement:tries_to_nail_scrap_against_loose_patch",
+   "type": "L6.movement",
+   "label": "tries to nail scrap against loose patch",
+   "at": [
+    "T_0129"
+   ]
+  },
+  {
+   "id": "events:water_runs_along_plank_under_evan_s_shoe",
+   "type": "L3.events",
+   "label": "Water runs along plank under Evan's shoe",
+   "at": [
+    "T_0129"
+   ]
+  },
+  {
+   "id": "sound:fall_and_crash",
+   "type": "L6.sound",
+   "label": "fall and crash",
+   "at": [
+    "T_0130"
+   ]
+  },
+  {
+   "id": "movement:slips_and_falls_onto_hip_crashing_into_shelf",
+   "type": "L6.movement",
+   "label": "slips and falls onto hip, crashing into shelf",
+   "at": [
+    "T_0130"
+   ]
+  },
+  {
+   "id": "prop_prop_small_cloth_bundle",
+   "type": "L4.props",
+   "label": "prop_small_cloth_bundle",
+   "at": [
+    "T_0131"
+   ]
+  },
+  {
+   "id": "sound:hammer_clangs_against_boards",
+   "type": "L6.sound",
+   "label": "hammer clangs against boards",
+   "at": [
+    "T_0131"
+   ]
+  },
+  {
+   "id": "movement:kneels_among_fallen_objects",
+   "type": "L6.movement",
+   "label": "kneels among fallen objects",
+   "at": [
+    "T_0131"
+   ]
+  },
+  {
+   "id": "events:a_box_tips_journal_opens_and_photographs_scatter",
+   "type": "L3.events",
+   "label": "A box tips; journal opens and photographs scatter",
+   "at": [
+    "T_0131"
+   ]
+  },
+  {
+   "id": "prop_prop_leather_journal",
+   "type": "L4.props",
+   "label": "prop_leather_journal",
+   "at": [
+    "T_0132"
+   ]
+  },
+  {
+   "id": "movement:gathers_objects_and_examines_photographs",
+   "type": "L6.movement",
+   "label": "gathers objects and examines photographs",
+   "at": [
+    "T_0132"
+   ]
+  },
+  {
+   "id": "prop_prop_photograph_of_dark_haired_woman_in_kitchen",
+   "type": "L4.props",
+   "label": "prop_photograph_of_dark_haired_woman_in_kitchen",
+   "at": [
+    "T_0133"
+   ]
+  },
+  {
+   "id": "movement:angles_flashlight_closer_and_blinks",
+   "type": "L6.movement",
+   "label": "angles flashlight closer and blinks",
+   "at": [
+    "T_0134"
+   ]
+  },
+  {
+   "id": "events:photographs_show_different_men_with_similar_evan_like_physical_features",
+   "type": "L3.events",
+   "label": "Photographs show different men with similar Evan-like physical features",
+   "at": [
+    "T_0135"
+   ]
+  },
+  {
+   "id": "prop_prop_open_journal",
+   "type": "L4.props",
+   "label": "prop_open_journal",
+   "at": [
+    "T_0136"
+   ]
+  },
+  {
+   "id": "movement:lifts_journal",
+   "type": "L6.movement",
+   "label": "lifts journal",
+   "at": [
+    "T_0136"
+   ]
+  },
+  {
+   "id": "chr_chr_daniel",
+   "type": "L4.characters",
+   "label": "chr_daniel",
+   "at": [
+    "T_0137",
+    "T_0138",
+    "T_0153"
+   ]
+  },
+  {
+   "id": "prop_prop_journal_entry_for_daniel",
+   "type": "L4.props",
+   "label": "prop_journal_entry_for_daniel",
+   "at": [
+    "T_0137"
+   ]
+  },
+  {
+   "id": "events:journal_says_daniel_looked_like_evan_at_a_distance_but_had_a_wrong_mouth",
+   "type": "L3.events",
+   "label": "Journal says Daniel looked like Evan at a distance but had a wrong mouth",
+   "at": [
+    "T_0137"
+   ]
+  },
+  {
+   "id": "prop_prop_journal_entry_for_graham",
+   "type": "L4.props",
+   "label": "prop_journal_entry_for_graham",
+   "at": [
+    "T_0138"
+   ]
+  },
+  {
+   "id": "events:journal_says_graham_wanted_julie_s_hair_up_and_nearly_had_the_right_eyes",
+   "type": "L3.events",
+   "label": "Journal says Graham wanted Julie's hair up and nearly had the right eyes",
+   "at": [
+    "T_0138"
+   ]
+  },
+  {
+   "id": "prop_prop_journal_entries",
+   "type": "L4.props",
+   "label": "prop_journal_entries",
+   "at": [
+    "T_0139",
+    "T_0140"
+   ]
+  },
+  {
+   "id": "events:two_journal_entries_are_dated_within_days_of_each_other_in_september",
+   "type": "L3.events",
+   "label": "Two journal entries are dated within days of each other in September",
+   "at": [
+    "T_0139"
+   ]
+  },
+  {
+   "id": "events:different_men_resemble_evan_women_differ_entries_share_one_first_person_hand",
+   "type": "L3.events",
+   "label": "Different men resemble Evan; women differ; entries share one first-person hand",
+   "at": [
+    "T_0140"
+   ]
+  },
+  {
+   "id": "prop_prop_hinged_photographic_case",
+   "type": "L4.props",
+   "label": "prop_hinged_photographic_case",
+   "at": [
+    "T_0141"
+   ]
+  },
+  {
+   "id": "movement:unwraps_cloth_bundle_and_opens_case",
+   "type": "L6.movement",
+   "label": "unwraps cloth bundle and opens case",
+   "at": [
+    "T_0141"
+   ]
+  },
+  {
+   "id": "prop_prop_old_silver_photograph_under_glass",
+   "type": "L4.props",
+   "label": "prop_old_silver_photograph_under_glass",
+   "at": [
+    "T_0142",
+    "T_0143"
+   ]
+  },
+  {
+   "id": "events:portrait_woman_exactly_matches_julie",
+   "type": "L3.events",
+   "label": "Portrait woman exactly matches Julie",
+   "at": [
+    "T_0142"
+   ]
+  },
+  {
+   "id": "chr_chr_owen",
+   "type": "L4.characters",
+   "label": "chr_owen",
+   "at": [
+    "T_0143",
+    "T_0144",
+    "T_0160"
+   ]
+  },
+  {
+   "id": "events:portrait_man_has_evan_s_exact_face",
+   "type": "L3.events",
+   "label": "Portrait man has Evan's exact face",
+   "at": [
+    "T_0143"
+   ]
+  },
+  {
+   "id": "prop_prop_photographic_case_inscription_owen_october_1856",
+   "type": "L4.props",
+   "label": "prop_photographic_case_inscription_owen_october_1856",
+   "at": [
+    "T_0144"
+   ]
+  },
+  {
+   "id": "movement:tilts_case_toward_flashlight",
+   "type": "L6.movement",
+   "label": "tilts case toward flashlight",
+   "at": [
+    "T_0144"
+   ]
+  },
+  {
+   "id": "prop_prop_phone_video",
+   "type": "L4.props",
+   "label": "prop_phone_video",
+   "at": [
+    "T_0145",
+    "T_0146",
+    "T_0152",
+    "T_0157"
+   ]
+  },
+  {
+   "id": "movement:starts_video_recording",
+   "type": "L6.movement",
+   "label": "starts video recording",
+   "at": [
+    "T_0145"
+   ]
+  },
+  {
+   "id": "movement:stops_video_and_slips_phone_into_pocket",
+   "type": "L6.movement",
+   "label": "stops video and slips phone into pocket",
+   "at": [
+    "T_0146"
+   ]
+  },
+  {
+   "id": "movement:appears_at_attic_steps",
+   "type": "L6.movement",
+   "label": "appears at attic steps",
+   "at": [
+    "T_0147"
+   ]
+  },
+  {
+   "id": "prop_prop_journal",
+   "type": "L4.props",
+   "label": "prop_journal",
+   "at": [
+    "T_0148",
+    "T_0153"
+   ]
+  },
+  {
+   "id": "movement:takes_journal_from_evan",
+   "type": "L6.movement",
+   "label": "takes journal from Evan",
+   "at": [
+    "T_0148"
+   ]
+  },
+  {
+   "id": "events:julie_says_she_collects_vintage_photographs_and_writes_stories_about_people_pictured",
+   "type": "L3.events",
+   "label": "Julie says she collects vintage photographs and writes stories about people pictured",
+   "at": [
+    "T_0149"
+   ]
+  },
+  {
+   "id": "prop_prop_old_photograph_in_case",
+   "type": "L4.props",
+   "label": "prop_old_photograph_in_case",
+   "at": [
+    "T_0150"
+   ]
+  },
+  {
+   "id": "movement:invites_evan_downstairs",
+   "type": "L6.movement",
+   "label": "invites Evan downstairs",
+   "at": [
+    "T_0151"
+   ]
+  },
+  {
+   "id": "loc_loc_julie_s_bathroom",
+   "type": "L4.locations",
+   "label": "loc_julie_s_bathroom",
+   "at": [
+    "T_0152"
+   ]
+  },
+  {
+   "id": "movement:locks_door_sits_and_opens_video",
+   "type": "L6.movement",
+   "label": "locks door, sits, and opens video",
+   "at": [
+    "T_0152"
+   ]
+  },
+  {
+   "id": "events:journal_says_men_become_frightened_and_daniel_was_killed_in_his_sleep",
+   "type": "L3.events",
+   "label": "Journal says men become frightened and Daniel was killed in his sleep",
+   "at": [
+    "T_0153"
+   ]
+  },
+  {
+   "id": "prop_prop_photograph_of_june_beside_man_on_porch",
+   "type": "L4.props",
+   "label": "prop_photograph_of_june_beside_man_on_porch",
+   "at": [
+    "T_0154"
+   ]
+  },
+  {
+   "id": "movement:covers_mouth",
+   "type": "L6.movement",
+   "label": "covers mouth",
+   "at": [
+    "T_0154"
+   ]
+  },
+  {
+   "id": "events:journal_says_june_is_useful_because_nobody_remembers_looking_at_her",
+   "type": "L3.events",
+   "label": "Journal says June is useful because nobody remembers looking at her",
+   "at": [
+    "T_0154"
+   ]
+  },
+  {
+   "id": "wardrobe:chr_officer_reed",
+   "type": "L6.wardrobe",
+   "label": "chr_officer_reed",
+   "at": [
+    "T_0155"
+   ]
+  },
+  {
+   "id": "story_time:flashback",
+   "type": "L2.story_time",
+   "label": "flashback",
+   "at": [
+    "T_0155",
+    "T_0156"
+   ]
+  },
+  {
+   "id": "events:evan_recalls_june_smelling_him_julie_touching_his_cheek_and_traffic_stop_reed_s_hand_lingered_on_jeans",
+   "type": "L3.events",
+   "label": "Evan recalls June smelling him, Julie touching his cheek, and traffic stop; Reed's hand lingered on jeans",
+   "at": [
+    "T_0155"
+   ]
+  },
+  {
+   "id": "prop_prop_brass_nameplate_reed",
+   "type": "L4.props",
+   "label": "prop_brass_nameplate_reed",
+   "at": [
+    "T_0156"
+   ]
+  },
+  {
+   "id": "events:evan_connects_the_pie_s_sour_cherry_and_pepper_with_julie_s_lip_balm",
+   "type": "L3.events",
+   "label": "Evan connects the pie's sour cherry and pepper with Julie's lip balm",
+   "at": [
+    "T_0156"
+   ]
+  },
+  {
+   "id": "movement:lunges_for_front_door",
+   "type": "L6.movement",
+   "label": "lunges for front door",
+   "at": [
+    "T_0157"
+   ]
+  },
+  {
+   "id": "prop_prop_keys",
+   "type": "L4.props",
+   "label": "prop_keys",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "sound:sharp_click_keys_hit_floor",
+   "type": "L6.sound",
+   "label": "sharp click; keys hit floor",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "movement:catches_evan_sharp_click_near_his_neck",
+   "type": "L6.movement",
+   "label": "catches Evan; sharp click near his neck",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "events:evan_is_restrained_scene_cuts_to_black",
+   "type": "L3.events",
+   "label": "Evan is restrained; scene cuts to black",
+   "at": [
+    "T_0158"
+   ]
+  },
+  {
+   "id": "loc_loc_julie_s_garden_bedroom",
+   "type": "L4.locations",
+   "label": "loc_julie_s_garden_bedroom",
+   "at": [
+    "T_0159",
+    "T_0160",
+    "T_0164"
+   ]
+  },
+  {
+   "id": "prop_prop_breakfast_plate",
+   "type": "L4.props",
+   "label": "prop_breakfast_plate",
+   "at": [
+    "T_0159"
+   ]
+  },
+  {
+   "id": "movement:enters_with_breakfast_plate",
+   "type": "L6.movement",
+   "label": "enters with breakfast plate",
+   "at": [
+    "T_0159"
+   ]
+  },
+  {
+   "id": "prop_prop_1856_photographic_case",
+   "type": "L4.props",
+   "label": "prop_1856_photographic_case",
+   "at": [
+    "T_0160"
+   ]
+  },
+  {
+   "id": "events:evan_confronts_julie_about_her_identity_and_june",
+   "type": "L3.events",
+   "label": "Evan confronts Julie about her identity and June",
+   "at": [
+    "T_0161"
+   ]
+  },
+  {
+   "id": "movement:taps_evan_s_wrist_twice",
+   "type": "L6.movement",
+   "label": "taps Evan's wrist twice",
+   "at": [
+    "T_0162"
+   ]
+  },
+  {
+   "id": "events:julie_repeats_june_s_and_reed_s_double_tap_and_says_they_are_giving_evan_space",
+   "type": "L3.events",
+   "label": "Julie repeats June's and Reed's double tap and says they are giving Evan space",
+   "at": [
+    "T_0163"
+   ]
+  },
+  {
+   "id": "chr_chr_dr_leena_shah",
+   "type": "L4.characters",
+   "label": "chr_dr_leena_shah",
+   "at": [
+    "T_0165",
+    "T_0166"
+   ]
+  },
+  {
+   "id": "chr_chr_julie_hart",
+   "type": "L4.characters",
+   "label": "chr_julie_hart",
+   "at": [
+    "T_0165"
+   ]
+  },
+  {
+   "id": "loc_loc_hospital_interview_room",
+   "type": "L4.locations",
+   "label": "loc_hospital_interview_room",
+   "at": [
+    "T_0165",
+    "T_0166",
+    "T_0167"
+   ]
+  },
+  {
+   "id": "dialogue:chr_dr_leena_shah",
+   "type": "L6.dialogue",
+   "label": "chr_dr_leena_shah",
+   "at": [
+    "T_0165",
+    "T_0166"
+   ]
+  },
+  {
+   "id": "ambience:hospital",
+   "type": "L6.ambience",
+   "label": "hospital",
+   "at": [
+    "T_0165"
+   ]
+  },
+  {
+   "id": "events:evan_claims_julie_june_and_officer_reed_are_one_woman_who_changes_appearance",
+   "type": "L3.events",
+   "label": "Evan claims Julie, June, and Officer Reed are one woman who changes appearance",
+   "at": [
+    "T_0165"
+   ]
+  },
+  {
+   "id": "chr_chr_attendant",
+   "type": "L4.characters",
+   "label": "chr_attendant",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "prop_prop_injection",
+   "type": "L4.props",
+   "label": "prop_injection",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "movement:approaches_with_injection",
+   "type": "L6.movement",
+   "label": "approaches with injection",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "events:evan_begs_staff_to_believe_him",
+   "type": "L3.events",
+   "label": "Evan begs staff to believe him",
+   "at": [
+    "T_0167"
+   ]
+  },
+  {
+   "id": "prop_prop_official_police_bodycam_recording",
+   "type": "L4.props",
+   "label": "prop_official_police_bodycam_recording",
+   "at": [
+    "T_0168"
+   ]
+  },
+  {
+   "id": "story_time:six_weeks_later",
+   "type": "L2.story_time",
+   "label": "six weeks later",
+   "at": [
+    "T_0168"
+   ]
+  },
+  {
+   "id": "events:police_witness_recording_shows_case_26_1019_supplemental_interviews_with_officer_k_reed",
+   "type": "L3.events",
+   "label": "Police witness recording shows case 26-1019 supplemental interviews with Officer K. Reed",
+   "at": [
+    "T_0168"
+   ]
+  },
+  {
+   "id": "prop_prop_binder",
+   "type": "L4.props",
+   "label": "prop_binder",
+   "at": [
+    "T_0169"
+   ]
+  },
+  {
+   "id": "movement:takes_notes_and_closes_six_week_file",
+   "type": "L6.movement",
+   "label": "takes notes and closes six-week file",
+   "at": [
+    "T_0169"
+   ]
+  },
+  {
+   "id": "loc_loc_the_last_light_sidewalk",
+   "type": "L4.locations",
+   "label": "loc_the_last_light_sidewalk",
+   "at": [
+    "T_0170",
+    "T_0171",
+    "T_0172"
+   ]
+  },
+  {
+   "id": "movement:steps_onto_sidewalk_van_passes_and_obscures_her",
+   "type": "L6.movement",
+   "label": "steps onto sidewalk; van passes and obscures her",
+   "at": [
+    "T_0170"
+   ]
+  },
+  {
+   "id": "ambience:sunny",
+   "type": "L6.ambience",
+   "label": "sunny",
+   "at": [
+    "T_0170"
+   ]
+  },
+  {
+   "id": "movement:eyes_flicker_from_blue_to_hazel_brown_flicks_hair_behind_ear",
+   "type": "L6.movement",
+   "label": "eyes flicker from blue to hazel-brown; flicks hair behind ear",
+   "at": [
+    "T_0171"
+   ]
+  },
+  {
+   "id": "events:officer_reed_gives_pleased_grin_eyes_shift_back_to_blue",
+   "type": "L3.events",
+   "label": "Officer Reed gives pleased grin; eyes shift back to blue",
+   "at": [
+    "T_0171"
+   ]
+  },
+  {
+   "id": "movement:joins_ordinary_morning",
+   "type": "L6.movement",
+   "label": "joins ordinary morning",
+   "at": [
+    "T_0172"
+   ]
+  },
+  {
+   "id": "ambience:ordinary",
+   "type": "L6.ambience",
+   "label": "ordinary",
+   "at": [
+    "T_0172"
+   ]
+  },
+  {
+   "id": "events:story_ends_in_black",
+   "type": "L3.events",
+   "label": "Story ends in black",
+   "at": [
+    "T_0172"
+   ]
+  }
+ ]
+}

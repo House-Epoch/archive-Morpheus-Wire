@@ -1,0 +1,12 @@
+{"at":"2026-10-18T08:01:57.357Z","tool":"fork","from":"loop_20261018_075035","p1_finds":872,"cursor":5}
+{"at":"2026-10-18T08:02:00.560Z","tool":"fork","from":"loop_20261018_075035","p1_finds":872,"cursor":5}
+{"at":"2026-10-18T08:02:21.138Z","tool":"submit","job":"S_characters","level":"L4","entries":22,"groups":17,"merged_groups":1,"unproven_split":0,"ms":11736,"answer_chars":3001}
+{"at":"2026-10-18T08:02:30.115Z","tool":"submit","job":"S_locations","level":"L4","entries":18,"groups":15,"merged_groups":2,"unproven_split":0,"ms":8971,"answer_chars":2526}
+{"at":"2026-10-18T08:02:59.216Z","tool":"submit","job":"S_props","level":"L4","entries":148,"groups":141,"merged_groups":7,"unproven_split":0,"ms":23,"answer_chars":20975}
+{"at":"2026-10-18T08:03:02.302Z","tool":"submit","job":"S_information","level":"L4","entries":18,"groups":18,"merged_groups":0,"unproven_split":0,"ms":15,"answer_chars":3938}
+{"at":"2026-10-18T08:03:13.291Z","tool":"submit","job":"S_dialogue","level":"L6","entries":10,"groups":7,"merged_groups":1,"unproven_split":0,"ms":10978,"answer_chars":2034}
+{"at":"2026-10-18T08:03:16.699Z","tool":"submit","job":"S_sound","level":"L6","entries":15,"groups":15,"merged_groups":0,"unproven_split":0,"ms":16,"answer_chars":3143}
+{"at":"2026-10-18T08:03:21.761Z","tool":"submit","job":"S_movement","level":"L6","entries":70,"groups":70,"merged_groups":0,"unproven_split":0,"ms":33,"answer_chars":17588}
+{"at":"2026-10-18T08:03:23.648Z","tool":"submit","job":"S_ambience","level":"L6","entries":3,"groups":3,"merged_groups":0,"unproven_split":0,"ms":16,"answer_chars":820}
+{"at":"2026-10-18T08:03:25.500Z","tool":"submit","job":"S_wardrobe","level":"L6","entries":1,"groups":1,"merged_groups":0,"unproven_split":0,"ms":16,"answer_chars":257}
+{"at":"2026-10-18T08:03:25.511Z","tool":"skip","job":"S_camera","reason":"no pass-1 items"}
