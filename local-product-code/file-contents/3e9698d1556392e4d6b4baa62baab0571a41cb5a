@@ -1,0 +1,33 @@
+// A valid Media shot-packet compiler input (shape from morpheus-media tests/v2-asr-onset.test.mjs), used by tests that
+// run the real Media compiler through media.compileShot.
+import crypto from 'node:crypto';
+
+const h = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const ref = (role, assetId, displayLabel) => ({ role, assetId, displayLabel, exifOrientation: 1, url: `https://assets.local/${assetId}`,
+  cleanOriginalSha256: h(`${assetId}:c`), derivativeSha256: h(`${assetId}:d`) });
+
+export function shotCompileInput({ projectId, shotId = 'shot_1', line = 'The gate is open.', durationSeconds = 4, references = null, suppliedAudio = true } = {}) {
+  return {
+    projectId, outputWorkspaceId: `ws_${projectId}`, shotId, medium: 'film_cut', method: 'reference_guided', timeAnchorMode: suppliedAudio ? 'supplied_audio' : 'opus_context',
+    timePoints: [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: durationSeconds, action_summary: 'The worker points at the gate.',
+      dialogue: [{ speaker_entity_id: 'ent_worker', delivery_mode: 'physically_spoken', text: line }] }],
+    entityBindings: [{ entityId: 'ent_worker', displayLabel: 'Worker', kind: 'character', referenceRoleUsed: 'character_sheet' }],
+    suppliedAudioAnchors: !suppliedAudio ? {} : { tp_0001: { audio_anchor_asset_id: `line_${shotId}`, duration_seconds: durationSeconds, url: `https://assets.local/line_${shotId}.wav` } },
+    references: references ?? [ref('character_sheet', 'sheet_worker', 'Worker'), ref('style_sheet', 'style_gate', 'Style')],
+  };
+}
+
+/** The Media owner's compile operation as a runtime port: the real compiler over the command's input, nothing faked. */
+export function mediaCompilePort(mediaModule, { onCompile = () => {} } = {}) {
+  return {
+    enforcesPreparedMedia: true,
+    async compileShot({ payload }) {
+      onCompile();
+      const compiled = await mediaModule.compileShotPacket(structuredClone(payload.input));
+      return { shotPacket: compiled.shotPacket, styleDigest: compiled.styleDigest, sevenPartPrompt: compiled.sevenPartPrompt,
+        structuralValidation: compiled.structuralValidation, providerRequest: compiled.providerRequest,
+        // The frozen packet's digest is the compiled dependency digest (Media's prepare stores it as the packet digest).
+        packetDigest: compiled.shotPacket.dependencyDigest };
+    },
+  };
+}

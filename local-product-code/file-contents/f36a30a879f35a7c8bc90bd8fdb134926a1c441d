@@ -1,0 +1,24 @@
+// Startup release-lock guard shared by every Runtime host (HTTP, MCP stdio, CLI).
+// A host whose installed @morpheus/contracts or runtime package disagrees with
+// releases/lock.json must refuse to start (T-05, fail closed).
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as contractsModule from '@morpheus/contracts';
+import { verifyReleaseLock } from '../ci/boundary-lint.mjs';
+
+const RUNTIME_DIR = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
+export const DEFAULT_RELEASE_LOCK_PATH = path.join(RUNTIME_DIR, 'releases', 'lock.json');
+
+export function assertRuntimeReleaseLock({ lockPath = process.env.MORPHEUS_RELEASE_LOCK_PATH || DEFAULT_RELEASE_LOCK_PATH } = {}) {
+  return verifyReleaseLock({ lockPath, contractsModule, runtimeDir: RUNTIME_DIR });
+}
+
+/** For bin entrypoints: print one machine-readable line and exit non-zero on mismatch. */
+export function exitOnReleaseLockMismatch() {
+  try {
+    assertRuntimeReleaseLock();
+  } catch (err) {
+    process.stderr.write(`${JSON.stringify({ error: { code: 'release_lock_mismatch', message: err.message, mismatches: err.mismatches ?? [] } })}\n`);
+    process.exit(78);
+  }
+}

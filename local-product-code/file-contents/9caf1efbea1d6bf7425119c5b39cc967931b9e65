@@ -1,0 +1,154 @@
+// Speech onset and in-order dialogue checks on REAL local audio:
+//   Windows SAPI speech (local, free) -> ffmpeg clips (on cue / 1.76s late /
+//   inserted negation) -> faster-whisper word timings (local model cache).
+// The recorded-fixture half always runs; the live-local half records what it
+// measured to tests/fixtures/asr/gate-line.json when MORPHEUS_RECORD_ASR=1.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createLocalWhisperAsr, createRecordedAsr, measureSpeechSegments } from '../src/adapters/asr/asr.mjs';
+import { checkSpeechOnset, compareDialogueStrict, evaluateDialogueAlignmentS14 } from '../src/application/review/perceivable.mjs';
+import { compileShotPacket } from '../src/application/shot-packet/compiler.mjs';
+import { sha256Hex } from '../src/application/references/exif-and-stapling.mjs';
+import { compileAssemblyRecipe, renderVideoRecipeMp4 } from '../src/application/assembly/recipe-compiler.mjs';
+
+const FIXTURE = new URL('./fixtures/asr/gate-line.json', import.meta.url);
+const LINE = 'The gate is open.';
+
+async function cueFromAnchorWords(anchorWords) {
+  const { segments, unmatched } = measureSpeechSegments(anchorWords, [LINE]);
+  assert.deepEqual(unmatched, []);
+  const ref = (role, assetId, displayLabel, extra = {}) => ({
+    role, assetId, displayLabel, exifOrientation: 1, url: `https://assets.local/${assetId}`,
+    cleanOriginalSha256: sha256Hex(`${assetId}:c`), derivativeSha256: sha256Hex(`${assetId}:d`), ...extra,
+  });
+  const out = await compileShotPacket({
+    projectId: 'proj_gate', outputWorkspaceId: 'ws_gate', shotId: 'shot_gate', medium: 'film_cut',
+    method: 'reference_guided', timeAnchorMode: 'supplied_audio',
+    timePoints: [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: 4.064, action_summary: 'The worker points at the gate.',
+      dialogue: [{ speaker_entity_id: 'ent_worker_01', delivery_mode: 'physically_spoken', text: LINE }] }],
+    entityBindings: [{ entityId: 'ent_worker_01', displayLabel: 'Worker', kind: 'character', referenceRoleUsed: 'character_sheet' }],
+    suppliedAudioAnchors: { tp_0001: { audio_anchor_asset_id: 'line_audio', duration_seconds: 4.064, url: 'https://assets.local/line.wav', sha256: sha256Hex('l'), speechSegments: segments } },
+    references: [ref('character_sheet', 'sheet_worker', 'Worker'), ref('style_sheet', 'style_gate', 'Style')],
+  });
+  return out.speechCues;
+}
+
+function assertOnsetVerdicts(cues, { onCueWords, lateWords, negationText }) {
+  const onCue = checkSpeechOnset({ cues, words: onCueWords });
+  assert.equal(onCue.status, 'pass', JSON.stringify(onCue));
+  const late = checkSpeechOnset({ cues, words: lateWords });
+  assert.equal(late.status, 'fail');
+  assert.equal(late.issue_type, 'speech_onset_drift');
+  assert.ok(late.cues[0].onsetDeltaSeconds > 1.4 && late.cues[0].onsetDeltaSeconds < 2.1, JSON.stringify(late));
+  const negated = compareDialogueStrict(negationText, [{ time_point: 'tp_0001', lines: [LINE] }]);
+  assert.equal(negated.complete, false);
+  assert.equal(negated.insertedNegation !== null || negated.reason === 'inserted_negation', true, JSON.stringify(negated));
+  const s14 = evaluateDialogueAlignmentS14({ shotId: 'shot_gate', transcript: negationText, timePoints: [{ time_point: 'tp_0001', lines: [LINE] }], alignmentOrigin: 'measured_asr' });
+  assert.equal(s14.deliveryStatus, 'delivered_with_gaps');
+}
+
+function sapiAvailable() {
+  if (process.platform !== 'win32') return false;
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Speech; "ok"'], { encoding: 'utf8' });
+  return r.status === 0 && r.stdout.includes('ok');
+}
+
+function speak(text, wavPath) {
+  const ps = `Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('${wavPath.replace(/'/g, "''")}'); $s.Speak('${text.replace(/'/g, "''")}'); $s.Dispose()`;
+  execFileSync('powershell', ['-NoProfile', '-Command', ps]);
+}
+
+function clip(wav, out, delayMs) {
+  execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-y', '-loglevel', 'error',
+    '-f', 'lavfi', '-i', 'color=c=0x2f4f4f:s=428x240:d=4.064:r=24', '-i', wav,
+    '-filter_complex', `[1:a]adelay=${delayMs}|${delayMs},apad,atrim=0:4.064[a]`,
+    '-map', '0:v', '-map', '[a]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-t', '4.064', out]);
+}
+
+describe('v2 local ASR speech onset (S-14 timing)', () => {
+  it('recorded fixture: on-cue passes, 1.76s-late line fails as speech_onset_drift, inserted negation fails', async () => {
+    const rec = JSON.parse(await fs.readFile(FIXTURE, 'utf8'));
+    const asr = createRecordedAsr(rec.recordings);
+    const anchor = await asr.transcribe('anchor');
+    const cues = await cueFromAnchorWords(anchor.words);
+    assert.equal(cues[0].start, anchor.words[0].start);
+    assertOnsetVerdicts(cues, {
+      onCueWords: (await asr.transcribe('clip_on_cue')).words,
+      lateWords: (await asr.transcribe('clip_late_1760ms')).words,
+      negationText: (await asr.transcribe('clip_negation')).text,
+    });
+  });
+
+  it('live local: SAPI speech + ffmpeg clips + faster-whisper reproduce the late-onset failure', async (t) => {
+    const asr = createLocalWhisperAsr();
+    const avail = await asr.availability();
+    if (!avail.available || !sapiAvailable()) {
+      t.skip(`local ASR or speech synthesis unavailable: ${avail.reason ?? 'no System.Speech'}`);
+      return;
+    }
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-asr-'));
+    try {
+      const lineWav = path.join(dir, 'line.wav');
+      const negWav = path.join(dir, 'neg.wav');
+      speak(LINE, lineWav);
+      speak('The gate is not open.', negWav);
+      const onCue = path.join(dir, 'on_cue.mp4');
+      const late = path.join(dir, 'late.mp4');
+      const neg = path.join(dir, 'neg.mp4');
+      clip(lineWav, onCue, 0);
+      clip(lineWav, late, 1760);
+      clip(negWav, neg, 0);
+      const recordings = {
+        anchor: await asr.transcribe(lineWav),
+        clip_on_cue: await asr.transcribe(onCue),
+        clip_late_1760ms: await asr.transcribe(late),
+        clip_negation: await asr.transcribe(neg),
+      };
+      const cues = await cueFromAnchorWords(recordings.anchor.words);
+      assertOnsetVerdicts(cues, {
+        onCueWords: recordings.clip_on_cue.words,
+        lateWords: recordings.clip_late_1760ms.words,
+        negationText: recordings.clip_negation.text,
+      });
+      if (process.env.MORPHEUS_RECORD_ASR === '1') {
+        await fs.mkdir(new URL('./fixtures/asr/', import.meta.url), { recursive: true });
+        await fs.writeFile(FIXTURE, JSON.stringify({
+          note: 'Recorded from a real local run: Windows SAPI speech, ffmpeg clips, faster-whisper base (CPU int8). Not provider output.',
+          recordedAt: new Date().toISOString(),
+          recordings,
+        }, null, 2) + '\n');
+      }
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+  it('live local: a rendered film_cut is transcribed; exact line passes, inserted negation flags the export', async (t) => {
+    const asr = createLocalWhisperAsr();
+    const avail = await asr.availability();
+    if (!avail.available || !sapiAvailable()) { t.skip('local ASR or speech synthesis unavailable'); return; }
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-asr-render-'));
+    try {
+      const results = {};
+      for (const [key, text] of [['exact', LINE], ['negated', 'The gate is not open.']]) {
+        const w = path.join(dir, `${key}.wav`);
+        const m = path.join(dir, `${key}.mp4`);
+        speak(text, w);
+        clip(w, m, 0);
+        const compiled = compileAssemblyRecipe({ projectId: 'proj_gate', outputWorkspaceId: 'ws_film', medium: 'film_cut',
+          shots: [{ itemId: 's1', startSeconds: 0, endSeconds: 4.064, assetId: 'a1' }] });
+        results[key] = await renderVideoRecipeMp4({ compiled, clipAssetsByItemId: new Map([['s1', { bytes: await fs.readFile(m) }]]),
+          asr, expectedDialogue: [{ time_point: 'tp_0001', lines: [LINE] }] });
+      }
+      assert.equal(results.exact.perceivableReceipt.status, 'passed', JSON.stringify(results.exact.perceivableReceipt));
+      assert.equal(results.negated.perceivableReceipt.status, 'flagged');
+      assert.equal(results.negated.dialogueAlignment.deliveryStatus, 'delivered_with_gaps');
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});

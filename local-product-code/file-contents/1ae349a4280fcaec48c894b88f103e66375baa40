@@ -1,0 +1,211 @@
+// SSRF hardening of the Higgsfield output download: one test per refusal, plus the accepted path.
+// No network: DNS and the HTTPS request are injected fakes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import {
+  DEFAULT_HIGGSFIELD_OUTPUT_HOSTS,
+  downloadProviderOutput,
+  isPublicAddress,
+  resolveOutputHosts,
+} from '../src/adapters/higgsfield/output-download.mjs';
+import { createHiggsfieldProviderPort } from '../src/adapters/higgsfield/provider-port.mjs';
+
+const CDN = 'https://d3snorpfx4xhv8.cloudfront.net/159cf05f/out.mp4?sig=abc';
+const PUBLIC = [{ address: '13.32.0.10', family: 4 }];
+
+function fakeDns(table) {
+  const calls = [];
+  const lookup = async (host) => {
+    calls.push(host);
+    if (!(host in table)) throw Object.assign(new Error('ENOTFOUND'), { code: 'ENOTFOUND' });
+    return table[host];
+  };
+  return { lookup, calls };
+}
+
+/** routes: href -> { status, headers, chunks } */
+function fakeHttps(routes) {
+  const seen = [];
+  const request = (url, opts, cb) => {
+    const req = new EventEmitter();
+    req.destroyed = false;
+    req.destroy = () => { req.destroyed = true; };
+    req.end = () => {
+      const href = url.href ?? String(url);
+      // The connection must go to the vetted address: ask the pinned lookup what it would dial.
+      opts.lookup(url.hostname, {}, (_e, address) => seen.push({ href, address }));
+      const route = routes[href];
+      if (!route) return setImmediate(() => req.emit('error', new Error('no route')));
+      const res = new EventEmitter();
+      res.statusCode = route.status;
+      res.headers = route.headers ?? {};
+      res.destroyed = false;
+      res.destroy = () => { res.destroyed = true; };
+      res.resume = () => {};
+      setImmediate(() => {
+        cb(res);
+        let i = 0;
+        const pump = () => {
+          if (res.destroyed) return;
+          if (i < (route.chunks ?? []).length) { res.emit('data', Buffer.from(route.chunks[i++])); setImmediate(pump); }
+          else res.emit('end');
+        };
+        setImmediate(pump);
+      });
+    };
+    return req;
+  };
+  return { request, seen };
+}
+
+const opts = (dns, http, extra = {}) => ({ hosts: DEFAULT_HIGGSFIELD_OUTPUT_HOSTS, lookup: dns.lookup, request: http.request, timeoutMs: 2000, ...extra });
+const code = (c) => (err) => err.code === c;
+
+test('accepted: https, allow-listed CDN, public address; the connection is pinned to the vetted address', async () => {
+  const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC });
+  const http = fakeHttps({ [CDN]: { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': '6' }, chunks: ['abc', 'def'] } });
+  const out = await downloadProviderOutput(CDN, opts(dns, http));
+  assert.equal(out.bytes.toString(), 'abcdef');
+  assert.equal(out.mimeType, 'video/mp4');
+  assert.equal(out.redirects, 0);
+  assert.deepEqual(http.seen, [{ href: CDN, address: '13.32.0.10' }]);
+});
+
+test('refuses http (non-https) URLs', async () => {
+  const dns = fakeDns({});
+  await assert.rejects(downloadProviderOutput('http://d3snorpfx4xhv8.cloudfront.net/x.mp4', opts(dns, fakeHttps({}))), code('output_url_not_https'));
+  assert.deepEqual(dns.calls, [], 'refused before any lookup');
+});
+
+test('refuses hosts outside the allow-list, IP literals, userinfo and non-default ports', async () => {
+  const dns = fakeDns({});
+  const http = fakeHttps({});
+  await assert.rejects(downloadProviderOutput('https://evil.example.com/x.mp4', opts(dns, http)), code('output_host_not_allowed'));
+  await assert.rejects(downloadProviderOutput('https://cloudfront.net.evil.com/x', opts(dns, http)), code('output_host_not_allowed'));
+  await assert.rejects(downloadProviderOutput('https://higgsfield.ai.evil.com/x', opts(dns, http)), code('output_host_not_allowed'));
+  await assert.rejects(downloadProviderOutput('https://169.254.169.254/latest/meta-data', opts(dns, http)), code('output_host_ip_literal'));
+  await assert.rejects(downloadProviderOutput('https://[::1]/x', opts(dns, http)), code('output_host_ip_literal'));
+  await assert.rejects(downloadProviderOutput('https://u:p@d3snorpfx4xhv8.cloudfront.net/x', opts(dns, http)), code('output_url_userinfo'));
+  await assert.rejects(downloadProviderOutput('https://d3snorpfx4xhv8.cloudfront.net:8443/x', opts(dns, http)), code('output_url_port'));
+  assert.deepEqual(dns.calls, []);
+});
+
+for (const [label, addresses] of [
+  ['loopback 127.0.0.1', [{ address: '127.0.0.1', family: 4 }]],
+  ['private 10.0.0.5', [{ address: '10.0.0.5', family: 4 }]],
+  ['private 192.168.1.2', [{ address: '192.168.1.2', family: 4 }]],
+  ['link-local / metadata 169.254.169.254', [{ address: '169.254.169.254', family: 4 }]],
+  ['IPv6 loopback ::1', [{ address: '::1', family: 6 }]],
+  ['IPv6 link-local fe80::1', [{ address: 'fe80::1', family: 6 }]],
+  ['IPv6 ULA fd00::1', [{ address: 'fd00::1', family: 6 }]],
+  ['IPv4-mapped private ::ffff:10.0.0.1', [{ address: '::ffff:10.0.0.1', family: 6 }]],
+  ['mixed answer (one public, one private)', [...PUBLIC, { address: '10.1.1.1', family: 4 }]],
+]) {
+  test(`refuses an allow-listed name that resolves to ${label}`, async () => {
+    const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': addresses });
+    const http = fakeHttps({ [CDN]: { status: 200, chunks: ['x'] } });
+    await assert.rejects(downloadProviderOutput(CDN, opts(dns, http)), code('output_address_not_public'));
+    assert.deepEqual(http.seen, [], 'no connection is made');
+  });
+}
+
+test('refuses an unresolvable host', async () => {
+  await assert.rejects(downloadProviderOutput(CDN, opts(fakeDns({}), fakeHttps({}))), code('output_host_unresolved'));
+});
+
+test('follows a redirect only after vetting the new hop again', async () => {
+  const next = 'https://cdn.higgsfield.ai/out.mp4';
+  const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC, 'cdn.higgsfield.ai': [{ address: '104.18.0.1', family: 4 }] });
+  const http = fakeHttps({
+    [CDN]: { status: 302, headers: { location: next } },
+    [next]: { status: 200, headers: { 'content-type': 'video/mp4' }, chunks: ['ok'] },
+  });
+  const out = await downloadProviderOutput(CDN, opts(dns, http));
+  assert.equal(out.bytes.toString(), 'ok');
+  assert.equal(out.redirects, 1);
+  assert.equal(out.finalHost, 'cdn.higgsfield.ai');
+  assert.deepEqual(dns.calls, ['d3snorpfx4xhv8.cloudfront.net', 'cdn.higgsfield.ai']);
+});
+
+test('refuses a redirect to a host outside the allow-list', async () => {
+  const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC });
+  const http = fakeHttps({ [CDN]: { status: 301, headers: { location: 'https://attacker.example/steal' } } });
+  await assert.rejects(downloadProviderOutput(CDN, opts(dns, http)), code('output_host_not_allowed'));
+});
+
+test('refuses a redirect to http, to an IP literal, or to an allow-listed name that resolves inward', async () => {
+  const inward = 'https://internal.higgsfield.ai/x';
+  const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC, 'internal.higgsfield.ai': [{ address: '10.0.0.9', family: 4 }] });
+  for (const [location, expected] of [
+    ['http://cdn.higgsfield.ai/x', 'output_url_not_https'],
+    ['https://169.254.169.254/latest/meta-data/', 'output_host_ip_literal'],
+    [inward, 'output_address_not_public'],
+  ]) {
+    const http = fakeHttps({ [CDN]: { status: 307, headers: { location } }, [inward]: { status: 200, chunks: ['secret'] } });
+    await assert.rejects(downloadProviderOutput(CDN, opts(dns, http)), code(expected));
+    assert.equal(http.seen.length, 1, `${location}: only the first hop connected`);
+  }
+});
+
+test('refuses too many redirects and a redirect without Location', async () => {
+  const a = 'https://a.higgsfield.ai/x';
+  const b = 'https://b.higgsfield.ai/x';
+  const dns = fakeDns({ 'a.higgsfield.ai': PUBLIC, 'b.higgsfield.ai': PUBLIC, 'd3snorpfx4xhv8.cloudfront.net': PUBLIC });
+  const loop = fakeHttps({ [a]: { status: 302, headers: { location: b } }, [b]: { status: 302, headers: { location: a } } });
+  await assert.rejects(downloadProviderOutput(a, opts(dns, loop)), code('output_too_many_redirects'));
+  const bare = fakeHttps({ [CDN]: { status: 302, headers: {} } });
+  await assert.rejects(downloadProviderOutput(CDN, opts(dns, bare)), code('output_redirect_without_location'));
+});
+
+test('refuses a declared Content-Length above maxBytes before reading the body', async () => {
+  const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC });
+  const http = fakeHttps({ [CDN]: { status: 200, headers: { 'content-length': '1000' }, chunks: ['x'] } });
+  await assert.rejects(downloadProviderOutput(CDN, opts(dns, http, { maxBytes: 100 })), code('output_too_large'));
+});
+
+test('aborts a streamed body as soon as it passes maxBytes (no or lying Content-Length)', async () => {
+  const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC });
+  const chunks = Array.from({ length: 50 }, () => 'x'.repeat(10));
+  for (const headers of [{}, { 'content-length': '5' }]) {
+    const http = fakeHttps({ [CDN]: { status: 200, headers, chunks } });
+    await assert.rejects(downloadProviderOutput(CDN, opts(dns, http, { maxBytes: 25 })), code('output_too_large'));
+  }
+});
+
+test('refuses non-200 answers', async () => {
+  const dns = fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC });
+  await assert.rejects(downloadProviderOutput(CDN, opts(dns, fakeHttps({ [CDN]: { status: 403 } }))), code('output_download_failed'));
+});
+
+test('the allow-list is configurable (explicit list or HIGGSFIELD_OUTPUT_HOSTS) and validated', () => {
+  assert.deepEqual(resolveOutputHosts(undefined, {}), DEFAULT_HIGGSFIELD_OUTPUT_HOSTS);
+  assert.deepEqual(resolveOutputHosts(undefined, { HIGGSFIELD_OUTPUT_HOSTS: 'cdn.example.org, .media.example.net' }), ['cdn.example.org', '.media.example.net']);
+  assert.deepEqual(resolveOutputHosts(['X.Example.com']), ['x.example.com']);
+  for (const bad of [[], ['https://x.com'], ['10.0.0.1/8'], ['localhost']]) assert.throws(() => resolveOutputHosts(bad), code('invalid_output_host_config'));
+  assert.ok(DEFAULT_HIGGSFIELD_OUTPUT_HOSTS.includes('d3snorpfx4xhv8.cloudfront.net'), 'host seen in live receipts');
+  assert.equal(isPublicAddress('8.8.8.8'), true);
+  assert.equal(isPublicAddress('100.64.0.1'), false, 'carrier-grade NAT');
+});
+
+test('the provider port routes downloadOutput through the hardened path and logs only the host', async () => {
+  const logs = [];
+  const port = createHiggsfieldProviderPort({
+    resolveCredential: async () => null,
+    log: (ev) => logs.push(ev),
+    outputLookup: fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': [{ address: '127.0.0.1', family: 4 }] }).lookup,
+    outputRequest: fakeHttps({}).request,
+  });
+  await assert.rejects(port.downloadOutput({ url: CDN }), code('output_address_not_public'));
+  assert.deepEqual(logs.at(-1), { event: 'higgsfield_output_refused', code: 'output_address_not_public', host: 'd3snorpfx4xhv8.cloudfront.net' });
+  assert.ok(!JSON.stringify(logs).includes('sig=abc'), 'signed query never logged');
+  await assert.rejects(port.downloadOutput({ url: 'http://d3snorpfx4xhv8.cloudfront.net/x' }), code('output_url_not_https'));
+  const ok = createHiggsfieldProviderPort({
+    resolveCredential: async () => null,
+    outputLookup: fakeDns({ 'd3snorpfx4xhv8.cloudfront.net': PUBLIC }).lookup,
+    outputRequest: fakeHttps({ [CDN]: { status: 200, headers: { 'content-type': 'image/png' }, chunks: ['png'] } }).request,
+  });
+  const out = await ok.downloadOutput({ url: CDN });
+  assert.equal(out.mimeType, 'image/png');
+  assert.equal(out.bytes.toString(), 'png');
+});

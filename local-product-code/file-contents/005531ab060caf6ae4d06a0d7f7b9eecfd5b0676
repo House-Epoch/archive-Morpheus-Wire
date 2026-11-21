@@ -1,0 +1,163 @@
+// A valid example command for every catalog operation, in dependency order. Each entry builds its payload from the
+// project's seed and the answers of earlier entries in the same project (one project per surface), so the same
+// sequence runs unchanged through every door. Operations that cannot run locally are listed in EXCLUDED with the
+// reason; the matrix test asserts that list exactly.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { shotCompileInput } from './media-shot-input.mjs';
+
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+/** A 1 s 16 kHz mono PCM WAV of a 440 Hz tone. */
+export function toneWav(seconds = 1, rate = 16000) {
+  const n = Math.round(seconds * rate);
+  const data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i += 1) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 8000), i * 2);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8); h.write('fmt ', 12);
+  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28);
+  h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
+/** Operations no local composition can execute successfully, each with the reason. */
+export const EXCLUDED = Object.freeze({
+  'concierge.spendStatus': 'Refused by design under BYO billing: usage and billing belong to the connected provider (byo_provider_billing).',
+  'concierge.spendRecord': 'Refused by design under BYO billing: usage and billing belong to the connected provider (byo_provider_billing).',
+});
+
+/** SpatialLang's walk-east scene request (from the engine's own shot-package fixture), and one edit of it. */
+export const SPATIAL_SCENE = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'spatial', 'walk-east.scene-request.json'), 'utf8'));
+const spatialEdit = () => SPATIAL_SCENE.request.scenes[SPATIAL_SCENE.sceneId].replace('to={[19, 20]}', 'to={[17, 20]}');
+export const STEER_TEXT = 'Make it about the bell';
+
+async function waitForFile(file, ms = 20000) {
+  const until = Date.now() + ms;
+  while (!fs.existsSync(file)) {
+    if (Date.now() > until) throw new Error(`timed out waiting for ${path.basename(file)}`);
+    await new Promise((res) => setTimeout(res, 25));
+  }
+}
+
+const r = (ctx, op) => ctx.results[op];
+
+/** [operation, payloadBuilder(ctx), commandExtras?] in the order they run. */
+export function operationExamples() {
+  return [
+    ['runtime.capabilities', () => ({})],
+    ['catalog.list', () => ({ kind: 'tools' })],
+    ['connections.set', () => ({ provider: 'higgsfield_api_key', authMode: 'api_key', plaintextSecret: `hf_matrix_${crypto.randomBytes(8).toString('hex')}` })],
+    ['connections.list', () => ({})],
+    ['connections.verify', () => ({ provider: 'higgsfield_api_key' })],
+    ['context.select', () => ({ items: [{ id: 'facet_1', kind: 'facet', revision: 1, text: 'Bea waits on the pier.' }], readRevision: 1 })],
+    ['context.assemble', () => ({ role: 'worker', objective: 'Draft the pier scene', contextItems: [{ id: 'facet_1', kind: 'facet', revision: 1, text: 'Bea waits on the pier.' }] })],
+    ['agent.describeHost', () => ({})],
+    ['skills.discover', () => ({ goal: 'edit timing on an existing story beat' })],
+    ['skills.read', (ctx) => ({ skillId: r(ctx, 'skills.discover').data.items?.[0]?.skillId ?? r(ctx, 'skills.discover').data.skills?.[0]?.skillId, layer: 'task' })],
+    ['references.validateOrthogonality', () => ({ wardrobeCards: [], stateCards: [] })],
+    ['concierge.guidedQueue', () => ({})],
+    ['concierge.synthesizeCards', () => ({ medium: 'comic_book' })],
+    ['concierge.intakeScript', () => ({ fileName: 'pier.txt', format: 'txt', text: 'Bea raises the lantern. She waits on the pier.' })],
+    ['concierge.harnessSubmit', () => ({})],
+    ['concierge.videoQualityEstimate', () => ({ durationSeconds: 8 })],
+    ['concierge.videoQualityApprove', () => ({ resolution: '720p', durationSeconds: 8 })],
+    ['run.start', (ctx) => ({ objective: 'Matrix run', mode: 'offline', steps: [{ stepId: `step_${ctx.projectId}`, operation: 'story.patchCard', ordinal: 1 }] })],
+    ['run.read', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId })],
+    ['run.readEvents', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId })],
+    ['agent.attachSession', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, sessionId: `sess_a_${ctx.projectId}`, agentName: 'worker-1', hostGeneration: 1 })],
+    ['agent.readSession', (ctx) => ({ sessionId: `sess_a_${ctx.projectId}` })],
+    ['agent.prepareTurn', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, sessionId: `sess_a_${ctx.projectId}`, expectedGeneration: 1, role: 'worker', objective: 'Draft the pier scene' })],
+    ['agent.reportEvent', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, sessionId: `sess_a_${ctx.projectId}`, kind: 'turn_ended', detail: {} })],
+    ['agent.checkpoint', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, stepId: `step_${ctx.projectId}`, sessionId: `sess_a_${ctx.projectId}`, expectedGeneration: 1,
+      checkpointId: `chk_${ctx.projectId}`, acceptedReceiptRefs: ['rcpt_1'], readSet: [{ id: 'card_1', facet: 'summary', revision: 1 }] })],
+    ['agent.handoff', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, stepId: `step_${ctx.projectId}`, fromSessionId: `sess_a_${ctx.projectId}`, toSessionId: `sess_b_${ctx.projectId}`,
+      fromAgent: 'worker-1', toAgent: 'worker-2', toRole: 'worker', expectedFromGeneration: 1, checkpointId: r(ctx, 'agent.checkpoint').data.checkpoint.checkpointId, objective: 'Continue' })],
+    ['agent.detachSession', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, sessionId: `sess_b_${ctx.projectId}` })],
+    // The step is executed by the host's worker path (start, then complete its attempt) before completion is judged.
+    ['run.evaluateCompletion', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, requiredReceipts: [] }), null, async (ctx, c) => {
+      const run = r(ctx, 'run.read').data;
+      const runId = r(ctx, 'run.start').data.run.runId;
+      for (const step of run.steps ?? run.run?.steps ?? []) {
+        const attempt = await c.runs.startStepAttempt({ sql: c.sql, projectId: ctx.projectId, ownerAuthId: ctx.ownerAuthId, runId, stepId: step.stepId });
+        await c.runs.completeStepAttempt({ sql: c.sql, projectId: ctx.projectId, ownerAuthId: ctx.ownerAuthId, runId, stepId: step.stepId, attemptId: attempt.attemptId });
+      }
+    }],
+    ['run.resume', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, role: 'worker', objective: 'Resume' })],
+    ['run.requestCancel', (ctx) => ({ runId: r(ctx, 'run.start').data.run.runId, reason: 'user_requested' })],
+    ['run.fanOut', () => ({ stepVersion: '1', children: [{ stepId: 'sel', operation: 'context.select', payload: { items: [{ id: 'x', revision: 1, text: 'x' }] } }] })],
+    ['workflow.run', () => ({ workflowId: 'wf_matrix_context', inputs: { cards: { medium: 'comic_book' }, select: { items: [{ id: 'a', revision: 1, text: 'a' }] } } })],
+    ['hooks.list', () => ({})],
+    ['hooks.readReceipt', (ctx) => ({ receiptId: ctx.receiptIdOf('run.start') })],
+    ['hooks.listQuarantine', () => ({})],
+    ['hooks.releaseQuarantine', () => ({ hookId: 'hk_matrix_observer' })],
+    ['diagnostics.explain', (ctx) => ({ requestId: ctx.requestIdOf('run.start') })],
+    // Story owner: freeze the lexicon, read it, resume the time graph, adopt it, then the combined path and edits.
+    ['story.prepareLexicon', (ctx) => ({ sourceId: ctx.seed.sourceId, proposalId: `prop_${ctx.projectId}` })],
+    ['story.readComprehension', (ctx) => ({ proposalId: `prop_${ctx.projectId}` })],
+    ['story.resumeTimeGraph', (ctx) => ({ sourceId: ctx.seed.sourceId, proposalId: `prop_${ctx.projectId}`, sourceSha256: ctx.seed.sourceSha256,
+      frozenLexiconDigest: r(ctx, 'story.readComprehension').data.result.frozenBundle.combinedPrefixDigest })],
+    ['story.adoptComprehension', (ctx) => ({ proposalId: `prop_${ctx.projectId}` })],
+    ['story.comprehend', (ctx) => ({ sourceId: ctx.seed.sourceId, proposalId: `prop2_${ctx.projectId}` })],
+    ['story.inspect', () => ({})],
+    ['story.resolveScene', (ctx) => ({ sourceId: ctx.seed.sourceId, tpId: r(ctx, 'story.inspect').data.timePoints[0].tpId ?? r(ctx, 'story.inspect').data.timePoints[0].tp_id,
+      sceneId: 'scene_pier' })],
+    ['story.patchTimePoint', (ctx) => ({ sourceId: ctx.seed.sourceId, tpId: r(ctx, 'story.inspect').data.timePoints[0].tpId ?? r(ctx, 'story.inspect').data.timePoints[0].tp_id,
+      patch: { duration_seconds: 3 } }), (ctx) => ({ expectedRevision: r(ctx, 'story.inspect').data.timePoints[0].revision })],
+    ['story.patchCard', () => ({ operation: 'create', cardType: 'character', naturalKey: 'bea', facets: { summary: 'Bea, the night watch.' } })],
+    // Media owner.
+    ['media.compileShot', (ctx) => ({ input: shotCompileInput({ projectId: ctx.projectId, shotId: 'shot_matrix', references: ctx.seed.references, suppliedAudio: false }) })],
+    ['media.submitPrepared', (ctx) => ({ contract: 'media.submit_prepared/1', packetId: r(ctx, 'media.compileShot').data.packetId, packetDigest: r(ctx, 'media.compileShot').data.packetDigest, kind: 'video' })],
+    // The storyboard image of the same frozen packet: nano_banana_2_1 over the Higgsfield MCP connector.
+    ['media.prepareShot', (ctx) => ({ contract: 'media.submit_prepared/1', packetId: r(ctx, 'media.compileShot').data.packetId, packetDigest: r(ctx, 'media.compileShot').data.packetDigest,
+      kind: 'image', connectionProvider: 'higgsfield_connector' })],
+    ['media.readJob', (ctx) => ({ contract: 'media.job_query/1', jobId: r(ctx, 'media.submitPrepared').data.jobId })],
+    ['media.reconcileJob', (ctx) => ({ contract: 'media.job_query/1', jobId: r(ctx, 'media.submitPrepared').data.jobId })],
+    ['media.generateAudioFirst', (ctx) => {
+      const tp = r(ctx, 'story.inspect').data.timePoints[1];
+      return { contract: 'media.audio_first/1', sourceId: ctx.seed.sourceId, tpId: tp.tpId ?? tp.tp_id, expectedRevision: tp.revision, voiceId: 'voice_matrix', voiceType: 'preset' };
+    }],
+    ['media.attachSuppliedAudio', (ctx) => {
+      const tp = r(ctx, 'story.inspect').data.timePoints[2] ?? r(ctx, 'story.inspect').data.timePoints[1];
+      const wav = toneWav(1);
+      return { contract: 'media.supplied_audio/1', sourceId: ctx.seed.sourceId, tpId: tp.tpId ?? tp.tp_id, expectedRevision: tp.revision,
+        source: { kind: 'upload', fileName: 'line.wav', contentBase64: wav.toString('base64'), sha256: sha256(wav), scope: 'per_time_point' } };
+    }],
+    ['references.prepare', () => ({ name: 'Night watch', medium: 'film_cut', visualStyle: 'ink noir' })],
+    ['references.applyPatch', (ctx) => ({ referenceKey: 'bea_sheet', operation: 'upsert', referenceKind: 'character_sheet',
+      assetId: ctx.seed.references[0].assetId, exclusions: ['no hat'], inclusions: ['night watch coat'] })],
+    ['references.restamp', (ctx) => ({ cleanOriginalAssetId: ctx.seed.cleanAssetId, entityId: 'ent_bea', previousLabel: 'Bea', newLabel: 'Captain Bea', sourceRevision: 2 })],
+    ['media.comicBalloonPatch', (ctx) => ({ contract: 'media.comic_correction_patch/1', patch_id: 'patch_1', projectId: ctx.projectId, outputWorkspaceId: `ws_${ctx.projectId}`,
+      page_shot_id: 'page_01', balloon_bbox: { x: 40, y: 40, width: 220, height: 90, unit: 'px' }, infill_mode: 'solid_white', normalized_text: 'Stop right there!',
+      font_spec: { family: 'Arial', size_px: 16, color: '#111111' }, contrast_ok: true, source_page_asset_id: ctx.seed.pageAssetId,
+      correction_reason: 'garbled_text', preserves_source_art: true })],
+    ['media.comicFlipbook', (ctx) => ({ flipbookId: 'flip_1', outputWorkspaceId: `ws_${ctx.projectId}`, pages: [{ page_shot_id: 'page_01', page_number: 1, tp_span: ['tp_0001'],
+      duration_seconds: 2, clean_art_asset_id: ctx.seed.pageAssetId, composited_asset_id: ctx.seed.pageAssetId, balloon_patch_ids: ['patch_1'] }] })],
+    ['delivery.scorecard', () => ({})],
+    // Agent sessions (CallMesh SDK transport, synthetic seat).
+    ['agent.launchSession', () => ({})],
+    ['agent.startTurn', (ctx) => ({ conversationId: r(ctx, 'agent.launchSession').data.conversationId, prompt: 'Draft the logline', operationKey: `ok_${ctx.projectId}` })],
+    ['agent.reconcileTurn', (ctx) => ({ conversationId: r(ctx, 'agent.launchSession').data.conversationId, operationKey: `ok_${ctx.projectId}` })],
+    ['agent.requestStop', (ctx) => ({ conversationId: r(ctx, 'agent.launchSession').data.conversationId })],
+    // A live steer: the host starts a turn that holds for direction on the streaming seat, then the door steers it.
+    ['agent.steer', (ctx) => ({ conversationId: r(ctx, 'agent.launchSession').data.conversationId, text: STEER_TEXT }), null, async (ctx, c) => {
+      const conversationId = r(ctx, 'agent.launchSession').data.conversationId;
+      const auth = { ownerAuthId: ctx.ownerAuthId, principalId: ctx.ownerAuthId, projectId: ctx.projectId };
+      ctx.results['agent.steer:turn'] = c.dispatcher.dispatch({ contract: 'runtime.command/1', contractVersion: '1.0.0', projectId: ctx.projectId,
+        requestId: `req_steerturn_${crypto.randomUUID()}`, operation: 'agent.startTurn',
+        payload: { conversationId, prompt: `Hold for direction [await-steer:${ctx.projectId}]`, operationKey: `steer_${ctx.projectId}` } }, auth);
+      await waitForFile(path.join(c.seatDir, 'control', `awaiting-${ctx.projectId}`));
+    }],
+    // SpatialLang owner: build the previs (compile + rendered evidence), patch it at the read revision, check, capture.
+    ['spatial.buildPrevis', () => ({ request: SPATIAL_SCENE.request, render: { width: 320, height: 180, fps: 12 } })],
+    ['spatial.patchScene', (ctx) => ({ expectedRevision: r(ctx, 'spatial.buildPrevis').data.revision, scene: spatialEdit() })],
+    ['spatial.checkScene', () => ({})],
+    ['spatial.renderCapture', () => ({ capture: { captureId: 'cap_matrix', passes: ['clean_color', 'camera_pose'], fpsNumerator: 12, fpsDenominator: 1,
+      timestamps: [0, 1], width: 320, height: 180 } })],
+    // Shadow replay of this project's replayable receipts (media.compileShot), then its read model.
+    ['shadow.replay', () => ({ domain: 'runtime' })],
+    ['preview.candidateComparison', () => ({})],
+    ['connections.remove', () => ({ provider: 'anthropic_api_key' })],
+  ];
+}

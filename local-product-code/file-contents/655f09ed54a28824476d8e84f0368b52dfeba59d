@@ -1,0 +1,64 @@
+// Live price read through this machine's signed-in `higgsfield` CLI (`generate cost`), used only by a live
+// qualification run (never in a dry run) to price a request before the credit gate lets it out. A price read
+// is free and submits nothing. Arguments mirror the connector's own command building: one --name=value per
+// accepted parameter, so a value can never become a flag; no shell.
+import { spawn } from 'node:child_process';
+
+const ACCEPTS = Object.freeze({
+  nano_banana_2_1: ['prompt', 'aspect_ratio', 'resolution', 'thinking_level'],
+  seedance_2_5: ['prompt', 'duration', 'resolution', 'aspect_ratio', 'bitrate_mode', 'generate_audio', 'mode'],
+  text2speech_v2: ['prompt', 'variant', 'voice_id', 'voice_type'],
+});
+
+function childEnv() {
+  const keep = ['PATH', 'Path', 'SYSTEMROOT', 'SystemRoot', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'XDG_CONFIG_HOME'];
+  return Object.fromEntries(keep.filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]]));
+}
+
+export function defaultCliRunner(bin = process.env.HIGGSFIELD_CLI || 'higgsfield') {
+  return (args, timeoutMs = 30_000) => new Promise((resolve) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL', env: childEnv(), shell: false });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { if (stderr.length < 8192) stderr += d; });
+    child.on('error', () => resolve({ code: 127, stdout: '', stderr: 'higgsfield CLI not found' }));
+    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+  });
+}
+
+/** First number under a key naming credits/cost/price, two levels deep. */
+export function creditsIn(payload, keys = /credit|cost|price/i, depth = 0) {
+  if (!payload || typeof payload !== 'object' || depth > 2) return null;
+  for (const [k, v] of Object.entries(payload)) if (keys.test(k) && Number.isFinite(v)) return v;
+  for (const v of Object.values(payload)) {
+    const found = creditsIn(v, keys, depth + 1);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+export function priceArguments(prepared) {
+  const params = prepared?.arguments?.params ?? prepared?.arguments ?? {};
+  const model = prepared?.modelId;
+  const accepts = ACCEPTS[model];
+  if (!accepts) throw Object.assign(new Error(`no price read for ${model}`), { code: 'price_read_unsupported_model' });
+  const args = ['generate', 'cost', model];
+  for (const name of accepts) {
+    const value = params[name];
+    if (value === undefined || value === null || typeof value === 'object') continue;
+    args.push(`--${name}=${String(value)}`);
+  }
+  return [...args, '--json'];
+}
+
+export function createCliPriceRead({ run = defaultCliRunner() } = {}) {
+  return async (prepared) => {
+    const r = await run(priceArguments(prepared));
+    if (r.code !== 0) throw Object.assign(new Error('price read failed'), { code: 'price_read_failed' });
+    let json;
+    try { json = JSON.parse(r.stdout); } catch { throw Object.assign(new Error('price read unreadable'), { code: 'price_read_failed' }); }
+    const credits = creditsIn(json);
+    return Number.isFinite(credits) ? credits : null;
+  };
+}

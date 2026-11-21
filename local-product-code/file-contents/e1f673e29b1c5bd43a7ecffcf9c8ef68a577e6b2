@@ -1,0 +1,93 @@
+-- 0010: database-level dispatcher quiescence barrier (T39, F-06.13) and route authority (F-06.11, F-06.12).
+--
+-- 1. media_private.dispatcher_generations: one row per (project, boundary, dispatcher generation). Closing a
+--    generation is a row lock plus state='closed'. Every permit insert and every issued->dispatching move takes a
+--    FOR SHARE lock on that row inside the same transaction and refuses a closed generation, so the barrier holds
+--    across every process and host that shares the database, not inside one Node process.
+-- 2. runtime_private.desired_routes gains the admission state, provider grants and contracts pin the live gateways
+--    read instead of literals. observed_owner_epochs only moves forward.
+
+CREATE TABLE IF NOT EXISTS media_private.dispatcher_generations (
+  project_id           text NOT NULL,
+  owner_auth_id        uuid NOT NULL,
+  boundary_id          text NOT NULL,
+  dispatcher_gen       bigint NOT NULL,
+  state                text NOT NULL DEFAULT 'open' CHECK (state IN ('open','closed')),
+  barrier_id           uuid,
+  closed_at            timestamptz,
+  closed_reason        text,
+  revoked_unsent_count integer NOT NULL DEFAULT 0,
+  dispatching_at_close integer,
+  satisfied_at         timestamptz,
+  updated_at           timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, boundary_id, dispatcher_gen)
+);
+
+ALTER TABLE media_private.dispatcher_generations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_owner_isolation ON media_private.dispatcher_generations;
+CREATE POLICY tenant_owner_isolation ON media_private.dispatcher_generations FOR ALL
+  USING (owner_auth_id = NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid)
+  WITH CHECK (owner_auth_id = NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid);
+GRANT SELECT, INSERT, UPDATE ON media_private.dispatcher_generations TO role_media_app;
+
+-- A closed generation can never reopen.
+CREATE OR REPLACE FUNCTION media_private.enforce_dispatcher_generation_forward()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD.state = 'closed' AND NEW.state <> 'closed' THEN
+    RAISE EXCEPTION 'dispatcher_generation_closed: generation % of %/% cannot reopen', OLD.dispatcher_gen, OLD.project_id, OLD.boundary_id
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_dispatcher_generation_forward ON media_private.dispatcher_generations;
+CREATE TRIGGER trg_dispatcher_generation_forward BEFORE UPDATE ON media_private.dispatcher_generations
+  FOR EACH ROW EXECUTE FUNCTION media_private.enforce_dispatcher_generation_forward();
+
+-- The barrier itself: issuing a permit or starting its send needs an open generation, read under FOR SHARE.
+CREATE OR REPLACE FUNCTION media_private.enforce_dispatcher_generation_open()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE gen_state text;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NOT (NEW.status = 'dispatching' AND OLD.status IS DISTINCT FROM 'dispatching') THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO media_private.dispatcher_generations (project_id, owner_auth_id, boundary_id, dispatcher_gen)
+  VALUES (NEW.project_id, NEW.owner_auth_id, NEW.boundary_id, NEW.dispatcher_gen)
+  ON CONFLICT (project_id, boundary_id, dispatcher_gen) DO NOTHING;
+  SELECT state INTO gen_state FROM media_private.dispatcher_generations
+   WHERE project_id = NEW.project_id AND boundary_id = NEW.boundary_id AND dispatcher_gen = NEW.dispatcher_gen
+   FOR SHARE;
+  IF gen_state IS DISTINCT FROM 'open' THEN
+    RAISE EXCEPTION 'dispatcher_generation_closed: generation % of %/% is quiesced', NEW.dispatcher_gen, NEW.project_id, NEW.boundary_id
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_dispatcher_generation_open ON media_private.domain_effect_permits;
+CREATE TRIGGER trg_dispatcher_generation_open BEFORE INSERT OR UPDATE OF status ON media_private.domain_effect_permits
+  FOR EACH ROW EXECUTE FUNCTION media_private.enforce_dispatcher_generation_open();
+
+GRANT EXECUTE ON FUNCTION media_private.enforce_dispatcher_generation_open() TO role_media_app;
+GRANT EXECUTE ON FUNCTION media_private.enforce_dispatcher_generation_forward() TO role_media_app;
+
+-- Route authority read by the live gateways.
+ALTER TABLE runtime_private.desired_routes
+  ADD COLUMN IF NOT EXISTS admission_state text NOT NULL DEFAULT 'open' CHECK (admission_state IN ('open','held','stopped')),
+  ADD COLUMN IF NOT EXISTS provider_grants text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN IF NOT EXISTS contracts_pin text,
+  ADD COLUMN IF NOT EXISTS last_cutover_id text;
+
+CREATE OR REPLACE FUNCTION runtime_private.enforce_observed_epoch_forward()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.observed_epoch < OLD.observed_epoch THEN
+    RAISE EXCEPTION 'observed owner epoch cannot move backwards (% -> %)', OLD.observed_epoch, NEW.observed_epoch
+      USING ERRCODE = '40001';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_observed_epoch_forward ON runtime_private.observed_owner_epochs;
+CREATE TRIGGER trg_observed_epoch_forward BEFORE UPDATE ON runtime_private.observed_owner_epochs
+  FOR EACH ROW EXECUTE FUNCTION runtime_private.enforce_observed_epoch_forward();
+REVOKE ALL ON FUNCTION runtime_private.enforce_observed_epoch_forward() FROM PUBLIC;

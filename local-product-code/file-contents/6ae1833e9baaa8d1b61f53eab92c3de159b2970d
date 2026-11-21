@@ -1,0 +1,86 @@
+/**
+ * Tier 2 Perceivable Validation (`contract.validation.perceivable/1`).
+ * Enforces explicit `evidenceScope` and separates `not_run` from `passed` (`F17` / `T46`).
+ * Passing Tier 1 never implies Tier 2; a schema-valid receipt never implies acceptance (`F34`).
+ */
+import { PERCEIVABLE_DIMENSION_ENUM } from '../registry/namespaces.mjs';
+
+export const PERCEIVABLE_EVIDENCE_SCOPES = Object.freeze([
+  'fixture',
+  'local_render',
+  'provider_sample',
+  'human_review',
+]);
+
+export const PERCEIVABLE_DIMENSIONS = PERCEIVABLE_DIMENSION_ENUM;
+
+function rollup(dims) {
+  if (dims.some((d) => d.result === 'failed')) return 'flagged';
+  if (dims.length === 0 || dims.some((d) => d.result === 'not_run')) return 'not_run';
+  if (dims.some((d) => d.result === 'inconclusive' || d.result === 'unsupported')) return 'inconclusive';
+  return 'passed';
+}
+
+/**
+ * Builds a `contract.validation.perceivable/1` receipt, ensuring `not_run` dimensions
+ * never roll up into a `"passed"` overall status. With `requiredChecks`, every required
+ * check that was not measured is recorded explicitly as `not_run`, so one passed
+ * dimension cannot stand in for the whole artifact.
+ * @param {{
+ *   validationId: string,
+ *   evidenceScope: 'fixture' | 'local_render' | 'provider_sample' | 'human_review',
+ *   inputFingerprintSha256: string,
+ *   outputSha256: string | null,
+ *   dimensions: Array<{ check: string, result: 'passed' | 'failed' | 'not_run' | 'unsupported' | 'inconclusive', measuredValue?: number | string, notes?: string }>
+ * }} receipt
+ * @param {{ requiredChecks?: string[] }} [options]
+ */
+export function buildPerceivableReceipt(receipt, options = {}) {
+  if (!PERCEIVABLE_EVIDENCE_SCOPES.includes(receipt.evidenceScope)) {
+    throw new RangeError(`Invalid evidenceScope "${receipt.evidenceScope}"`);
+  }
+  const dims = [...(receipt.dimensions || [])];
+  for (const check of options.requiredChecks || []) {
+    if (!PERCEIVABLE_DIMENSIONS.includes(check)) {
+      throw new RangeError(`Unknown perceivable check "${check}"`);
+    }
+    if (!dims.some((d) => d.check === check)) {
+      dims.push({ check, result: 'not_run', notes: 'Required check was not measured' });
+    }
+  }
+
+  return {
+    contract: 'contract.validation.perceivable/1',
+    validationId: receipt.validationId,
+    evidenceScope: receipt.evidenceScope,
+    inputFingerprintSha256: receipt.inputFingerprintSha256,
+    outputSha256: receipt.outputSha256 ?? null,
+    status: rollup(dims),
+    dimensions: dims,
+  };
+}
+
+/**
+ * Release-acceptance decision for a perceivable receipt. Accepts only when every
+ * required check passed on real evidence (`fixture` scope never counts), the receipt is
+ * pinned to an output hash, and that hash is the artifact's current one.
+ * @param {ReturnType<typeof buildPerceivableReceipt>} receipt
+ * @param {{ requiredChecks?: string[], currentOutputSha256?: string }} [options]
+ * @returns {{ accepted: boolean, reasons: string[] }}
+ */
+export function evaluatePerceivableAcceptance(receipt, options = {}) {
+  const reasons = [];
+  if (receipt.evidenceScope === 'fixture') reasons.push('fixture_evidence_not_acceptance');
+  if (!receipt.outputSha256) reasons.push('missing_output_hash');
+  else if (options.currentOutputSha256 !== undefined && options.currentOutputSha256 !== receipt.outputSha256) {
+    reasons.push('stale_output_hash');
+  }
+  const required = options.requiredChecks ?? (receipt.dimensions || []).map((d) => d.check);
+  if (required.length === 0) reasons.push('no_checks');
+  for (const check of required) {
+    const dim = (receipt.dimensions || []).find((d) => d.check === check);
+    if (!dim || dim.result !== 'passed') reasons.push(`required_check_not_passed:${check}`);
+  }
+  if (receipt.status !== 'passed' && reasons.length === 0) reasons.push(`status_${receipt.status}`);
+  return { accepted: reasons.length === 0, reasons };
+}

@@ -1,0 +1,47 @@
+-- 0016: owner-scoped keys for studio_private (the 0014/0015 treatment, applied to the Studio owner's schema).
+--
+-- conversation_id, message_id, location_id, attachment_id, the outbox event_id, the inbox (producer, event) and the command
+-- receipts were global keys. Under RLS another owner's row is invisible but still occupies the key, so the first owner to
+-- choose an id squatted it for everyone. Every key now begins with (owner_auth_id, project_id). Rows that belong to an
+-- owner and not to a project keep an owner-first key: user_preferences (owner_auth_id) and user_connections
+-- (owner_auth_id, connection_id), whose (owner_auth_id, provider) uniqueness is unchanged. workspace_views (0005) and
+-- domain_write_fences (0013) are already owner- and project-keyed.
+--
+-- Compatibility: an upsert that names an old conflict target, e.g. ON CONFLICT (conversation_id), no longer has a matching
+-- unique index. Owner code must name the new keys. The BYO vault's ON CONFLICT (owner_auth_id, provider) still matches.
+
+BEGIN;
+
+-- Messages reference conversations: drop the reference first, then re-key both, then reference by the full key.
+ALTER TABLE studio_private.conversation_messages DROP CONSTRAINT IF EXISTS conversation_messages_conversation_id_fkey;
+
+ALTER TABLE studio_private.conversations DROP CONSTRAINT IF EXISTS conversations_pkey;
+ALTER TABLE studio_private.conversations ADD PRIMARY KEY (owner_auth_id, project_id, conversation_id);
+
+ALTER TABLE studio_private.conversation_messages DROP CONSTRAINT IF EXISTS conversation_messages_pkey;
+ALTER TABLE studio_private.conversation_messages ADD PRIMARY KEY (owner_auth_id, project_id, message_id);
+ALTER TABLE studio_private.conversation_messages
+  ADD CONSTRAINT conversation_messages_conversation_fkey
+  FOREIGN KEY (owner_auth_id, project_id, conversation_id)
+  REFERENCES studio_private.conversations (owner_auth_id, project_id, conversation_id) ON DELETE CASCADE;
+
+ALTER TABLE studio_private.user_connections DROP CONSTRAINT IF EXISTS user_connections_pkey;
+ALTER TABLE studio_private.user_connections ADD PRIMARY KEY (owner_auth_id, connection_id);
+
+ALTER TABLE studio_private.project_locations DROP CONSTRAINT IF EXISTS project_locations_pkey;
+ALTER TABLE studio_private.project_locations ADD PRIMARY KEY (owner_auth_id, project_id, location_id);
+
+ALTER TABLE studio_private.intake_attachments DROP CONSTRAINT IF EXISTS intake_attachments_pkey;
+ALTER TABLE studio_private.intake_attachments ADD PRIMARY KEY (owner_auth_id, project_id, attachment_id);
+
+ALTER TABLE studio_private.domain_command_receipts DROP CONSTRAINT IF EXISTS domain_command_receipts_pkey;
+ALTER TABLE studio_private.domain_command_receipts
+  ADD PRIMARY KEY (owner_auth_id, project_id, owner_namespace, principal_id, request_id);
+
+ALTER TABLE studio_private.domain_outbox DROP CONSTRAINT IF EXISTS domain_outbox_pkey;
+ALTER TABLE studio_private.domain_outbox ADD PRIMARY KEY (owner_auth_id, project_id, event_id);
+
+ALTER TABLE studio_private.domain_inbox DROP CONSTRAINT IF EXISTS domain_inbox_pkey;
+ALTER TABLE studio_private.domain_inbox ADD PRIMARY KEY (owner_auth_id, project_id, producer_domain, event_id);
+
+COMMIT;

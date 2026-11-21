@@ -1,0 +1,202 @@
+// Live qualification harness: hard credit cap, dry runs that cannot send, and the three run commands.
+// Nothing here reaches the Higgsfield connector: the provider's network is replaced by one that throws.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { createCreditGate, tableEstimate, TEST_CREDIT_GUARD_MAX } from '../src/application/qualification/credit-gate.mjs';
+import { createCliPriceRead, priceArguments } from '../src/adapters/qualification/higgsfield-price-read.mjs';
+import {
+  buildGateKit,
+  collectOutput,
+  createQualificationProvider,
+  discoverBalloons,
+  localTools,
+  runComicPage,
+  runGateShot,
+  runTtsLine,
+  textSimilarity,
+} from '../src/application/qualification/live-runs.mjs';
+import { createLocalWhisperAsr } from '../src/adapters/asr/asr.mjs';
+import { createWindowsOcr } from '../src/adapters/ocr/ocr.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const codeIs = (c) => (e) => e.code === c;
+const video = (duration = 4, resolution = '480p') => ({ modelId: 'seedance_2_5', operation: 'generate_video', requestDigestSha256: 'd'.repeat(64),
+  arguments: { params: { model: 'seedance_2_5', prompt: 'x', duration, resolution } } });
+
+describe('credit gate (runProviderEffect)', () => {
+  it('a live run needs a cap within the 300-credit test guard', () => {
+    assert.throws(() => createCreditGate({}), codeIs('credit_cap_required'));
+    assert.throws(() => createCreditGate({ capCredits: 0 }), codeIs('credit_cap_required'));
+    assert.throws(() => createCreditGate({ capCredits: TEST_CREDIT_GUARD_MAX + 1 }), codeIs('credit_cap_above_guard'));
+    assert.doesNotThrow(() => createCreditGate({ dryRun: true }));
+  });
+
+  it('prices from the recorded table: Seedance 480p 3/s, Nano Banana 4K 3, TTS unknown', () => {
+    assert.equal(tableEstimate(video(4)).credits, 12);
+    assert.equal(tableEstimate(video(5, '720p')).credits, null);
+    assert.equal(tableEstimate({ modelId: 'nano_banana_2_1', arguments: { params: { resolution: '4k' } } }).credits, 3);
+    assert.equal(tableEstimate({ modelId: 'text2speech_v2', arguments: { params: {} } }).credits, null);
+  });
+
+  it('reserves before sending and refuses, without sending, anything over the remaining cap', async () => {
+    const gate = createCreditGate({ capCredits: 30 });
+    let sends = 0;
+    const send = async () => { sends += 1; return { status: 200, ok: true, data: {} }; };
+    assert.equal((await gate.runProviderEffect({ requestId: 'a1', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send })).allowed, true);
+    assert.equal((await gate.runProviderEffect({ requestId: 'a2', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send })).allowed, true);
+    const third = await gate.runProviderEffect({ requestId: 'a3', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send });
+    assert.deepEqual([third.allowed, third.denialCode], [false, 'credit_cap_exceeded']);
+    assert.equal(sends, 2);
+    assert.equal(gate.summary().reservedCredits, 24);
+  });
+
+  it('an unpriced request is refused live; a price read can price it and the higher price wins', async () => {
+    const tts = { modelId: 'text2speech_v2', arguments: { params: { prompt: 'x', voice_id: 'v', voice_type: 'preset' } } };
+    let sends = 0;
+    const send = async () => { sends += 1; return { status: 200, ok: true, data: {} }; };
+    const blind = createCreditGate({ capCredits: 5 });
+    assert.equal((await blind.runProviderEffect({ requestId: 't', modelId: 'text2speech_v2', kind: 'tts', preparedRequest: tts, send })).denialCode, 'credit_estimate_unknown');
+    const priced = createCreditGate({ capCredits: 5, priceRead: async () => 1 });
+    assert.equal((await priced.runProviderEffect({ requestId: 't', modelId: 'text2speech_v2', kind: 'tts', preparedRequest: tts, send })).allowed, true);
+    const higher = createCreditGate({ capCredits: 20, priceRead: async () => 15 });
+    await higher.runProviderEffect({ requestId: 'v', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send });
+    assert.equal(higher.summary().reservedCredits, 15, 'max(table 12, read 15)');
+    const failingRead = createCreditGate({ capCredits: 20, priceRead: async () => { throw Object.assign(new Error('x'), { code: 'price_read_failed' }); } });
+    await failingRead.runProviderEffect({ requestId: 'v', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send });
+    assert.equal(failingRead.summary().ledger[0].priceReadError, 'price_read_failed');
+    assert.equal(failingRead.summary().reservedCredits, 12);
+    assert.equal(sends, 3);
+  });
+
+  it('a send that throws keeps its reservation and reports an uncertain dispatch (never resent)', async () => {
+    const gate = createCreditGate({ capCredits: 12 });
+    const out = await gate.runProviderEffect({ requestId: 'u', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send: async () => { throw Object.assign(new Error('lost'), { code: 'ETIMEDOUT' }); } });
+    assert.equal(out.status, 'dispatch_uncertain');
+    assert.equal(gate.summary().reservedCredits, 12);
+    const again = await gate.runProviderEffect({ requestId: 'u2', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send: async () => ({}) });
+    assert.equal(again.denialCode, 'credit_cap_exceeded');
+  });
+
+  it('a dry run records the exact prepared request and never calls send, uploads included', async () => {
+    const gate = createCreditGate({ dryRun: true });
+    let sends = 0;
+    const send = async () => { sends += 1; };
+    assert.equal((await gate.runProviderEffect({ requestId: 'd', modelId: 'seedance_2_5', kind: 'video', preparedRequest: video(4), send })).denialCode, 'dry_run_not_sent');
+    assert.equal((await gate.runProviderEffect({ requestId: 'u', kind: 'upload', preparedRequest: { operation: 'media_upload' }, send })).denialCode, 'dry_run_not_sent');
+    assert.equal(sends, 0);
+    assert.equal(gate.wouldSend()[0].estimateCredits, 12);
+  });
+});
+
+describe('price read and the dry-run provider', () => {
+  it('builds `higgsfield generate cost` arguments as --name=value only (no medias, no shell)', async () => {
+    const args = priceArguments({ modelId: 'seedance_2_5', arguments: { params: { model: 'seedance_2_5', prompt: '--delete-all', duration: 4, resolution: '480p', medias: [{ role: 'image', value: 'x' }] } } });
+    assert.deepEqual(args, ['generate', 'cost', 'seedance_2_5', '--prompt=--delete-all', '--duration=4', '--resolution=480p', '--json']);
+    assert.throws(() => priceArguments({ modelId: 'flux', arguments: {} }), codeIs('price_read_unsupported_model'));
+    const read = createCliPriceRead({ run: async () => ({ code: 0, stdout: JSON.stringify({ data: { credits: 3 } }) }) });
+    assert.equal(await read({ modelId: 'nano_banana_2_1', arguments: { params: { prompt: 'p', resolution: '4k' } } }), 3);
+    const broken = createCliPriceRead({ run: async () => ({ code: 1, stdout: '' }) });
+    await assert.rejects(broken({ modelId: 'nano_banana_2_1', arguments: { params: {} } }), codeIs('price_read_failed'));
+  });
+
+  it('the dry-run provider cannot reach the network; a live provider needs the connector token', async () => {
+    const gate = createCreditGate({ dryRun: true });
+    let fetched = 0;
+    const provider = createQualificationProvider({ dryRun: true, gate, fetchImpl: async () => { fetched += 1; } });
+    const out = await provider.submitJob({ ownerAuthId: 'o', connection: { provider: 'higgsfield_connector' }, requestId: 'r', modelId: 'nano_banana_2_1', kind: 'image',
+      payload: { prompt: 'a page', aspect_ratio: '2:3', resolution: '4k' } });
+    assert.equal(out.code, 'dry_run_not_sent');
+    await assert.rejects(provider.pollJob({ ownerAuthId: 'o', connection: { provider: 'higgsfield_connector' }, providerJobId: 'job' }).then((r) => { if (r.status === 'unknown') throw Object.assign(new Error('no network'), { code: 'dry_run_network_forbidden' }); }),
+      codeIs('dry_run_network_forbidden'));
+    assert.equal(fetched, 0);
+    assert.throws(() => createQualificationProvider({ dryRun: false, gate: createCreditGate({ capCredits: 3 }), token: null }), codeIs('connector_token_required'));
+  });
+
+  it('collects a finished job through the hardened download, and stops on failure or timeout', async () => {
+    const polls = [{ terminal: false, status: 'running', outputs: [] }, { terminal: true, status: 'completed', outputs: [{ url: 'https://d3snorpfx4xhv8.cloudfront.net/a.mp4' }] }];
+    const provider = { pollJob: async () => polls.shift(), downloadOutput: async ({ url }) => ({ bytes: Buffer.from(url), mimeType: 'video/mp4' }) };
+    const done = await collectOutput({ provider, providerJobId: 'j', sleep: async () => {} });
+    assert.equal(done.status, 'completed');
+    assert.match(done.output.sha256, /^[a-f0-9]{64}$/);
+    const failed = await collectOutput({ provider: { pollJob: async () => ({ terminal: true, status: 'failed', outputs: [], failureReason: 'nsfw' }) }, providerJobId: 'j' });
+    assert.deepEqual([failed.status, failed.output], ['failed', null]);
+    const slow = await collectOutput({ provider: { pollJob: async () => ({ terminal: false, status: 'running', outputs: [] }) }, providerJobId: 'j', timeoutMs: -1, sleep: async () => {} });
+    assert.equal(slow.failureReason, 'collect_timeout');
+  });
+
+  it('finds balloons on a page from OCR lines, garbled lettering included, and never guesses a missing one', () => {
+    assert.ok(textSimilarity('THE GAET IZ OPN', 'The gate is open.') > textSimilarity('THE GAET IZ OPN', 'Hold the line.'));
+    const found = discoverBalloons({ imageWidth: 800, imageHeight: 1200, dialogues: [{ text: 'The gate is open.' }, { text: 'Hold the line.' }, { text: 'Run!' }],
+      ocrLines: [{ text: 'THE GAET IZ OPN', bbox: { x: 170, y: 140, width: 350, height: 40 } }, { text: 'HOLD THE LINE.', bbox: { x: 330, y: 735, width: 320, height: 40 } }] });
+    assert.deepEqual(found.map((b) => b.located), [true, true, false]);
+    assert.ok(found[0].balloon_bbox.y < 200 && found[1].balloon_bbox.y > 700);
+  });
+});
+
+const tools = localTools();
+const asr = createLocalWhisperAsr();
+const asrReady = (await asr.availability()).available;
+const ocr = createWindowsOcr();
+const ocrReady = (await ocr.availability()).available;
+
+describe('dry runs end to end (local tools only, nothing sent)', () => {
+  it('tts-line: prints the exact request, refuses it, and checks a local stand-in with ASR', { skip: tools.sapi && asrReady ? false : 'needs Windows SAPI and local faster-whisper' }, async () => {
+    const gate = createCreditGate({ dryRun: true });
+    const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-qual-tts-'));
+    const r = await runTtsLine({ outDir, dryRun: true, gate, provider: createQualificationProvider({ dryRun: true, gate }), asr, line: 'The gate is open.' });
+    assert.equal(r.submit.code, 'dry_run_not_sent');
+    assert.equal(r.wouldSend[0].arguments.params.model, 'text2speech_v2');
+    assert.equal(r.asr.wordsInOrder, true);
+    assert.equal(r.asr.evidenceScope, 'fixture');
+    assert.ok(r.asr.anchor.duration_seconds > 0.5);
+    assert.equal(r.passed, false, 'a dry run never passes a live qualification');
+    await fs.rm(outDir, { recursive: true, force: true });
+  });
+
+  it('gate-shot: compiles the corrected shot with audio_references at 480p (12 credits), checks a stand-in clip', { skip: tools.sapi && tools.ffmpeg && asrReady ? false : 'needs Windows SAPI, ffmpeg and local faster-whisper' }, async () => {
+    const gate = createCreditGate({ dryRun: true });
+    const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-qual-gate-'));
+    try {
+      const kitDir = await buildGateKit(path.join(outDir, 'kit'), { shotPackagePath: path.join(ROOT, 'tests/fixtures/spatial/walk-east.shot-package.json') });
+      const r = await runGateShot({ kitDir, outDir, dryRun: true, gate, provider: createQualificationProvider({ dryRun: true, gate }), asr });
+      const params = r.wouldSend[0].arguments.params;
+      assert.equal(params.model, 'seedance_2_5');
+      assert.equal(params.resolution, '480p');
+      assert.equal(params.duration, 4);
+      assert.ok(params.medias.some((m) => m.role === 'audio'), 'audio_references sent');
+      assert.equal(r.expectedCredits, 12);
+      assert.match(params.prompt, /Speech cue: Worker says "The gate is open\." from 0\.\d+s/);
+      assert.match(params.prompt, /Screen direction \(locked\): Worker moves from screen left/);
+      assert.equal(r.compiled.screenDirections[0].source, 'previs_subject_track');
+      assert.equal(r.review.evidenceScope, 'fixture');
+      assert.equal(r.review.speechOnset.status, 'pass');
+      assert.equal(r.review.screenDirection.status, 'pass');
+      assert.equal(r.passed, false);
+    } finally {
+      await fs.rm(outDir, { recursive: true, force: true });
+    }
+  });
+
+  it('comic-page: 4K 2:3 request (3 credits), OCR finds and corrects the garbled balloon, verifies tail and bleed, renders the flipbook', { skip: tools.sapi && tools.ffmpeg && ocrReady ? false : 'needs Windows SAPI, ffmpeg and Windows OCR' }, async () => {
+    const gate = createCreditGate({ dryRun: true });
+    const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-qual-comic-'));
+    try {
+      const r = await runComicPage({ outDir, dryRun: true, gate, provider: createQualificationProvider({ dryRun: true, gate }), ocr });
+      assert.equal(r.wouldSend[0].estimateCredits, 3);
+      assert.deepEqual(r.compiled.payload, { aspect_ratio: '2:3', resolution: '4k' });
+      assert.deepEqual(r.inspection.findings.map((f) => f.defect_type), ['garbled_text']);
+      assert.deepEqual(r.correction.patches[0].verification, { text_fit: 'passed', tail_pointing: 'passed', contrast: 'passed', panel_bleed_clear: 'passed' });
+      assert.equal(r.correction.outsideChangedPixels, 0);
+      assert.equal(r.verifiedText, true);
+      assert.match(r.flipbook.sha256, /^[a-f0-9]{64}$/);
+      assert.equal(r.passed, false);
+    } finally {
+      await fs.rm(outDir, { recursive: true, force: true });
+    }
+  });
+});

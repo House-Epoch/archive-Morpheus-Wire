@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function run(cmd, args, cwd) {
+  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', shell: process.platform === 'win32' });
+  assert.equal(r.status, 0, `${cmd} ${args.join(' ')} failed:\n${r.stdout}\n${r.stderr}`);
+  return r.stdout;
+}
+
+test('packed tarball installs offline into a clean consumer (no sibling paths) and every export resolves', { timeout: 120000 }, () => {
+  const work = mkdtempSync(join(tmpdir(), 'morpheus-contracts-pack-'));
+  try {
+    const packJson = JSON.parse(run('npm', ['pack', '--json', '--pack-destination', JSON.stringify(work)], repoRoot));
+    const { filename, files } = packJson[0];
+    const paths = files.map((f) => f.path.replace(/\\/g, '/'));
+    assert.ok(paths.includes('src/index.mjs'));
+    assert.ok(paths.includes('generated/types.d.ts'));
+    assert.ok(paths.includes('generated/catalog.json'));
+    assert.ok(paths.includes('schemas/studio/user_connection.v1.write.schema.json'));
+    assert.ok(paths.includes('conformance/fixtures.mjs'));
+    for (const p of paths) {
+      assert.ok(!p.startsWith('tests/') && !p.startsWith('node_modules/') && !p.startsWith('dist/'), `unexpected file in tarball: ${p}`);
+      assert.notEqual(p, 'conformance/suite.mjs', 'dev-only Ajv suite must not ship');
+    }
+
+    const consumer = join(work, 'consumer');
+    mkdirSync(consumer);
+    writeFileSync(join(consumer, 'package.json'), JSON.stringify({
+      name: 'clean-consumer',
+      private: true,
+      type: 'module',
+      dependencies: { '@morpheus/contracts': `file:${join(work, filename).replace(/\\/g, '/')}` },
+    }, null, 2));
+    run('npm', ['install', '--offline', '--no-audit', '--no-fund', '--ignore-scripts'], consumer);
+    const lock = readFileSync(join(consumer, 'package-lock.json'), 'utf8');
+    assert.ok(!/morpheus-contracts"?\s*:\s*"file:\.\./.test(lock), 'consumer lock must not point at a sibling checkout');
+
+    writeFileSync(join(consumer, 'probe.mjs'), `
+import * as c from '@morpheus/contracts';
+import catalog from '@morpheus/contracts/catalog' with { type: 'json' };
+import workerSchema from '@morpheus/contracts/schemas/story-time_point.v1.worker-input.schema' with { type: 'json' };
+import { FIXTURE_TIMEPOINT_OPUS } from '@morpheus/contracts/conformance/fixtures';
+import { synthesize } from '@morpheus/contracts/synthesize';
+const out = {
+  contracts: c.CONTRACT_DEFINITIONS.length,
+  catalog: catalog.namespaceCount,
+  workerId: workerSchema.$id,
+  tp: c.validateContract('story.time_point/1', FIXTURE_TIMEPOINT_OPUS).valid,
+  synth: c.validateContract('media.animated_flipbook/1', synthesize(c.CONTRACT_BY_ID['media.animated_flipbook/1'].schema)).valid,
+  digest: c.computeRequestDigest({ operation: 'x', contractVersion: '1.0.0', payload: {} }).length,
+};
+console.log(JSON.stringify(out));
+`);
+    const out = JSON.parse(run('node', ['probe.mjs'], consumer).trim());
+    assert.equal(out.contracts, out.catalog);
+    assert.ok(out.contracts >= 72);
+    assert.match(out.workerId, /worker-input\.schema\.json$/);
+    assert.equal(out.tp, true);
+    assert.equal(out.synth, true);
+    assert.equal(out.digest, 64);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});

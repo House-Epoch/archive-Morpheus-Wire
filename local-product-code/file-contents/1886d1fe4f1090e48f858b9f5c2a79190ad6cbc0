@@ -1,0 +1,110 @@
+package com.storyatom.pipeline
+
+import com.storyatom.contracts.CompletedGraphIntegrityValidator
+import com.storyatom.domain.BeatNode
+import com.storyatom.domain.FrameNode
+import com.storyatom.domain.GraphEdgeView
+import com.storyatom.domain.GraphNodeView
+import com.storyatom.domain.GraphSnapshot
+import com.storyatom.domain.SceneNode
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class FrameComposerIntegrityCompatibilityTest {
+    private val json = Json { encodeDefaults = true }
+
+    @Test
+    fun `composed camera alternates satisfy completed graph integrity`() {
+        val scene = SceneNode(
+            id = "scene_001",
+            number = 1,
+            title = "A decisive exchange",
+            start = "The room falls quiet.",
+            event_points = listOf("A choice is offered", "The choice is made"),
+            end_fulfillment = "The characters commit to the next move.",
+        )
+        val beats = listOf(
+            BeatNode(
+                id = "beat_scene_001_001",
+                parent_scene_id = scene.id,
+                order = 1,
+                location_3d = "loc_room",
+                initial_setting = "The characters face one another.",
+                resolving_action = "One character presents the choice.",
+            ),
+            BeatNode(
+                id = "beat_scene_001_002",
+                parent_scene_id = scene.id,
+                order = 2,
+                location_3d = "loc_room",
+                initial_setting = "The choice hangs in the air.",
+                resolving_action = "The other character accepts.",
+            ),
+        )
+        val sceneView = GraphNodeView(
+            key = scene.id,
+            type = "scene",
+            label = scene.title,
+            payload = json.encodeToJsonElement(SceneNode.serializer(), scene).jsonObject,
+        )
+        val beatViews = beats.map { beat ->
+            GraphNodeView(
+                key = beat.id,
+                type = "beat",
+                label = beat.id,
+                payload = json.encodeToJsonElement(BeatNode.serializer(), beat).jsonObject,
+            )
+        }
+
+        val framePlan = FrameComposer.planForBeats(
+            beats = beatViews,
+            castById = emptyMap(),
+            propById = emptyMap(),
+            locationById = emptyMap(),
+        )
+        val frameViews = framePlan.frames.map { frame -> frame.toGraphNodeView() }
+        val hierarchyEdges = beatViews.map { beat ->
+            GraphEdgeView(from = scene.id, to = beat.key, kind = "parent_of")
+        } + framePlan.frames.map { frame ->
+            GraphEdgeView(from = frame.parent_beat_id, to = frame.id, kind = "parent_of")
+        }
+        val snapshot = GraphSnapshot(
+            job_id = "job_frame_composer_integrity",
+            status = "completed",
+            nodes = listOf(sceneView) + beatViews + frameViews,
+            edges = hierarchyEdges,
+            source_line_count = 1,
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+        val activeTimelineSlots = framePlan.frames
+            .filter { it.active }
+            .map { it.timeline_order }
+            .sorted()
+
+        assertEquals(12, framePlan.frames.size)
+        assertEquals(
+            mapOf("beat_scene_001_001" to 6, "beat_scene_001_002" to 6),
+            framePlan.frames.groupingBy { it.parent_beat_id }.eachCount(),
+        )
+        assertEquals((1..activeTimelineSlots.size).toList(), activeTimelineSlots)
+        assertTrue(
+            report.valid,
+            "Expected a valid completed graph, but found: ${json.encodeToString(report.errors)}",
+        )
+        assertEquals(2, report.counts.active_frames)
+        assertEquals(12, report.counts.node_types["frame"])
+    }
+
+    private fun FrameNode.toGraphNodeView() = GraphNodeView(
+        key = id,
+        type = "frame",
+        label = id,
+        payload = json.encodeToJsonElement(FrameNode.serializer(), this).jsonObject,
+    )
+}

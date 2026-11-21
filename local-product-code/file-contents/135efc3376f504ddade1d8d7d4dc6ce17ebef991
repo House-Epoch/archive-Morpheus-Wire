@@ -1,0 +1,103 @@
+// The SpatialLang owner port keeps its scene state in spatial_private, owned by SpatialLang's own store
+// (`SpatialPrivateStore` of the vendored @spatiallang/engine build), under the Spatial writer fence:
+//   * the state survives a restart (a new port, a new store and a new connection read the same revision and digest);
+//   * two owners with the same project id keep separate scenes;
+//   * a writer that pinned the fence epoch before a cutover is refused (stale_authority_epoch) and changes nothing;
+//   * a project whose Spatial fence is missing is refused before anything is written.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import postgres from 'postgres';
+
+import * as spatialEngine from '@spatiallang/engine/adapters';
+import { SpatialPrivateStore } from '@spatiallang/engine/hosts/node';
+import { createSpatialOwnerPort, createOwnedSpatialSceneStore } from '../src/hosts/spatial-owner-port.mjs';
+import { RUNTIME_ROOT } from './support/portal.mjs';
+
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+  onnotice: () => {},
+};
+const FIXTURE = JSON.parse(fs.readFileSync(path.join(RUNTIME_ROOT, 'tests', 'fixtures', 'spatial', 'walk-east.scene-request.json'), 'utf8'));
+const PROJECT = `spdur_${crypto.randomUUID().slice(0, 8)}`;
+const NO_FENCE = `${PROJECT}_nofence`;
+const A = crypto.randomUUID();
+const B = crypto.randomUUID();
+const RENDER = { width: 320, height: 180, fps: 12 };
+const inv = (owner, projectId, payload) => ({ projectId, payload, requestId: crypto.randomUUID(), state: {}, context: { ownerAuthId: owner, principalId: owner, projectId } });
+const codeIs = (c) => (e) => e.code === c;
+const moved = FIXTURE.request.scenes[FIXTURE.sceneId].replace('to={[19, 20]}', 'to={[17, 20]}');
+
+describe('the SpatialLang owner port persists scene state in spatial_private under the writer fence', () => {
+  const conns = [];
+  const connect = () => { const c = postgres(DB); conns.push(c); return c; };
+  // One "process": its own connection, SpatialLang store, scene store and port.
+  const boot = () => createSpatialOwnerPort({ operations: spatialEngine,
+    sceneStore: createOwnedSpatialSceneStore({ store: new SpatialPrivateStore(connect()) }) });
+  let admin;
+
+  before(async () => {
+    admin = connect();
+    for (const owner of [A, B]) {
+      await admin`INSERT INTO spatial_private.domain_write_fences (project_id, owner_auth_id, boundary_id, active_implementation, store_generation, epoch, lifecycle_state)
+        VALUES (${PROJECT}, ${owner}::uuid, 'spatial', 'v2_primary', 1, 1, 'active')`;
+    }
+  });
+  after(async () => {
+    for (const t of ['domain_outbox', 'domain_command_receipts', 'staged_scenes', 'world_bundles', 'worlds', 'domain_write_fences']) {
+      await admin.unsafe(`DELETE FROM spatial_private.${t} WHERE project_id IN ($1, $2)`, [PROJECT, NO_FENCE]).catch(() => {});
+    }
+    for (const c of conns) await c.end();
+  });
+
+  it('survives a restart, keeps two owners apart and refuses a writer whose fence epoch is stale', async () => {
+    const first = boot();
+    const built = await first.buildPrevis(inv(A, PROJECT, { request: FIXTURE.request, render: RENDER }));
+    assert.equal(built.revision, 1);
+    const patched = await first.patchScene(inv(A, PROJECT, { expectedRevision: 1, scene: moved }));
+    assert.equal(patched.revision, 2);
+
+    // Restart: nothing in memory carries over.
+    const second = boot();
+    const read = await second.checkScene(inv(A, PROJECT, {}));
+    assert.equal(read.revision, 2);
+    assert.equal(read.sceneDigest, patched.sceneDigest);
+    const [row] = await admin`SELECT revision FROM spatial_private.staged_scenes WHERE project_id = ${PROJECT} AND owner_auth_id = ${A}::uuid`;
+    assert.equal(Number(row.revision), 2, 'the owner revision is the spatial_private row');
+
+    // Another owner with the same project id starts from nothing and builds its own scene.
+    await assert.rejects(second.checkScene(inv(B, PROJECT, {})), codeIs('spatial_scene_not_built'));
+    assert.equal((await second.buildPrevis(inv(B, PROJECT, { request: FIXTURE.request, render: RENDER }))).revision, 1);
+    assert.equal((await boot().checkScene(inv(A, PROJECT, {}))).revision, 2, 'B\'s build did not touch A');
+
+    // Two writers that read the same revision: the second write is a revision conflict, not a lost update.
+    const third = boot();
+    await third.checkScene(inv(A, PROJECT, {}));
+    const again = moved.replace('to={[17, 20]}', 'to={[16, 20]}');
+    assert.equal((await second.patchScene(inv(A, PROJECT, { expectedRevision: 2, scene: again }))).revision, 3);
+    await assert.rejects(third.patchScene(inv(A, PROJECT, { expectedRevision: 2, scene: again.replace('[16, 20]', '[15, 20]') })),
+      (e) => e.code === 'revision_conflict' || e.code === 'spatial_revision_conflict');
+
+    // Cutover: A's Spatial fence moves to epoch 2. `second` pinned epoch 1 and is now a stale writer.
+    await admin`UPDATE spatial_private.domain_write_fences SET epoch = 2 WHERE project_id = ${PROJECT} AND owner_auth_id = ${A}::uuid AND boundary_id = 'spatial'`;
+    await assert.rejects(second.patchScene(inv(A, PROJECT, { expectedRevision: 3, scene: moved })), codeIs('stale_authority_epoch'));
+    const fresh = boot();
+    assert.equal((await fresh.checkScene(inv(A, PROJECT, {}))).revision, 3, 'the stale writer changed nothing');
+    assert.equal((await fresh.patchScene(inv(A, PROJECT, { expectedRevision: 3, scene: moved }))).revision, 4, 'a writer on the new epoch writes');
+    // B's fence did not move: B's writer on epoch 1 still writes.
+    assert.equal((await second.patchScene(inv(B, PROJECT, { expectedRevision: 1, scene: moved }))).revision, 2);
+  });
+
+  it('a project without a Spatial fence is refused before anything is written', async () => {
+    await assert.rejects(boot().buildPrevis(inv(A, NO_FENCE, { request: FIXTURE.request, render: RENDER })), codeIs('spatial_fence_missing'));
+    const [{ n }] = await admin`SELECT count(*)::int AS n FROM spatial_private.staged_scenes WHERE project_id = ${NO_FENCE}`;
+    assert.equal(n, 0);
+  });
+});

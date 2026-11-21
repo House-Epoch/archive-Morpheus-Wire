@@ -1,0 +1,275 @@
+package com.storyatom.contracts
+
+import com.storyatom.domain.BeatNode
+import com.storyatom.domain.BeatSchema
+import com.storyatom.domain.CastMember
+import com.storyatom.domain.CastSchema
+import com.storyatom.domain.CastState
+import com.storyatom.domain.DialogueAnchor
+import com.storyatom.domain.ExcerptCoord
+import com.storyatom.domain.Genotype
+import com.storyatom.domain.KeyEvent
+import com.storyatom.domain.LocationNode
+import com.storyatom.domain.LocationSchema
+import com.storyatom.domain.Narrative
+import com.storyatom.domain.Phenotype
+import com.storyatom.domain.PropNode
+import com.storyatom.domain.PropSchema
+import com.storyatom.domain.PropState
+import com.storyatom.domain.SceneNode
+import com.storyatom.domain.SceneSchema
+import com.storyatom.domain.Species
+import com.storyatom.domain.StorySchema
+import com.storyatom.domain.Wardrobe
+import com.storyatom.domain.WorldCore
+import com.storyatom.domain.WorldSchema
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class SemanticContractValidatorTest {
+    @Test
+    fun `valid thin phase outputs pass`() {
+        val excerpt = ExcerptCoord(listOf(0, 0), listOf(0, 10))
+        val location = LocationNode(
+            id = "loc_room",
+            name = "Room",
+            classification = "named",
+            description = "A small sunlit room.",
+            source_excerpt = excerpt,
+        )
+        val cast = CastMember(
+            id = "cast_ava",
+            name = "Ava",
+            tier = "key",
+            genotype = Genotype(
+                gender = "female",
+                hair_color = "brown",
+                eye_color = "green",
+                species = Species("human", "Human adult"),
+            ),
+            age = "early 30s",
+            phenotype = Phenotype("shoulder-length", "average height", "lean"),
+            psychology = "Patient but determined.",
+            voice = "Quiet, direct cadence.",
+            states = listOf(
+                CastState(
+                    tag = "state_default",
+                    trigger = "throughout",
+                    wardrobe = Wardrobe(
+                        top = "blue shirt",
+                        bottom = "dark trousers",
+                        footwear = "black shoes",
+                        hair_style = "loose",
+                    ),
+                ),
+            ),
+            source_excerpt = excerpt,
+        )
+        val prop = PropNode(
+            id = "prop_letter",
+            name = "Letter",
+            appearance = "A folded cream envelope.",
+            function = "Reveals the invitation.",
+            states = listOf(PropState("state_sealed", "sealed", "before Ava opens it")),
+            source_excerpt = excerpt,
+        )
+        val story = StorySchema(
+            synopsis = "Ava opens a letter and chooses to leave.",
+            key_events = listOf(KeyEvent("evt_choice", "Ava accepts the invitation.", excerpt)),
+        )
+        val scene = SceneSchema(
+            scenes = listOf(
+                SceneNode(
+                    id = "scene_001",
+                    number = 1,
+                    title = "The Letter",
+                    start = "Ava waits alone.",
+                    event_points = listOf("A letter arrives", "Ava opens it"),
+                    end_fulfillment = "Ava decides to leave.",
+                    cast_present = listOf("cast_ava"),
+                    locations = listOf("loc_room"),
+                    props_present = listOf("prop_letter"),
+                    dialogue = listOf(DialogueAnchor("cast_ava", excerpt)),
+                ),
+            ),
+        )
+        val beat = BeatSchema(
+            beats = listOf(
+                BeatNode(
+                    id = "beat_scene_001_001",
+                    parent_scene_id = "scene_001",
+                    order = 1,
+                    location_3d = "loc_room",
+                    initial_setting = "Ava stands beside the table.",
+                    resolving_action = "She opens the letter.",
+                    act_lines = listOf("A: Ava and the table hold the midground"),
+                ),
+            ),
+        )
+
+        assertEquals(emptyList(), SemanticContractValidator.validateWorld(WorldSchema(WorldCore("modern", "ordinary technology")), 1))
+        assertEquals(emptyList(), SemanticContractValidator.validateCast(CastSchema(listOf(cast)), 1))
+        assertEquals(emptyList(), SemanticContractValidator.validateProp(PropSchema(listOf(prop)), 1))
+        assertEquals(emptyList(), SemanticContractValidator.validateLocation(LocationSchema(listOf(location)), 1))
+        assertEquals(emptyList(), SemanticContractValidator.validateStory(story, 1))
+        assertEquals(
+            emptyList(),
+            SemanticContractValidator.validateScene(
+                scene,
+                sourceLineCount = 1,
+                knownCastIds = setOf("cast_ava"),
+                knownLocationIds = setOf("loc_room"),
+                knownPropIds = setOf("prop_letter"),
+            ),
+        )
+        assertEquals(
+            emptyList(),
+            SemanticContractValidator.validateBeat(
+                beat,
+                sourceLineCount = 1,
+                expectedParentSceneId = "scene_001",
+                knownSceneIds = setOf("scene_001"),
+                knownLocationIds = setOf("loc_room"),
+            ),
+        )
+    }
+
+    @Test
+    fun `empty optional entity phases remain valid but locations are required`() {
+        assertEquals(emptyList(), SemanticContractValidator.validateCast(CastSchema()))
+        assertEquals(emptyList(), SemanticContractValidator.validateProp(PropSchema()))
+
+        val violations = SemanticContractValidator.validateLocation(LocationSchema())
+        assertHas(violations, "location.locations: must contain at least one location")
+    }
+
+    @Test
+    fun `world reports duplicate ids and malformed excerpt bounds`() {
+        val badExcerpt = ExcerptCoord(listOf(2), listOf(8, 0))
+        val duplicate = LocationNode("loc_room", "Room", description = "A room", source_excerpt = badExcerpt)
+        val output = WorldSchema(
+            world = WorldCore(era = "", advancements = "ordinary"),
+            locations = listOf(duplicate, duplicate.copy(source_excerpt = ExcerptCoord(listOf(0, 3), listOf(0, 1)))),
+        )
+
+        val violations = SemanticContractValidator.validateWorld(output, sourceLineCount = 2)
+
+        assertHas(violations, "world.world.era: must not be blank")
+        assertHas(violations, "world.locations: duplicate id 'loc_room'")
+        assertHas(violations, "world.locations[0].source_excerpt.in: expected [line, indent]")
+        assertHas(violations, "world.locations[1].source_excerpt: out must not precede in")
+    }
+
+    @Test
+    fun `cast reports missing staging fields and duplicate state ids`() {
+        val member = CastMember(
+            id = "ava",
+            name = "",
+            states = listOf(CastState("state_default"), CastState("state_default")),
+        )
+
+        val violations = SemanticContractValidator.validateCast(CastSchema(listOf(member)), sourceLineCount = 1)
+
+        assertHas(violations, "cast.cast[0].id: expected prefix 'cast_'")
+        assertHas(violations, "cast.cast[0].name: must not be blank")
+        assertHas(violations, "cast.cast[0].states: duplicate id 'state_default'")
+        assertHas(violations, "cast.cast[0].states[0].wardrobe.top: must not be blank")
+    }
+
+    @Test
+    fun `story validates event ids references and excerpt bounds`() {
+        val output = StorySchema(
+            synopsis = "Story",
+            key_events = listOf(
+                KeyEvent("evt_one", "First", ExcerptCoord(listOf(0, 0), listOf(4, 0))),
+                KeyEvent("evt_one", "Second"),
+            ),
+            narratives = listOf(Narrative("nar_arc", "Arc", listOf("evt_missing"))),
+        )
+
+        val violations = SemanticContractValidator.validateStory(output, sourceLineCount = 2)
+
+        assertHas(violations, "story.key_events: duplicate id 'evt_one'")
+        assertHas(violations, "story.key_events[0].source_excerpt.out: line 4 outside source bounds 0..1")
+        assertHas(violations, "story.narratives[0].events[0]: unknown id 'evt_missing'")
+    }
+
+    @Test
+    fun `scene validates order references and dialogue excerpt`() {
+        val output = SceneSchema(
+            scenes = listOf(
+                SceneNode(
+                    id = "scene_002",
+                    number = 2,
+                    title = "Scene",
+                    start = "Start",
+                    event_points = listOf("Event"),
+                    end_fulfillment = "End",
+                    cast_present = listOf("cast_missing"),
+                    locations = listOf("loc_missing"),
+                    dialogue = listOf(
+                        DialogueAnchor("cast_missing", ExcerptCoord(listOf(0, 5), listOf(0, 1))),
+                    ),
+                ),
+            ),
+        )
+
+        val violations = SemanticContractValidator.validateScene(
+            output,
+            sourceLineCount = 1,
+            knownCastIds = emptySet(),
+            knownLocationIds = emptySet(),
+        )
+
+        assertHas(violations, "scene.scenes[0].number: expected 1, got 2")
+        assertHas(violations, "scene.scenes[0].cast_present[0]: unknown id 'cast_missing'")
+        assertHas(violations, "scene.scenes[0].locations[0]: unknown id 'loc_missing'")
+        assertHas(violations, "scene.scenes[0].dialogue[0].excerpt: out must not precede in")
+    }
+
+    @Test
+    fun `beat validates parent namespace ordering and references`() {
+        val output = BeatSchema(
+            beats = listOf(
+                BeatNode(
+                    id = "beat_wrong_001",
+                    parent_scene_id = "scene_002",
+                    order = 2,
+                    location_3d = "loc_missing",
+                    initial_setting = "",
+                    resolving_action = "Done",
+                    act_lines = emptyList(),
+                ),
+                BeatNode(
+                    id = "beat_scene_003_001",
+                    parent_scene_id = "scene_003",
+                    order = 2,
+                    location_3d = "loc_missing",
+                    initial_setting = "Set",
+                    resolving_action = "Done",
+                    act_lines = listOf("A: staged"),
+                ),
+            ),
+        )
+
+        val violations = SemanticContractValidator.validateBeat(
+            output,
+            expectedParentSceneId = "scene_001",
+            knownSceneIds = setOf("scene_001"),
+            knownLocationIds = emptySet(),
+        )
+
+        assertHas(violations, "beat.beats.order: duplicate value 2")
+        assertHas(violations, "beat.beats[0].parent_scene_id: expected 'scene_001', got 'scene_002'")
+        assertHas(violations, "beat.beats[0].id: must be namespaced as 'beat_scene_002_*'")
+        assertHas(violations, "beat.beats[0].order: expected 1, got 2")
+        assertHas(violations, "beat.beats[0].location_3d: unknown id 'loc_missing'")
+        assertHas(violations, "beat.beats[0].initial_setting: must not be blank")
+        assertHas(violations, "beat.beats[0].act_lines: must contain at least one staging line")
+    }
+
+    private fun assertHas(violations: List<String>, expected: String) {
+        assertTrue(expected in violations, "Expected '$expected' in:\n${violations.joinToString("\n")}")
+    }
+}

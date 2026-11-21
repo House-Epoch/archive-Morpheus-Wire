@@ -1,0 +1,165 @@
+#!/usr/bin/env node
+// Rebuild vendor/callmesh from a COMMITTED revision of the maintained CallMesh fork and record its provenance.
+//   node scripts/vendor-callmesh.mjs <callmeshRepoPath> <forkRev> [--upstream-ref origin/main] [--fork-remote nkhouse]
+//        [--fork-branch opstead-full-access-rooms] [--upstream-remote origin]
+//
+// What it does (CM-04/05/06 in specs/callmesh-engine-fork.md):
+//  1. `git archive <forkRev>` into a temporary folder: only committed bytes, never the working tree, so
+//     uncommitted or untracked files in the fork checkout can never reach the artifact.
+//  2. `npm ci` + `npm run build` there (TypeScript from the fork's own lockfile).
+//  3. Copies dist (no source maps, no compiled tests), package.json, package-lock.json, README.md and the
+//     single runtime dependency (smol-toml) into vendor/callmesh/node_modules so the PUBLIC package root
+//     (`require(<vendor>)`) loads without any deep path import.
+//  4. Moves the currently pinned artifact to vendor/callmesh-rollback/<prior short sha>/ unchanged (its own
+//     manifest still verifies), keeping exactly one prior artifact for rollback.
+//  5. Writes vendor-manifest.json (schema 2): upstream origin/revision, fork origin/branch/revision, the
+//     patch inventory (every fork commit on top of upstream), build facts, rollback pointer, the lockfile
+//     digest and a SHA-256 for every file. The artifact digest is the JCS hash of that manifest.
+// It does not touch releases/lock.json: bumping engines.callmesh.pinnedSha is a separate, reviewed edit.
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { canonicalizeJcs } from '@morpheus/contracts';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const VENDOR = path.join(REPO, 'vendor', 'callmesh');
+const ROLLBACK_ROOT = path.join(REPO, 'vendor', 'callmesh-rollback');
+
+function arg(name, fallback) {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : fallback;
+}
+const git = (src, ...a) => execFileSync('git', ['-C', src, ...a], { maxBuffer: 1 << 30 }).toString().trim();
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+function walkHashes(root) {
+  const out = {};
+  (function walk(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (e.isFile()) {
+        const rel = path.relative(root, full).replace(/\\/g, '/');
+        if (rel !== 'vendor-manifest.json') out[rel] = sha256(fs.readFileSync(full));
+      }
+    }
+  })(root);
+  return out;
+}
+
+function copyFiltered(from, to, keep) {
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const s = path.join(from, e.name);
+    const d = path.join(to, e.name);
+    if (!keep(s, e)) continue;
+    if (e.isDirectory()) {
+      fs.mkdirSync(d, { recursive: true });
+      copyFiltered(s, d, keep);
+    } else if (e.isFile()) fs.copyFileSync(s, d);
+  }
+}
+
+export function buildManifest({ files, packageJson, upstream, fork, patches, build, rollback }) {
+  const payload = {
+    schema: 2,
+    package_name: packageJson.name,
+    package_version: packageJson.version,
+    source_revision: fork.revision,
+    upstream,
+    fork,
+    patch_inventory: patches,
+    build,
+    rollback,
+    lock_sha256: files['package-lock.json'],
+    files,
+  };
+  return { ...payload, artifact_sha256: sha256(Buffer.from(canonicalizeJcs(payload), 'utf8')) };
+}
+
+async function main() {
+  const src = path.resolve(process.argv[2] ?? '');
+  const forkRev = process.argv[3];
+  if (!process.argv[2] || !forkRev) {
+    console.error('usage: vendor-callmesh.mjs <callmeshRepoPath> <forkRev> [--upstream-ref origin/main]');
+    process.exit(2);
+  }
+  const upstreamRemote = arg('upstream-remote', 'origin');
+  const upstreamRef = arg('upstream-ref', `${upstreamRemote}/main`);
+  const forkRemote = arg('fork-remote', 'nkhouse');
+  const forkBranch = arg('fork-branch', 'opstead-full-access-rooms');
+
+  const revision = git(src, 'rev-parse', `${forkRev}^{commit}`);
+  const upstreamRevision = git(src, 'merge-base', revision, upstreamRef);
+  const patches = git(src, 'log', '--reverse', '--format=%H%x09%s', `${upstreamRevision}..${revision}`)
+    .split('\n').filter(Boolean).map((line) => {
+      const [sha, ...subject] = line.split('\t');
+      const changed = git(src, 'diff-tree', '--no-commit-id', '--name-only', '-r', sha).split('\n').filter(Boolean);
+      return { sha, subject: subject.join('\t'), filesChanged: changed.length };
+    });
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-callmesh-'));
+  try {
+    const tar = execFileSync('git', ['-C', src, 'archive', '--format=tar', revision], { maxBuffer: 1 << 30 });
+    execFileSync('tar', ['-x'], { cwd: tmp, input: tar, maxBuffer: 1 << 30 });
+    const shell = process.platform === 'win32';
+    execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: tmp, shell, stdio: 'inherit' });
+    execFileSync('npm', ['run', 'build'], { cwd: tmp, shell, stdio: 'inherit' });
+    const tscVersion = execFileSync(process.execPath, [path.join(tmp, 'node_modules', 'typescript', 'bin', 'tsc'), '--version']).toString().trim();
+
+    // Keep the prior artifact, unchanged, as the single rollback target.
+    let rollback = null;
+    if (fs.existsSync(path.join(VENDOR, 'vendor-manifest.json'))) {
+      const prior = JSON.parse(fs.readFileSync(path.join(VENDOR, 'vendor-manifest.json'), 'utf8'));
+      if (prior.source_revision === revision) throw new Error(`vendor/callmesh is already ${revision}`);
+      const dest = path.join(ROLLBACK_ROOT, prior.source_revision.slice(0, 7));
+      fs.rmSync(ROLLBACK_ROOT, { recursive: true, force: true });
+      fs.mkdirSync(ROLLBACK_ROOT, { recursive: true });
+      fs.renameSync(VENDOR, dest);
+      rollback = {
+        source_revision: prior.source_revision,
+        artifact_sha256: prior.artifact_sha256,
+        dir: path.relative(REPO, dest).replace(/\\/g, '/'),
+      };
+    }
+
+    fs.mkdirSync(VENDOR, { recursive: true });
+    for (const f of ['package.json', 'package-lock.json', 'README.md']) fs.copyFileSync(path.join(tmp, f), path.join(VENDOR, f));
+    fs.mkdirSync(path.join(VENDOR, 'dist'));
+    copyFiltered(path.join(tmp, 'dist'), path.join(VENDOR, 'dist'), (s, e) =>
+      !(e.isFile() && s.endsWith('.map')) && !(e.isDirectory() && path.relative(path.join(tmp, 'dist'), s) === 'tests'));
+    const pkg = JSON.parse(fs.readFileSync(path.join(tmp, 'package.json'), 'utf8'));
+    for (const dep of Object.keys(pkg.dependencies ?? {})) {
+      const from = path.join(tmp, 'node_modules', dep);
+      const to = path.join(VENDOR, 'node_modules', dep);
+      fs.mkdirSync(to, { recursive: true });
+      copyFiltered(from, to, (s, e) => !(e.isFile() && s.endsWith('.map')));
+    }
+
+    const files = walkHashes(VENDOR);
+    const manifest = buildManifest({
+      files,
+      packageJson: pkg,
+      upstream: { remote: upstreamRemote, origin: git(src, 'remote', 'get-url', upstreamRemote), ref: upstreamRef, revision: upstreamRevision },
+      fork: { remote: forkRemote, origin: git(src, 'remote', 'get-url', forkRemote), branch: forkBranch, revision },
+      patches,
+      build: {
+        method: `git archive ${revision} (committed bytes only) + npm ci --ignore-scripts + npm run build`,
+        node: process.version,
+        typescript: tscVersion,
+        excluded: ['dist/**/*.map', 'dist/tests/**', 'src/**', 'uncommitted and untracked files of the fork checkout'],
+      },
+      rollback,
+    });
+    fs.writeFileSync(path.join(VENDOR, 'vendor-manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+    console.log(`vendored callmesh ${revision} (upstream ${upstreamRevision}, ${patches.length} fork commits); artifact ${manifest.artifact_sha256}`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => { console.error(err.message); process.exit(1); });
+}

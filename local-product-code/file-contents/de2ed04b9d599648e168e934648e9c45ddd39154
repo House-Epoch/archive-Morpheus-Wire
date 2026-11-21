@@ -1,0 +1,441 @@
+"""Explorative story report template — cover, scenes, bible."""
+from __future__ import annotations
+
+from typing import Any
+
+from make_report.layout import Block
+
+
+def _p(n: dict) -> dict:
+    p = n.get("payload")
+    return p if isinstance(p, dict) else {}
+
+
+def _t(p: dict, *keys: str, default: str = "") -> str:
+    for k in keys:
+        v = p.get(k)
+        if v is None or isinstance(v, (dict, list)):
+            continue
+        s = str(v).strip()
+        if s:
+            return s
+    return default
+
+
+def _label(n: dict) -> str:
+    p = _p(n)
+    return _t(p, "name", "title") or str(n.get("label") or n.get("key") or "")
+
+
+def _sort_num(nodes: list[dict], field: str) -> list[dict]:
+    def key(n: dict) -> tuple:
+        raw = _t(_p(n), field)
+        return (int(raw) if raw.lstrip("-").isdigit() else 10**9, str(n.get("key") or ""))
+
+    return sorted(nodes, key=key)
+
+
+def _tokens(usage: Any, status: Any, nodes: list[dict]) -> dict[str, Any]:
+    totals: dict[str, Any] = {}
+    if isinstance(usage, dict):
+        t = usage.get("totals")
+        if isinstance(t, dict):
+            totals = t
+        else:
+            totals = {k: usage[k] for k in usage if not isinstance(usage[k], (dict, list))}
+    if not totals and isinstance(status, dict):
+        ur = status.get("usage_report")
+        if isinstance(ur, dict) and isinstance(ur.get("totals"), dict):
+            totals = ur["totals"]
+    # fallback: sum node api tokens
+    if not totals:
+        inn = sum(int(n.get("input_tokens_api") or 0) for n in nodes)
+        out = sum(int(n.get("output_tokens_api") or 0) for n in nodes)
+        totals = {
+            "input_tokens_api": inn,
+            "output_tokens_api": out,
+            "total_tokens": inn + out,
+        }
+    return totals
+
+
+def _flatten_fields(payload: dict, preferred: list[str] | None = None) -> list[tuple[str, str]]:
+    """Return ordered (label, value) pairs for bible cards."""
+    keys = list(preferred or [])
+    for k in sorted(payload.keys()):
+        if k not in keys:
+            keys.append(k)
+    rows: list[tuple[str, str]] = []
+
+    def fmt(v: Any) -> str:
+        if v is None:
+            return ""
+        if isinstance(v, bool):
+            return "yes" if v else "no"
+        if isinstance(v, (str, int, float)):
+            return str(v)
+        if isinstance(v, list):
+            if not v:
+                return "(none)"
+            if all(not isinstance(x, (dict, list)) for x in v):
+                return ", ".join(str(x) for x in v)
+            # compact nested
+            parts = []
+            for x in v:
+                if isinstance(x, dict):
+                    title = x.get("id") or x.get("tag") or x.get("name") or x.get("cast_id") or "item"
+                    parts.append(str(title))
+                else:
+                    parts.append(str(x))
+            return "; ".join(parts)
+        if isinstance(v, dict):
+            return ", ".join(f"{k}={fmt(val)}" for k, val in v.items() if val not in (None, "", [], {}))
+        return str(v)
+
+    for k in keys:
+        if k not in payload:
+            continue
+        val = payload[k]
+        if val in (None, "", [], {}):
+            continue
+        if k == "states" and isinstance(val, list):
+            for st in val:
+                if not isinstance(st, dict):
+                    continue
+                tag = st.get("tag") or "state"
+                w = st.get("wardrobe") if isinstance(st.get("wardrobe"), dict) else {}
+                bits = [f"trigger={st.get('trigger') or ''}"]
+                if w:
+                    for wk in ("top", "bottom", "footwear", "hair_style", "headwear"):
+                        if w.get(wk):
+                            bits.append(f"{wk}={w[wk]}")
+                    if w.get("accessories"):
+                        bits.append("acc=" + ", ".join(str(a) for a in w["accessories"]))
+                rows.append((f"state · {tag}", " · ".join(bits)))
+            continue
+        if k in ("genotype", "phenotype", "species") and isinstance(val, dict):
+            rows.append((k, fmt(val)))
+            continue
+        if k == "wardrobe" and isinstance(val, dict):
+            rows.append((k, fmt(val)))
+            continue
+        rows.append((k, fmt(val)))
+    return rows
+
+
+def build_report_blocks(
+    name: str,
+    graph: dict[str, Any],
+    showcase: Any = None,
+    usage: Any = None,
+    status: Any = None,
+) -> list[Block]:
+    nodes: list[dict] = list(graph.get("nodes") or [])
+    edges: list[dict] = list(graph.get("edges") or [])
+    typed: dict[str, list[dict]] = {}
+    for n in nodes:
+        typed.setdefault(str(n.get("type") or "node").lower(), []).append(n)
+    counts = {t: len(v) for t, v in typed.items()}
+    by_key = {str(n.get("key")): n for n in nodes if n.get("key")}
+
+    story = (typed.get("story") or [None])[0]
+    synopsis = _t(_p(story), "synopsis") if story else ""
+    if not synopsis and isinstance(showcase, dict):
+        synopsis = str(showcase.get("one_liner") or "")
+    title = name
+    if isinstance(showcase, dict) and showcase.get("title"):
+        title = str(showcase["title"])
+
+    tokens = _tokens(usage, status, nodes)
+    total_tok = tokens.get("total_tokens") or tokens.get("total_tokens_api") or 0
+    in_tok = tokens.get("input_tokens_api") or tokens.get("input_tokens") or tokens.get("input_tokens_est") or 0
+    out_tok = tokens.get("output_tokens_api") or tokens.get("output_tokens") or tokens.get("output_tokens_est") or 0
+
+    blocks: list[Block] = []
+
+    def T(s: str) -> None:
+        blocks.append(("title", s))
+
+    def H1(s: str) -> None:
+        blocks.append(("h1", s))
+
+    def H2(s: str) -> None:
+        blocks.append(("h2", s))
+
+    def B(s: str) -> None:
+        blocks.append(("body", s))
+
+    def M(s: str) -> None:
+        blocks.append(("meta", s))
+
+    def bullet(s: str) -> None:
+        blocks.append(("bullet", s))
+
+    def rule() -> None:
+        blocks.append(("rule", ""))
+
+    def blank() -> None:
+        blocks.append(("blank", ""))
+
+    def pill(s: str) -> None:
+        blocks.append(("pill", s))
+
+    def th(s: str) -> None:
+        blocks.append(("table_header", s))
+
+    def tr(s: str) -> None:
+        blocks.append(("table_row", s))
+
+    def page() -> None:
+        blocks.append(("page_break", ""))
+
+    # ══════════════════════════════════════════════════════════════════
+    # COVER — overview
+    # ══════════════════════════════════════════════════════════════════
+    T(title)
+    M(f"Story world atlas  ·  {name}")
+    rule()
+    blank()
+
+    H1("Synopsis")
+    if synopsis:
+        for line in synopsis.splitlines() or [synopsis]:
+            B(line)
+    else:
+        B("A story graph waiting for its first breath of prose.")
+    blank()
+
+    H1("Bible at a glance")
+    th("Kind                          Count")
+    bible_rows = [
+        ("Beats", counts.get("beat", 0)),
+        ("Cast", counts.get("cast", 0)),
+        ("Frames", counts.get("frame", 0)),
+        ("Props", counts.get("prop", 0)),
+        ("Locations", counts.get("location", 0)),
+        ("Principles", counts.get("principle", 0)),
+    ]
+    for label, c in bible_rows:
+        tr(f"{label:<28} {c:>5}")
+    blank()
+
+    H1("Story spine")
+    th("Layer                         Count")
+    story_rows = [
+        ("Narratives", counts.get("narrative", 0)),
+        ("Scenes", counts.get("scene", 0)),
+        ("Beats", counts.get("beat", 0)),
+        ("Frames", counts.get("frame", 0)),
+    ]
+    for label, c in story_rows:
+        tr(f"{label:<28} {c:>5}")
+    blank()
+    H2("Tokens")
+    th("Metric                        Value")
+    tr(f"{'Total tokens':<28} {total_tok:>5}")
+    tr(f"{'Input tokens':<28} {in_tok:>5}")
+    tr(f"{'Output tokens':<28} {out_tok:>5}")
+    blank()
+    M(f"Nodes {len(nodes)}  ·  Edges {len(edges)}  ·  World {_label(typed.get('world')[0]) if typed.get('world') else '—'}")
+    if isinstance(showcase, dict) and showcase.get("one_liner") and str(showcase.get("one_liner")) != synopsis:
+        blank()
+        H2("In one line")
+        B(str(showcase["one_liner"]))
+
+    # ══════════════════════════════════════════════════════════════════
+    # SCENES → BEATS → FRAMES
+    # ══════════════════════════════════════════════════════════════════
+    page()
+    T("Scenes")
+    M("Every scene, its beats, and every frame in order — cast, place, and props on each shot.")
+    rule()
+
+    beats_by_scene: dict[str, list[dict]] = {}
+    for b in typed.get("beat") or []:
+        sid = _t(_p(b), "parent_scene_id") or "_orphan"
+        beats_by_scene.setdefault(sid, []).append(b)
+    frames_by_beat: dict[str, list[dict]] = {}
+    for f in typed.get("frame") or []:
+        bid = _t(_p(f), "parent_beat_id") or "_orphan"
+        frames_by_beat.setdefault(bid, []).append(f)
+
+    scenes = _sort_num(typed.get("scene") or [], "number")
+    for scene in scenes:
+        sp = _p(scene)
+        sid = str(scene.get("key") or "")
+        num = _t(sp, "number") or "?"
+        stitle = _t(sp, "title") or _label(scene)
+        scene_beats = _sort_num(beats_by_scene.get(sid, []), "order")
+        n_frames = sum(len(frames_by_beat.get(str(b.get("key")), [])) for b in scene_beats)
+
+        page()
+        T(f"Scene {num}")
+        H1(stitle)
+        M(f"{sid}  ·  {len(scene_beats)} beats  ·  {n_frames} frames")
+        rule()
+        if _t(sp, "start"):
+            B(f"Opens: {_t(sp, 'start')}")
+        for ep in sp.get("event_points") or []:
+            bullet(str(ep))
+        if _t(sp, "end_fulfillment"):
+            B(f"Lands: {_t(sp, 'end_fulfillment')}")
+        # scene legend pills
+        cast_ids = [str(x) for x in (sp.get("cast_present") or [])]
+        loc_ids = [str(x) for x in (sp.get("locations") or [])]
+        prop_ids = [str(x) for x in (sp.get("props_present") or [])]
+        if cast_ids or loc_ids or prop_ids:
+            blank()
+            pill(
+                "  ".join(
+                    [
+                        "CAST " + ", ".join((_label(by_key[c]) if c in by_key else c) for c in cast_ids[:8]) if cast_ids else "",
+                        "LOC " + ", ".join((_label(by_key[c]) if c in by_key else c) for c in loc_ids[:6]) if loc_ids else "",
+                        "PROPS " + ", ".join((_label(by_key[c]) if c in by_key else c) for c in prop_ids[:6]) if prop_ids else "",
+                    ]
+                ).strip()
+            )
+        blank()
+
+        H2("Beats")
+        for beat in scene_beats:
+            bp = _p(beat)
+            bkey = str(beat.get("key") or "")
+            order = _t(bp, "order") or "?"
+            H1(f"Beat {order}")
+            M(bkey)
+            if _t(bp, "initial_setting"):
+                bullet(_t(bp, "initial_setting"))
+            if _t(bp, "resolving_action"):
+                bullet("→ " + _t(bp, "resolving_action"))
+            for a in bp.get("act_lines") or []:
+                bullet(str(a))
+            for pr in bp.get("performances") or []:
+                if isinstance(pr, dict):
+                    cid = pr.get("cast_id") or ""
+                    clabel = _label(by_key[cid]) if cid in by_key else cid
+                    bullet(
+                        f"{clabel}: {pr.get('expression') or '—'} · {pr.get('demeanor') or '—'}"
+                    )
+            blank()
+
+            frames = _sort_num(frames_by_beat.get(bkey, []), "timeline_order")
+            if not frames:
+                frames = sorted(
+                    frames_by_beat.get(bkey, []),
+                    key=lambda n: (
+                        int(_t(_p(n), "grid_cell") or "99")
+                        if (_t(_p(n), "grid_cell") or "").isdigit()
+                        else 99,
+                        str(n.get("key") or ""),
+                    ),
+                )
+            if frames:
+                H2("Frames")
+            for fr in frames:
+                fp = _p(fr)
+                cell = _t(fp, "grid_cell") or "?"
+                active = fp.get("active") is True or str(fp.get("active")).lower() == "true"
+                cam = _t(fp, "camera_annotation")
+                flag = "live" if active else "alt"
+                H2(f"Frame {cell}  ·  {flag}")
+                M(str(fr.get("key") or ""))
+                if cam:
+                    B(cam)
+                for ann in (fp.get("annotations") or [])[:8]:
+                    bullet(str(ann))
+                # pilled legend: cast · location · props
+                cids = [str(x) for x in (fp.get("cast_present") or cast_ids)]
+                lids = [str(x) for x in (fp.get("locations") or loc_ids or ([_t(bp, "location_3d")] if _t(bp, "location_3d") else []))]
+                pids = [str(x) for x in (fp.get("props_present") or prop_ids)]
+                cast_lab = ", ".join((_label(by_key[c]) if c in by_key else c) for c in cids[:6]) or "—"
+                loc_lab = ", ".join((_label(by_key[c]) if c in by_key else c) for c in lids[:4] if c) or "—"
+                prop_lab = ", ".join((_label(by_key[c]) if c in by_key else c) for c in pids[:6]) or "—"
+                pill(f"cast  {cast_lab}")
+                pill(f"place  {loc_lab}")
+                pill(f"props  {prop_lab}")
+                blank()
+
+    # ══════════════════════════════════════════════════════════════════
+    # BIBLE — World, Cast, Locations, Props
+    # ══════════════════════════════════════════════════════════════════
+    page()
+    T("Bible")
+    M("The world and everyone who walks it — fields filled, ready to stage.")
+    rule()
+    blank()
+
+    # World + principles under World
+    H1("World")
+    for n in typed.get("world") or []:
+        H2(_label(n) or "World")
+        M(str(n.get("key") or ""))
+        for lab, val in _flatten_fields(
+            _p(n),
+            ["era", "advancements", "principles", "assumptions"],
+        ):
+            B(f"{lab}: {val}")
+        blank()
+    for n in sorted(typed.get("principle") or [], key=lambda x: str(x.get("key") or "")):
+        H2(f"Principle · {_label(n)}")
+        M(str(n.get("key") or ""))
+        for lab, val in _flatten_fields(_p(n), ["tag", "description"]):
+            B(f"{lab}: {val}")
+        blank()
+    if not typed.get("world") and not typed.get("principle"):
+        B("(no world entries yet)")
+        blank()
+
+    H1("Cast")
+    for n in sorted(typed.get("cast") or [], key=lambda x: str(x.get("key") or "")):
+        H2(_label(n))
+        M(str(n.get("key") or ""))
+        for lab, val in _flatten_fields(
+            _p(n),
+            [
+                "name",
+                "tier",
+                "age",
+                "genotype",
+                "phenotype",
+                "psychology",
+                "voice",
+                "relationships",
+                "states",
+                "inferred",
+            ],
+        ):
+            B(f"{lab}: {val}")
+        blank()
+    if not typed.get("cast"):
+        B("(no cast yet)")
+        blank()
+
+    H1("Locations")
+    for n in sorted(typed.get("location") or [], key=lambda x: str(x.get("key") or "")):
+        H2(_label(n))
+        M(str(n.get("key") or ""))
+        for lab, val in _flatten_fields(
+            _p(n),
+            ["name", "classification", "description", "inferred"],
+        ):
+            B(f"{lab}: {val}")
+        blank()
+    if not typed.get("location"):
+        B("(no locations yet)")
+        blank()
+
+    H1("Props")
+    for n in sorted(typed.get("prop") or [], key=lambda x: str(x.get("key") or "")):
+        H2(_label(n))
+        M(str(n.get("key") or ""))
+        for lab, val in _flatten_fields(
+            _p(n),
+            ["name", "appearance", "function", "states", "inferred"],
+        ):
+            B(f"{lab}: {val}")
+        blank()
+    if not typed.get("prop"):
+        B("(no props yet)")
+        blank()
+
+    return blocks

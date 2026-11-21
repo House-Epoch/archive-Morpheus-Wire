@@ -1,0 +1,69 @@
+package com.storyatom.db
+
+import com.storyatom.llm.CallTokenUsage
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
+import java.util.UUID
+
+class AgentRunRepository {
+    fun start(jobId: UUID, role: String, wave: String, model: String, request: JsonObject?): UUID =
+        transaction {
+            val id = UUID.randomUUID()
+            AgentRunsTable.insert {
+                it[AgentRunsTable.id] = id
+                it[AgentRunsTable.jobId] = jobId
+                it[agentRole] = role
+                it[AgentRunsTable.wave] = wave
+                it[AgentRunsTable.model] = model
+                it[status] = "running"
+                it[requestJson] = request
+                it[usageMeta] = JsonObject(emptyMap())
+                it[startedAt] = nowTz()
+            }
+            id
+        }
+
+    fun succeed(
+        id: UUID,
+        response: JsonObject?,
+        usage: CallTokenUsage,
+        nodesWritten: Int = 0,
+    ) = transaction {
+        AgentRunsTable.update({ AgentRunsTable.id eq id }) {
+            it[status] = "succeeded"
+            it[responseJson] = response
+            it[inputTokens] = usage.inputTokensApi
+            it[outputTokens] = usage.outputTokensApi
+            it[inputTokensEst] = usage.inputTokensEst
+            it[outputTokensEst] = usage.outputTokensEst
+            it[calculator] = usage.calculator
+            it[AgentRunsTable.nodesWritten] = nodesWritten
+            it[usageMeta] = buildJsonObject {
+                put("input_tokens", usage.inputTokens)
+                put("output_tokens", usage.outputTokens)
+                put("total_tokens", usage.totalTokens)
+                put("calculator", usage.calculator)
+                put("model", usage.model)
+            }
+            it[finishedAt] = nowTz()
+        }
+    }
+
+    fun setNodesWritten(id: UUID, nodesWritten: Int) = transaction {
+        AgentRunsTable.update({ AgentRunsTable.id eq id }) {
+            it[AgentRunsTable.nodesWritten] = nodesWritten
+        }
+    }
+
+    fun fail(id: UUID, error: String) = transaction {
+        AgentRunsTable.update({ AgentRunsTable.id eq id }) {
+            it[status] = "failed"
+            it[errorMessage] = error
+            it[finishedAt] = nowTz()
+        }
+    }
+}

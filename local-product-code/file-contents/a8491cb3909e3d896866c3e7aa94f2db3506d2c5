@@ -1,0 +1,54 @@
+// Runtime's v2 project state (cards, style sheet, spatial presentation state) is keyed by (owner, project), never by
+// the project id alone: two owners who use the same project id in one process never share or overwrite it.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createV2ProjectStore } from '../src/concierge/index.mjs';
+import { createRuntimeDispatcher } from '../src/hosts/index.mjs';
+
+const A = crypto.randomUUID();
+const B = crypto.randomUUID();
+const PROJECT = 'proj_shared_by_two_owners';
+
+function command(operation, payload = {}) {
+  return { contract: 'runtime.command/1', contractVersion: '1.0.0', requestId: `req_${crypto.randomUUID()}`, projectId: PROJECT, operation, payload };
+}
+
+describe('v2 project state is owner-scoped', () => {
+  it('the store keeps one state per (owner, project), in memory and across a restart from its directory', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'projstore-owner-'));
+    try {
+      const store = createV2ProjectStore({ persistDir: dir });
+      store.saveProject(PROJECT, { ...store.getProject(PROJECT, A), medium: 'trailer', styleSheet: { owner: 'a' } }, A);
+      assert.equal(store.getProject(PROJECT, B).medium, 'film_cut', 'B starts from a fresh state');
+      store.saveProject(PROJECT, { ...store.getProject(PROJECT, B), medium: 'comic_book', styleSheet: { owner: 'b' } }, B);
+      assert.equal(store.getProject(PROJECT, A).styleSheet.owner, 'a');
+      assert.equal(store.getProject(PROJECT, A).ownerAuthId, A);
+      assert.equal(store.getProject(PROJECT).medium, 'film_cut', 'a caller without an owner sees neither owner');
+
+      const restarted = createV2ProjectStore({ persistDir: dir });
+      assert.equal(restarted.getProject(PROJECT, A).medium, 'trailer');
+      assert.equal(restarted.getProject(PROJECT, B).medium, 'comic_book');
+      assert.equal(new Set(fs.readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith('.json'))).size, 2);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('two owners with the same project id in one dispatcher process keep their own cards and medium', async () => {
+    const projectStore = createV2ProjectStore();
+    const dispatcher = createRuntimeDispatcher({ v2Ports: {}, projectStore });
+    const a = await dispatcher.dispatch(command('concierge.synthesizeCards', { medium: 'trailer' }), { ownerAuthId: A, principalId: A, projectId: PROJECT });
+    assert.equal(a.outcome, 'applied', JSON.stringify(a.error ?? null));
+    assert.equal(projectStore.getProject(PROJECT, A).medium, 'trailer');
+    assert.equal(projectStore.getProject(PROJECT, B).medium, 'film_cut', 'A\'s write did not reach B');
+    const b = await dispatcher.dispatch(command('concierge.synthesizeCards', { medium: 'comic_book' }), { ownerAuthId: B, principalId: B, projectId: PROJECT });
+    assert.equal(b.outcome, 'applied', JSON.stringify(b.error ?? null));
+    assert.equal(projectStore.getProject(PROJECT, A).medium, 'trailer', 'B\'s write did not overwrite A');
+    assert.equal(projectStore.getProject(PROJECT, B).medium, 'comic_book');
+  });
+});

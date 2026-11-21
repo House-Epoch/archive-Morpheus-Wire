@@ -1,0 +1,86 @@
+// A cold agent's skill discovery through the Runtime public doors (HTTP and MCP), backed by the
+// installed @morpheus/skills package (vendored tarball), not a fixture foundry.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createFoundryRegistry } from '@morpheus/skills';
+import { createSkillsFoundryPort, createRuntimeDispatcher, createMcpHost, startHttpServer } from '../src/hosts/index.mjs';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const auth = { ownerAuthId: '11111111-1111-4111-8111-111111111111', projectId: 'cold_agent_project', role: 'orchestrator' };
+
+function door() {
+  const foundry = createFoundryRegistry();
+  const dispatcher = createRuntimeDispatcher({ v2Ports: { skills: createSkillsFoundryPort({ foundry }) } });
+  return { foundry, dispatcher };
+}
+
+test('the skills package under test is the installed package, not a sibling checkout', () => {
+  const resolved = require.resolve('@morpheus/skills/catalog');
+  assert.ok(resolved.startsWith(path.join(ROOT, 'node_modules')), resolved);
+});
+
+test('HTTP door: a cold plain-goal discovery returns the shipped playbooks with a followable route', async () => {
+  const { foundry, dispatcher } = door();
+  const server = await startHttpServer({ dispatcher, authenticateRequest: () => auth });
+  try {
+    const post = (requestId, payload, operation = 'skills.discover') => fetch(`${server.baseUrl}/v1/projects/${auth.projectId}/commands`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ contract: 'runtime.command/1', contractVersion: '1.0.0', projectId: auth.projectId, requestId,
+        operation, payload }),
+    }).then((r) => r.json());
+
+    const timing = await post('cold-1', { goal: 'lengthen an existing story beat by 0.25 seconds' });
+    assert.equal(timing.outcome, 'applied', JSON.stringify(timing.error));
+    const expected = foundry.discoverForGoal({ goal: 'lengthen an existing story beat by 0.25 seconds', projectId: auth.projectId });
+    assert.deepEqual(timing.data.items.map((i) => i.skillId), expected.items.map((i) => i.skillId));
+    assert.equal(timing.data.items[0].skillId, 'storyhouse/manual-timing-edit');
+    const shipped = foundry.getPlaybook('storyhouse/manual-timing-edit');
+    assert.equal(timing.data.items[0].version, shipped.version);
+    assert.equal(timing.data.items[0].releaseDigest, shipped.releaseDigest);
+    assert.ok(timing.data.route?.steps?.length > 0, 'the package route reaches the agent');
+    assert.equal(timing.data.items[0].read.operation, 'skills.read');
+    assert.equal(timing.data.participationConstraints.expandsSpendAuthorization, false);
+
+    const comic = await post('cold-2', { goal: 'fix garbled lettering in a comic speech balloon' });
+    assert.equal(comic.outcome, 'applied');
+    assert.ok(comic.data.items.some((i) => i.skillId === 'storyhouse/comic-composition' || i.skillId === 'storyhouse/review-correction'),
+      JSON.stringify(comic.data.items.map((i) => i.skillId)));
+
+    // Domain filtering is a package feature the door must pass through, not reject.
+    const domain = await post('cold-3', { goal: 'timing', domain: 'story' });
+    assert.equal(domain.outcome, 'applied', JSON.stringify(domain.error));
+    assert.equal(domain.data.filterInterpretation.domainApplied, 'story');
+
+    // The returned read payload works through the same door and serves the pinned release.
+    const read = await post('cold-4', timing.data.items[0].read.payload, timing.data.items[0].read.operation);
+    assert.equal(read.outcome, 'applied', JSON.stringify(read.error));
+    assert.equal(read.data.releaseDigest, shipped.releaseDigest);
+    assert.match(read.data.playbookMarkdown, /duration_source/);
+  } finally {
+    await server.close();
+  }
+});
+
+test('MCP door: a cold agent lists tools, discovers by goal and gets the shipped playbooks', async () => {
+  const { foundry, dispatcher } = door();
+  const host = createMcpHost({ dispatcher, authContext: auth });
+  const init = await host.handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'cold-agent', version: '0' } } });
+  assert.ok(init.result);
+  const tools = await host.handleRpcMessage({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+  const discover = tools.result.tools.find((t) => t.name === 'skills.discover');
+  assert.ok(discover, 'skills.discover is on the public tool list');
+  assert.ok(discover.inputSchema.properties.payload.properties.domain, 'the domain filter is advertised');
+  const reply = await host.handleRpcMessage({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'skills.discover',
+    arguments: { projectId: auth.projectId, payload: { goal: 'compose a lettered comic page', participationProfile: 'hands_on' } } } });
+  const result = reply.result.structuredContent;
+  assert.equal(result.outcome, 'applied', JSON.stringify(result.error));
+  const expected = foundry.discoverForGoal({ goal: 'compose a lettered comic page', participationProfile: 'hands_on', projectId: auth.projectId });
+  assert.deepEqual(result.data.items.map((i) => i.skillId), expected.items.map((i) => i.skillId));
+  assert.equal(result.data.items[0].skillId, 'storyhouse/comic-composition');
+  assert.equal(result.data.participationPolicy.mode, 'hands_on');
+  assert.ok(result.data.route?.steps?.length > 0);
+});

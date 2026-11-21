@@ -1,0 +1,166 @@
+'use strict';
+/**
+ * CallMesh runtime extension `morpheus-seat`: one CallMesh provider driver for a Morpheus agent seat.
+ *
+ * The seat is any command (a BYO agent CLI wrapper, or the synthetic seat used by the conformance tests) that:
+ *   - takes `--turn <n>`, optional `--resume <providerSessionId>`, then `--prompt <text>` on argv;
+ *   - prints one JSON line on stdout: {"text": "...", "session_id": "..."}.
+ * CallMesh owns the OS process (runSupervisedSingleProcess, stop contract, tree cleanup). The same module is used two ways:
+ *   - SDK: the runtime registers `createSeatDriver(api, seat)` on a CallmeshRouter it constructs;
+ *   - CLI: CallMesh's own extension loader loads this folder (CALLMESH_EXTENSIONS_DIR) and `createDriver(api)` reads the
+ *     seat command from MORPHEUS_CALLMESH_SEAT (JSON {executable, args}).
+ * The seat never receives provider keys, DB credentials or runtime state from this driver: env is exactly build.env.
+ */
+const crypto = require('crypto');
+
+const PROVIDER_ID = 'morpheus-seat';
+const DISPLAY_NAME = 'Morpheus Seat';
+
+function parseSeatOutput(stdout) {
+  const lines = String(stdout || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    try {
+      const parsed = JSON.parse(lines[i]);
+      if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') return parsed;
+    } catch {
+      // not the answer line
+    }
+  }
+  return null;
+}
+
+function createSeatDriver(api, seat) {
+  if (!seat || typeof seat.executable !== 'string' || !Array.isArray(seat.args)) {
+    throw new Error('morpheus-seat needs a seat command {executable, args[]}');
+  }
+
+  function resolveCwd(build, turn) {
+    return turn.cwd || build.cd || build.cwd || process.cwd();
+  }
+
+  function command(build, turn, providerSessionId) {
+    const args = seat.args.slice();
+    args.push('--turn', String(turn.turnNumber || 1));
+    if (turn.turnNumber > 1 && providerSessionId) args.push('--resume', providerSessionId);
+    args.push('--prompt', turn.turnNumber > 1 ? turn.userPromptWithMedia : turn.fullPromptEnvelope);
+    return { executable: seat.executable, args, cwd: resolveCwd(build, turn), env: build.env };
+  }
+
+  function run(cmd, build, input) {
+    return api.runSupervisedSingleProcess({
+      executable: cmd.executable,
+      args: cmd.args,
+      cwd: cmd.cwd,
+      env: cmd.env,
+      timeoutMs: build.timeoutMs,
+      signal: input.signal,
+      onStdout: input.onStdoutChunk,
+      onStderr: input.onStderrChunk,
+    });
+  }
+
+  function toResult(build, mode, turn, cmd, proc, providerSessionId) {
+    const parsed = parseSeatOutput(proc.stdout);
+    return {
+      provider: PROVIDER_ID,
+      buildId: build.id,
+      mode,
+      turnNumber: turn.turnNumber,
+      text: parsed ? parsed.text : String(proc.stdout || proc.stderr || '').trim(),
+      rawStdout: proc.stdout,
+      rawStderr: proc.stderr,
+      events: [],
+      providerSessionId,
+      exitCode: proc.exitCode,
+      durationMs: proc.durationMs,
+      processKilled: Boolean(proc.killedCleanly),
+      mediaFiles: turn.mediaFiles,
+      grantedDirs: turn.allowedDirs,
+      commandSpec: { executable: cmd.executable, args: cmd.args, cwd: cmd.cwd },
+    };
+  }
+
+  async function discover() {
+    return { provider: PROVIDER_ID, installed: true, binaryPath: seat.executable, version: 'seat', Platform: process.platform, searchedPaths: [] };
+  }
+
+  return {
+    provider: PROVIDER_ID,
+    displayName: DISPLAY_NAME,
+    confinement: 'folder-only',
+    mcpCapable: false,
+    discover,
+    discoverReadOnly: discover,
+    async install() {
+      return { success: false, output: 'morpheus-seat is supplied by the Morpheus runtime; it is never installed by CallMesh.' };
+    },
+    async update() {
+      return { success: true, alreadyUpToDate: true, output: 'morpheus-seat has no update channel.' };
+    },
+    async checkAuth() {
+      return { authenticated: true, detail: 'The seat carries no provider credential; access is the runtime policy gate.' };
+    },
+    async loginWithBrowser() {
+      return { success: false, output: 'morpheus-seat has no sign-in.' };
+    },
+    deliveryLimit(launcherPath) {
+      return { promptRoute: 'argv', maxArgvChars: process.platform === 'win32' ? 24000 : 120000, systemOnArgv: false, launcherPath };
+    },
+    buildSingleCallCommand(binaryPath, build, turn) {
+      return command(build, Object.assign({}, turn, { turnNumber: 1 }), undefined);
+    },
+    buildConversationalTurnCommand(binaryPath, build, turn, providerSessionId) {
+      return command(build, turn, providerSessionId);
+    },
+    async executeSingleCall(build, turn, input) {
+      const t = Object.assign({}, turn, { turnNumber: 1 });
+      const cmd = command(build, t, undefined);
+      const proc = await run(cmd, build, input);
+      const parsed = parseSeatOutput(proc.stdout);
+      return toResult(build, 'single-call', t, cmd, proc, parsed && parsed.session_id ? parsed.session_id : undefined);
+    },
+    createSession(build) {
+      let providerSessionId = '';
+      let turnCount = 0;
+      let closed = false;
+      const sessionId = PROVIDER_ID + '-session-' + crypto.randomUUID();
+      return {
+        sessionId,
+        provider: PROVIDER_ID,
+        build,
+        getProviderSessionId: () => providerSessionId || undefined,
+        getTurnCount: () => turnCount,
+        hydrateState(id, count) {
+          providerSessionId = id;
+          turnCount = count;
+        },
+        isClosed: () => closed,
+        async sendTurn(turn, input) {
+          if (closed) throw new Error('Conversational session ' + sessionId + ' is already closed.');
+          const cmd = command(build, turn, providerSessionId);
+          const proc = await run(cmd, build, input);
+          const parsed = parseSeatOutput(proc.stdout);
+          if (parsed && parsed.session_id) providerSessionId = parsed.session_id;
+          if (proc.exitCode === 0 && parsed) turnCount++;
+          return toResult(build, 'conversational', turn, cmd, proc, providerSessionId || undefined);
+        },
+        async close() {
+          closed = true;
+        },
+      };
+    },
+  };
+}
+
+function seatFromEnv() {
+  const raw = process.env.MORPHEUS_CALLMESH_SEAT;
+  if (!raw) throw new Error('MORPHEUS_CALLMESH_SEAT is not set; the morpheus-seat extension has no seat command');
+  return JSON.parse(raw);
+}
+
+/** CallMesh's extension loader entry point. */
+function createDriver(api) {
+  return createSeatDriver(api, seatFromEnv());
+}
+
+module.exports = { createDriver, createSeatDriver, parseSeatOutput, PROVIDER_ID };

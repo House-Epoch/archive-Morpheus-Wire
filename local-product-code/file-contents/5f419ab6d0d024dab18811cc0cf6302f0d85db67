@@ -1,0 +1,62 @@
+{
+  "name": "@morpheus/runtime",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Morpheus v2 runtime control plane, 5-schema Supabase baseline migrations, 8-flag policy engine, OTel observability, and encrypted BYO vault.",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "main": "./src/index.mjs",
+  "bin": {
+    "morpheus": "./src/hosts/cli.mjs",
+    "morpheus-mcp": "./src/hosts/stdio.mjs",
+    "morpheus-callmesh": "./src/agent-host/callmesh-operator.mjs",
+    "morpheus-qualify": "./src/qualification/fresh-agent.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./hosts": "./src/hosts/index.mjs",
+    "./concierge": "./src/concierge/index.mjs",
+    "./hooks": "./src/hooks/index.mjs",
+    "./runs": "./src/application/runs/index.mjs",
+    "./context": "./src/context/index.mjs",
+    "./policy": "./src/policy/index.mjs",
+    "./local-story-policy": "./scripts/local-story-policy.mjs",
+    "./policy/flags-engine": "./src/policy/flags-engine.mjs",
+    "./policy/flags-checker": "./src/policy/flags-checker.mjs",
+    "./policy/effect-gateway": "./src/policy/effect-gateway.mjs",
+    "./observability": "./src/observability/trace-and-report.mjs",
+    "./security/byo-vault": "./src/security/byo-vault.mjs",
+    "./security/key-custody": "./src/security/key-custody.mjs",
+    "./adapters/media": "./src/adapters/media.mjs",
+    "./package.json": "./package.json",
+    "./agent-host/callmesh": "./src/agent-host/callmesh-adapter.mjs",
+    "./agent-host/callmesh-operator": "./src/agent-host/callmesh-operator.mjs",
+    "./qualification": "./src/qualification/fresh-agent.mjs",
+    "./qualification/gpt-seat": "./src/qualification/gpt-seat.mjs",
+    "./qualification/gpt-campaign": "./src/qualification/gpt-campaign.mjs",
+    "./qualification/campaign-budget": "./src/qualification/campaign-budget.mjs"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"tests/*.test.mjs\"",
+    "test:offline": "node --test --test-concurrency=1 tests/boundary-lint.test.mjs tests/catalog-handler-alignment.test.mjs tests/release-lock-startup.test.mjs tests/callmesh-port.test.mjs tests/callmesh-operator.test.mjs",
+    "test:db": "node --test tests/db-conformance.test.mjs",
+    "test:policy": "node --test tests/policy-and-outbox.test.mjs",
+    "lint:boundaries": "node src/ci/boundary-lint.mjs --strict-exports --repo .",
+    "verify:release-lock": "node --input-type=module -e \"import('./src/hosts/release-guard.mjs').then(m=>{m.exitOnReleaseLockMismatch();console.log('release lock ok')})\"",
+    "check": "npm run lint:boundaries && npm run verify:release-lock && npm test",
+    "vendor:contracts": "node scripts/vendor-package.mjs ../morpheus-contracts",
+    "vendor:skills": "node scripts/vendor-package.mjs ../morpheus-skills"
+  },
+  "dependencies": {
+    "@morpheus/contracts": "file:vendor/morpheus-contracts-1.0.0.tgz",
+    "postgres": "^4.1.1"
+  },
+  "devDependencies": {
+    "@morpheus/skills": "file:vendor/morpheus-skills-1.1.0.tgz"
+  },
+  "overrides": {
+    "@morpheus/contracts": "$@morpheus/contracts"
+  }
+}

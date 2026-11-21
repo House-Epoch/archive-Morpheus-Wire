@@ -1,0 +1,105 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  validateContract,
+  TIME_ANCHOR_MODES,
+  DURATION_SOURCES,
+  normalizeTimeAnchorMode,
+  validateTimePointSequence,
+  deriveTimePointIntervals,
+  applyDurationEdit,
+  computeInputFingerprint,
+  computeOutputHash,
+  computeOutOfDate,
+} from '../src/index.mjs';
+import { FIXTURE_TIMEPOINT_OPUS, FIXTURE_TIMEPOINT_AUDIO_FIRST } from '../conformance/fixtures.mjs';
+
+function tp(n, seconds, extra = {}) {
+  return {
+    ...FIXTURE_TIMEPOINT_OPUS,
+    tp_id: `tp_${String(n).padStart(4, '0')}`,
+    ordinal: n,
+    duration_seconds: seconds,
+    ...extra,
+  };
+}
+
+test('Dual Time Anchor vocabulary: model_estimate | measured_audio sources and supplied_audio | Generate Audio First modes', () => {
+  assert.deepEqual([...TIME_ANCHOR_MODES], ['opus_context', 'audio_first_tts', 'supplied_audio']);
+  assert.ok(DURATION_SOURCES.includes('model_estimate'));
+  assert.ok(DURATION_SOURCES.includes('measured_audio'));
+  assert.equal(normalizeTimeAnchorMode('generate_audio_first'), 'audio_first_tts');
+  assert.equal(normalizeTimeAnchorMode('supplied_audio'), 'supplied_audio');
+  assert.equal(normalizeTimeAnchorMode('model_estimate'), 'opus_context');
+  // story-atom-two-step lexicon spelling (audio_anchor_mode)
+  assert.equal(normalizeTimeAnchorMode('context_estimated'), 'opus_context');
+  assert.throws(() => normalizeTimeAnchorMode('replicate_audio'), /Unknown time anchor mode/);
+});
+
+test('anchor and duration source must agree: measured_audio only on audio anchors, never a model estimate on an audio anchor', () => {
+  assert.equal(validateContract('story.time_point/1', FIXTURE_TIMEPOINT_OPUS).valid, true);
+  assert.equal(validateContract('story.time_point/1', FIXTURE_TIMEPOINT_AUDIO_FIRST).valid, true);
+
+  const fakeMeasured = { ...FIXTURE_TIMEPOINT_OPUS, duration_source: 'measured_audio' };
+  assert.ok(validateContract('story.time_point/1', fakeMeasured).errors.some((e) => e.jsonPath === '$.duration_source'));
+
+  const estimatedAudio = { ...FIXTURE_TIMEPOINT_AUDIO_FIRST, duration_source: 'model_estimate' };
+  assert.ok(validateContract('story.time_point/1', estimatedAudio).errors.some((e) => e.jsonPath === '$.duration_source'));
+
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(validateContract('story.time_point/1', { ...FIXTURE_TIMEPOINT_OPUS, duration_seconds: bad }).valid, false, String(bad));
+  }
+});
+
+test('tp_0001..tp_NNNN sequence is contiguous, zero-padded, ordinal-aligned and maps to half-open intervals covering [0, total)', () => {
+  const seq = [tp(1, 3.75), tp(2, 2.5), tp(3, 1.25)];
+  assert.deepEqual(validateTimePointSequence(seq), { valid: true, errors: [] });
+  assert.deepEqual(deriveTimePointIntervals(seq), [
+    { tp_id: 'tp_0001', start: 0, end: 3.75 },
+    { tp_id: 'tp_0002', start: 3.75, end: 6.25 },
+    { tp_id: 'tp_0003', start: 6.25, end: 7.5 },
+  ]);
+
+  const gap = [tp(1, 1), tp(3, 1)];
+  assert.equal(validateTimePointSequence(gap).errors[0].code, 'tp_sequence_gap');
+  const unpadded = [{ ...tp(1, 1), tp_id: 'tp_1' }];
+  assert.equal(validateTimePointSequence(unpadded).errors[0].code, 'tp_id_format');
+  const misordered = [{ ...tp(1, 1), ordinal: 2 }];
+  assert.equal(validateTimePointSequence(misordered).errors[0].code, 'tp_ordinal_mismatch');
+  const zero = [tp(1, 0)];
+  assert.equal(validateTimePointSequence(zero).errors[0].code, 'invalid_duration');
+});
+
+test('duration_seconds is mutable in place: edits keep tp_id, re-validate, and flip downstream out_of_date through input_fingerprint', () => {
+  const original = tp(1, 3.75);
+  const shotInput = (t) => ({ tpSpan: [t.tp_id, t.tp_id], duration_seconds: t.duration_seconds, timeAnchorMode: t.timeAnchorMode });
+
+  const stored = {
+    input_fingerprint: computeInputFingerprint(shotInput(original)),
+    output_hash: computeOutputHash(Buffer.from('clip-bytes')),
+  };
+  assert.match(stored.input_fingerprint, /^[a-f0-9]{64}$/);
+  assert.match(stored.output_hash, /^[a-f0-9]{64}$/);
+  assert.equal(computeOutOfDate(stored, computeInputFingerprint(shotInput(original))), false);
+
+  const edited = applyDurationEdit(original, 4.5, 'user_edit');
+  assert.equal(edited.tp_id, original.tp_id);
+  assert.equal(edited.duration_seconds, 4.5);
+  assert.equal(edited.duration_source, 'user_edit');
+  assert.equal(original.duration_seconds, 3.75, 'input record not mutated');
+  assert.equal(validateContract('story.time_point/1', edited).valid, true);
+  assert.equal(computeOutOfDate(stored, computeInputFingerprint(shotInput(edited))), true);
+
+  // key order never changes the fingerprint (RFC 8785)
+  assert.equal(
+    computeInputFingerprint({ a: 1, b: { d: 2, c: 3 } }),
+    computeInputFingerprint({ b: { c: 3, d: 2 }, a: 1 }),
+  );
+
+  assert.throws(() => applyDurationEdit(original, 0, 'user_edit'), /duration_seconds/);
+  assert.throws(() => applyDurationEdit(original, Number.NaN, 'user_edit'), /duration_seconds/);
+  assert.throws(() => applyDurationEdit(FIXTURE_TIMEPOINT_AUDIO_FIRST, 9, 'user_edit'), /audio_anchor_locks_duration/);
+  const remeasured = applyDurationEdit(FIXTURE_TIMEPOINT_AUDIO_FIRST, 4.4, 'measured_audio');
+  assert.equal(remeasured.duration_seconds, 4.4);
+  assert.throws(() => applyDurationEdit(original, 2, 'measured_audio'), /measured_audio/);
+});

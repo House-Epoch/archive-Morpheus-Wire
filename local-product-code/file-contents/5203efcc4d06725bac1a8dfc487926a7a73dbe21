@@ -1,0 +1,52 @@
+-- Durable surgical-repair queue and audit record.
+-- Stores only the affected graph fragment, never source documents or credentials.
+
+CREATE TABLE repairs (
+    id                  UUID PRIMARY KEY,
+    job_id              UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    phase               TEXT NOT NULL CHECK (btrim(phase) <> ''),
+    node_key            TEXT,
+    field_path          TEXT,
+    scope               TEXT NOT NULL CHECK (scope IN ('field', 'node')),
+    status              TEXT NOT NULL DEFAULT 'queued'
+                            CHECK (status IN ('queued', 'running', 'completed', 'failed')),
+    validation_error    TEXT NOT NULL CHECK (btrim(validation_error) <> ''),
+    error_fingerprint   TEXT NOT NULL CHECK (btrim(error_fingerprint) <> ''),
+    original_json       JSONB,
+    replacement_json    JSONB,
+    attempts            INT NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    agent_run_id        UUID REFERENCES agent_runs(id) ON DELETE SET NULL,
+    failure_error       TEXT,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at          TIMESTAMPTZ,
+    completed_at        TIMESTAMPTZ,
+    failed_at           TIMESTAMPTZ,
+    CHECK (node_key IS NULL OR btrim(node_key) <> ''),
+    CHECK (field_path IS NULL OR btrim(field_path) <> '')
+);
+
+-- PostgreSQL UNIQUE treats NULLs as distinct. Coalescing optional coordinates
+-- makes repeated detection of the same repair idempotent under concurrency.
+CREATE UNIQUE INDEX uq_repairs_identity
+    ON repairs (
+        job_id,
+        phase,
+        (COALESCE(node_key, '')),
+        (COALESCE(field_path, '')),
+        error_fingerprint
+    );
+
+CREATE INDEX idx_repairs_pending
+    ON repairs (created_at, id)
+    WHERE status = 'queued';
+
+CREATE INDEX idx_repairs_job
+    ON repairs (job_id, created_at, id);
+
+CREATE INDEX idx_repairs_agent_run
+    ON repairs (agent_run_id)
+    WHERE agent_run_id IS NOT NULL;
+
+CREATE TRIGGER repairs_touch BEFORE UPDATE ON repairs
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();

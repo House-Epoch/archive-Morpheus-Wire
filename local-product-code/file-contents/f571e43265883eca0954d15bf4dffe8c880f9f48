@@ -1,0 +1,346 @@
+package com.storyatom.api
+
+import com.storyatom.config.StoryAtomConfig
+import com.storyatom.db.GraphRepository
+import com.storyatom.db.JobRepository
+import com.storyatom.db.SourceRepository
+import com.storyatom.domain.JobStatus
+import com.storyatom.extract.SourceExtractor
+import com.storyatom.extract.SourceGridNormalizer
+import com.storyatom.pipeline.PipelineOrchestrator
+import com.storyatom.showcase.WikiBuilder
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.PartData
+import io.ktor.http.content.forEachPart
+import io.ktor.server.application.Application
+import io.ktor.server.application.call
+import io.ktor.server.request.receive
+import io.ktor.server.request.receiveMultipart
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
+import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.core.readBytes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import java.io.File
+import java.util.UUID
+
+fun Application.configureRoutes(
+    config: StoryAtomConfig,
+    jobs: JobRepository,
+    sources: SourceRepository,
+    graph: GraphRepository,
+    pipeline: PipelineOrchestrator,
+    scope: CoroutineScope,
+) {
+    val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    val uploadRoot = File(config.uploadDir).also { it.mkdirs() }
+
+    routing {
+        get("/health") {
+            call.respond(
+                HealthResponse(
+                    status = "ok",
+                    model = config.xai.model,
+                ),
+            )
+        }
+
+        get("/") {
+            call.respondText(ContentType.Text.Html) {
+                """
+                <!doctype html>
+                <html><head><meta charset="utf-8"><title>Story Atom</title>
+                <style>
+                  body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;background:#0b0f14;color:#e7eef7}
+                  h1{font-weight:600} label{display:block;margin:.75rem 0 .25rem}
+                  input,textarea,button{width:100%;padding:.6rem;border-radius:8px;border:1px solid #2a3544;background:#121a24;color:#e7eef7}
+                  button{background:#3b82f6;border:none;font-weight:600;cursor:pointer;margin-top:1rem}
+                  .hint{color:#8aa0b8;font-size:.9rem}
+                  code{background:#121a24;padding:.1rem .3rem;border-radius:4px}
+                </style></head>
+                <body>
+                  <h1>Story Atom</h1>
+                  <p class="hint">Webhook-ready form → multi-wave Grok ${config.xai.model} story graph pipeline.</p>
+                  <form action="/v1/jobs" method="post" enctype="multipart/form-data">
+                    <label>Title</label>
+                    <input name="title" placeholder="Optional project title"/>
+                    <label>Story text</label>
+                    <textarea name="text" rows="12" placeholder="Paste story / script / treatment…"></textarea>
+                    <label>File (.txt .md .docx)</label>
+                    <input type="file" name="file" accept=".txt,.md,.markdown,.docx,.json"/>
+                    <label>Webhook URL</label>
+                    <input name="webhook_url" placeholder="https://your.app/hooks/storyatom"/>
+                    <label><input type="checkbox" name="auto_approve" value="true" checked style="width:auto"/> Auto-approve entities</label>
+                    <button type="submit">Build graph</button>
+                  </form>
+                  <p class="hint">API: <code>POST /v1/jobs</code> · <code>GET /v1/jobs/{id}</code> · <code>GET /v1/jobs/{id}/graph</code> · <code>GET /v1/jobs/{id}/wiki</code></p>
+                </body></html>
+                """.trimIndent()
+            }
+        }
+
+        route("/v1") {
+            get("/jobs") {
+                val list = jobs.list().map {
+                    JobStatusResponse(
+                        job_id = it.id.toString(),
+                        title = it.title,
+                        status = it.status.db(),
+                        phase = it.phase,
+                        progress_pct = it.progressPct,
+                        error_message = it.errorMessage,
+                        auto_approve = it.autoApprove,
+                        webhook_url = it.webhookUrl,
+                        showcase = it.showcase,
+                        usage_report = it.usageReport,
+                    )
+                }
+                call.respond(JobListResponse(list))
+            }
+
+            post("/jobs") {
+                val contentType = call.request.headers["Content-Type"].orEmpty()
+                val texts = mutableListOf<String>()
+                var title: String? = null
+                var webhookUrl: String? = null
+                var autoApprove = config.autoApprove
+                val savedFiles = mutableListOf<Triple<String?, String?, ByteArray>>()
+
+                if (contentType.contains("multipart", ignoreCase = true)) {
+                    val multipart = call.receiveMultipart()
+                    multipart.forEachPart { part ->
+                        when (part) {
+                            is PartData.FormItem -> {
+                                when (part.name) {
+                                    "title" -> title = part.value.trim().ifBlank { null }
+                                    "text" -> if (part.value.isNotBlank()) texts += part.value
+                                    "webhook_url" -> webhookUrl = part.value.trim().ifBlank { null }
+                                    "auto_approve" -> autoApprove = part.value.equals("true", true) ||
+                                        part.value.equals("on", true) || part.value == "1"
+                                }
+                            }
+                            is PartData.FileItem -> {
+                                val bytes = part.provider().readRemaining().readBytes()
+                                if (bytes.isNotEmpty()) {
+                                    savedFiles += Triple(part.originalFileName, part.contentType?.toString(), bytes)
+                                }
+                            }
+                            else -> Unit
+                        }
+                        part.dispose()
+                    }
+                } else if (contentType.contains("json", ignoreCase = true)) {
+                    val body = json.decodeFromString(FormMeta.serializer(), call.receiveText())
+                    title = body.title
+                    webhookUrl = body.webhook_url
+                    autoApprove = body.auto_approve ?: config.autoApprove
+                    if (!body.text.isNullOrBlank()) texts += body.text
+                } else {
+                    val body = call.receiveText()
+                    if (body.isNotBlank()) texts += body
+                }
+
+                for ((name, ct, bytes) in savedFiles) {
+                    val extracted = SourceExtractor.extract(bytes, name, ct)
+                    if (extracted.text.isNotBlank()) texts += extracted.text
+                    val dir = File(uploadRoot, UUID.randomUUID().toString()).also { it.mkdirs() }
+                    File(dir, name ?: "upload.bin").writeBytes(bytes)
+                }
+
+                val combined = texts.joinToString("\n\n").trim()
+                if (combined.isBlank()) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("empty_source", "Provide text and/or a file"))
+                    return@post
+                }
+
+                val jobId = jobs.create(
+                    title = title,
+                    webhookUrl = webhookUrl,
+                    webhookSecret = config.webhookSecret.ifBlank { null },
+                    autoApprove = autoApprove,
+                    options = buildJsonObject { put("source_chars", combined.length) },
+                )
+
+                sources.saveDocument(jobId, filename = title ?: "inline", contentType = "text/plain", text = combined, byteSize = combined.toByteArray().size)
+                sources.saveGrid(jobId, SourceGridNormalizer.normalize(combined))
+
+                scope.launch(Dispatchers.Default) {
+                    pipeline.runJob(jobId)
+                }
+
+                val acceptsHtml = call.request.headers["Accept"].orEmpty().contains("text/html")
+                if (acceptsHtml && contentType.contains("multipart")) {
+                    call.respondText(ContentType.Text.Html) {
+                        """
+                        <!doctype html><html><body style="font-family:system-ui;background:#0b0f14;color:#e7eef7;padding:2rem">
+                        <h2>Job queued</h2>
+                        <p>id: <code>$jobId</code></p>
+                        <p><a style="color:#60a5fa" href="/v1/jobs/$jobId">Status</a> ·
+                           <a style="color:#60a5fa" href="/v1/jobs/$jobId/graph">Graph</a> ·
+                           <a style="color:#60a5fa" href="/v1/jobs/$jobId/wiki">Wiki</a></p>
+                        <script>setTimeout(()=>location.href='/v1/jobs/$jobId',1500)</script>
+                        </body></html>
+                        """.trimIndent()
+                    }
+                } else {
+                    call.respond(
+                        HttpStatusCode.Accepted,
+                        CreateJobResponse(
+                            job_id = jobId.toString(),
+                            status = JobStatus.QUEUED.db(),
+                            message = "Pipeline started",
+                        ),
+                    )
+                }
+            }
+
+            get("/jobs/{id}") {
+                val id = call.uuidParam("id") ?: return@get
+                val job = jobs.get(id)
+                if (job == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("not_found"))
+                    return@get
+                }
+                val body = JobStatusResponse(
+                    job_id = job.id.toString(),
+                    title = job.title,
+                    status = job.status.db(),
+                    phase = job.phase,
+                    progress_pct = job.progressPct,
+                    error_message = job.errorMessage,
+                    auto_approve = job.autoApprove,
+                    webhook_url = job.webhookUrl,
+                    showcase = job.showcase,
+                    usage_report = job.usageReport,
+                )
+                if (call.request.headers["Accept"].orEmpty().contains("text/html")) {
+                    call.respondText(ContentType.Text.Html) {
+                        """
+                        <!doctype html><html><body style="font-family:system-ui;background:#0b0f14;color:#e7eef7;padding:2rem">
+                        <h2>${job.title ?: "Job"}</h2>
+                        <pre>${json.encodeToString(JobStatusResponse.serializer(), body)}</pre>
+                        <p><a style="color:#60a5fa" href="/v1/jobs/${job.id}/graph">Graph</a> ·
+                           <a style="color:#60a5fa" href="/v1/jobs/${job.id}/wiki">Wiki</a> ·
+                           <a style="color:#60a5fa" href="/v1/jobs/${job.id}/showcase">Showcase</a></p>
+                        ${if (job.status != JobStatus.COMPLETED && job.status != JobStatus.FAILED)
+                            "<meta http-equiv='refresh' content='3'>" else ""}
+                        </body></html>
+                        """.trimIndent()
+                    }
+                } else {
+                    call.respond(body)
+                }
+            }
+
+            get("/jobs/{id}/graph") {
+                val id = call.uuidParam("id") ?: return@get
+                val job = jobs.get(id)
+                if (job == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("not_found"))
+                    return@get
+                }
+                call.respond(graph.snapshot(id, job.status.db(), sources.lineCount(id)))
+            }
+
+            get("/jobs/{id}/wiki") {
+                val id = call.uuidParam("id") ?: return@get
+                if (jobs.get(id) == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("not_found"))
+                    return@get
+                }
+                call.respond(WikiBuilder.build(id, jobs, graph))
+            }
+
+            get("/jobs/{id}/showcase") {
+                val id = call.uuidParam("id") ?: return@get
+                val job = jobs.get(id)
+                if (job == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("not_found"))
+                    return@get
+                }
+                call.respond(job.showcase ?: JsonObject(emptyMap()))
+            }
+
+            get("/jobs/{id}/usage") {
+                val id = call.uuidParam("id") ?: return@get
+                val job = jobs.get(id)
+                if (job == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("not_found"))
+                    return@get
+                }
+                call.respond(job.usageReport ?: JsonObject(emptyMap()))
+            }
+
+            post("/jobs/{id}/approve") {
+                val id = call.uuidParam("id") ?: return@post
+                val job = jobs.get(id)
+                if (job == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("not_found"))
+                    return@post
+                }
+                if (job.status != JobStatus.AWAITING_ENTITY_APPROVAL) {
+                    call.respond(
+                        HttpStatusCode.Conflict,
+                        ErrorResponse("not_awaiting_approval", "Current status=${job.status.db()}"),
+                    )
+                    return@post
+                }
+                val body = runCatching { call.receive<ApproveRequest>() }.getOrDefault(ApproveRequest())
+                pipeline.signalApproval(id, body.approved)
+                call.respond(
+                    ApproveResponse(
+                        job_id = id.toString(),
+                        status = if (body.approved) "approved" else "rejected",
+                        message = body.notes ?: "",
+                    ),
+                )
+            }
+
+            post("/jobs/{id}/dirty") {
+                val id = call.uuidParam("id") ?: return@post
+                if (jobs.get(id) == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("not_found"))
+                    return@post
+                }
+                val body = call.receive<DirtyRequest>()
+                graph.markDirtyAndPropagate(id, body.node_key, body.reason)
+                call.respond(buildJsonObject {
+                    put("ok", true)
+                    put("node_key", body.node_key)
+                })
+            }
+
+            // Echo endpoint for local webhook testing
+            post("/hooks/echo") {
+                val text = call.receiveText()
+                call.application.environment.log.info("Webhook echo: {}", text.take(500))
+                call.respond(buildJsonObject {
+                    put("received", true)
+                    put("bytes", text.length)
+                })
+            }
+        }
+    }
+}
+
+private suspend fun io.ktor.server.application.ApplicationCall.uuidParam(name: String): UUID? {
+    val raw = parameters[name]
+    return try {
+        UUID.fromString(raw)
+    } catch (_: Exception) {
+        respond(HttpStatusCode.BadRequest, ErrorResponse("invalid_id", raw))
+        null
+    }
+}

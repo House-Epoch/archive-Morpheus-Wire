@@ -1,0 +1,266 @@
+package com.storyatom.db
+
+import com.storyatom.domain.DirtyPropagation
+import com.storyatom.domain.EdgeKind
+import com.storyatom.domain.GraphEdgeView
+import com.storyatom.domain.GraphNodeView
+import com.storyatom.domain.GraphSnapshot
+import com.storyatom.domain.GraphStats
+import com.storyatom.domain.NodeType
+import com.storyatom.llm.NodeTokenShare
+import com.storyatom.llm.TokenCalculator
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.and
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
+import org.slf4j.LoggerFactory
+import java.util.UUID
+
+class GraphRepository(
+    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+) {
+    private val log = LoggerFactory.getLogger(GraphRepository::class.java)
+
+    fun upsertNode(
+        jobId: UUID,
+        nodeKey: String,
+        type: NodeType,
+        label: String?,
+        payload: JsonObject,
+        inferred: Boolean = false,
+        markDirty: Boolean = false,
+        usage: NodeTokenShare? = null,
+    ) = transaction {
+        val existing = GraphNodesTable.selectAll()
+            .where { (GraphNodesTable.jobId eq jobId) and (GraphNodesTable.nodeKey eq nodeKey) }
+            .singleOrNull()
+        val now = nowTz()
+        val payloadTokens = TokenCalculator.count(payload.toString())
+        val share = usage ?: NodeTokenShare(
+            inputTokensApi = 0,
+            outputTokensApi = 0,
+            inputTokensEst = 0,
+            outputTokensEst = payloadTokens,
+            agentRole = null,
+            agentRunId = null,
+            mechanical = true,
+        )
+        val usageMeta = buildJsonObject {
+            put("calculator", share.calculator)
+            put("payload_tokens_est", payloadTokens)
+            put("share_index", share.shareIndex)
+            put("share_of", share.shareOf)
+            put("mechanical", share.mechanical)
+            put("input_tokens", share.inputTokensApi.takeIf { it > 0 } ?: share.inputTokensEst)
+            put("output_tokens", share.outputTokensApi.takeIf { it > 0 } ?: share.outputTokensEst)
+        }
+
+        log.info(
+            "node.usage job={} key={} type={} in_api={} out_api={} in_est={} out_est={} payload_est={} role={} run={} share={}/{}",
+            jobId, nodeKey, type.db(),
+            share.inputTokensApi, share.outputTokensApi,
+            share.inputTokensEst, share.outputTokensEst,
+            payloadTokens, share.agentRole, share.agentRunId,
+            share.shareIndex + 1, share.shareOf,
+        )
+
+        if (existing == null) {
+            GraphNodesTable.insert {
+                it[id] = UUID.randomUUID()
+                it[GraphNodesTable.jobId] = jobId
+                it[GraphNodesTable.nodeKey] = nodeKey
+                it[GraphNodesTable.type] = type.db()
+                it[GraphNodesTable.label] = label
+                it[GraphNodesTable.payload] = payload
+                it[dirty] = markDirty
+                it[GraphNodesTable.inferred] = inferred
+                it[version] = 1
+                it[inputTokensApi] = share.inputTokensApi
+                it[outputTokensApi] = share.outputTokensApi
+                it[inputTokensEst] = share.inputTokensEst
+                it[outputTokensEst] = share.outputTokensEst
+                it[agentRole] = share.agentRole
+                it[agentRunId] = share.agentRunId
+                it[GraphNodesTable.usageMeta] = usageMeta
+                it[createdAt] = now
+                it[updatedAt] = now
+            }
+        } else {
+            GraphNodesTable.update({
+                (GraphNodesTable.jobId eq jobId) and (GraphNodesTable.nodeKey eq nodeKey)
+            }) {
+                it[GraphNodesTable.label] = label
+                it[GraphNodesTable.payload] = payload
+                it[GraphNodesTable.inferred] = inferred
+                it[dirty] = markDirty
+                it[version] = existing[GraphNodesTable.version] + 1
+                it[inputTokensApi] = share.inputTokensApi
+                it[outputTokensApi] = share.outputTokensApi
+                it[inputTokensEst] = share.inputTokensEst
+                it[outputTokensEst] = share.outputTokensEst
+                it[agentRole] = share.agentRole
+                it[agentRunId] = share.agentRunId
+                it[GraphNodesTable.usageMeta] = usageMeta
+                it[updatedAt] = now
+            }
+        }
+    }
+
+    fun upsertEdge(
+        jobId: UUID,
+        fromKey: String,
+        toKey: String,
+        kind: EdgeKind,
+        meta: JsonObject = JsonObject(emptyMap()),
+    ) = transaction {
+        val exists = GraphEdgesTable.selectAll().where {
+            (GraphEdgesTable.jobId eq jobId) and
+                (GraphEdgesTable.fromKey eq fromKey) and
+                (GraphEdgesTable.toKey eq toKey) and
+                (GraphEdgesTable.kind eq kind.db())
+        }.count() > 0
+        if (!exists) {
+            GraphEdgesTable.insert {
+                it[id] = UUID.randomUUID()
+                it[GraphEdgesTable.jobId] = jobId
+                it[GraphEdgesTable.fromKey] = fromKey
+                it[GraphEdgesTable.toKey] = toKey
+                it[GraphEdgesTable.kind] = kind.db()
+                it[GraphEdgesTable.meta] = meta
+                it[createdAt] = nowTz()
+            }
+        }
+    }
+
+    fun nodesByType(jobId: UUID, type: NodeType): List<GraphNodeView> = transaction {
+        GraphNodesTable.selectAll()
+            .where { (GraphNodesTable.jobId eq jobId) and (GraphNodesTable.type eq type.db()) }
+            .map { toView(it) }
+    }
+
+    fun allNodes(jobId: UUID): List<GraphNodeView> = transaction {
+        GraphNodesTable.selectAll()
+            .where { GraphNodesTable.jobId eq jobId }
+            .map { toView(it) }
+    }
+
+    fun allEdges(jobId: UUID): List<GraphEdgeView> = transaction {
+        GraphEdgesTable.selectAll()
+            .where { GraphEdgesTable.jobId eq jobId }
+            .map {
+                GraphEdgeView(
+                    from = it[GraphEdgesTable.fromKey],
+                    to = it[GraphEdgesTable.toKey],
+                    kind = it[GraphEdgesTable.kind],
+                    meta = it[GraphEdgesTable.meta],
+                )
+            }
+    }
+
+    fun snapshot(jobId: UUID, status: String, sourceLineCount: Int): GraphSnapshot {
+        val nodes = allNodes(jobId)
+        val edges = allEdges(jobId)
+        return GraphSnapshot(
+            job_id = jobId.toString(),
+            status = status,
+            nodes = nodes,
+            edges = edges,
+            source_line_count = sourceLineCount,
+        )
+    }
+
+    fun stats(jobId: UUID): GraphStats {
+        val nodes = allNodes(jobId)
+        val edges = allEdges(jobId)
+        return GraphStats(
+            nodes = nodes.size,
+            edges = edges.size,
+            by_type = nodes.groupingBy { it.type }.eachCount(),
+        )
+    }
+
+    fun markDirtyAndPropagate(jobId: UUID, nodeKey: String, reason: String) = transaction {
+        val node = GraphNodesTable.selectAll()
+            .where { (GraphNodesTable.jobId eq jobId) and (GraphNodesTable.nodeKey eq nodeKey) }
+            .singleOrNull() ?: return@transaction
+
+        GraphNodesTable.update({
+            (GraphNodesTable.jobId eq jobId) and (GraphNodesTable.nodeKey eq nodeKey)
+        }) {
+            it[dirty] = true
+            it[updatedAt] = nowTz()
+        }
+        DirtyQueueTable.insert {
+            it[DirtyQueueTable.jobId] = jobId
+            it[DirtyQueueTable.nodeKey] = nodeKey
+            it[DirtyQueueTable.reason] = reason
+            it[enqueuedAt] = nowTz()
+        }
+
+        val rootType = NodeType.fromDb(node[GraphNodesTable.type])
+        val descendantTypes = expandDescendants(rootType)
+        if (descendantTypes.isEmpty()) return@transaction
+
+        val candidates = GraphNodesTable.selectAll()
+            .where { GraphNodesTable.jobId eq jobId }
+            .filter { NodeType.fromDb(it[GraphNodesTable.type]) in descendantTypes }
+
+        for (c in candidates) {
+            val key = c[GraphNodesTable.nodeKey]
+            GraphNodesTable.update({
+                (GraphNodesTable.jobId eq jobId) and (GraphNodesTable.nodeKey eq key)
+            }) {
+                it[dirty] = true
+                it[updatedAt] = nowTz()
+            }
+            DirtyQueueTable.insert {
+                it[DirtyQueueTable.jobId] = jobId
+                it[DirtyQueueTable.nodeKey] = key
+                it[DirtyQueueTable.reason] = "propagated_from:$nodeKey"
+                it[enqueuedAt] = nowTz()
+            }
+            upsertEdge(jobId, nodeKey, key, EdgeKind.DIRTY_DEPENDS)
+        }
+    }
+
+    private fun expandDescendants(root: NodeType): Set<NodeType> {
+        val out = mutableSetOf<NodeType>()
+        val queue = ArrayDeque<NodeType>()
+        queue.addAll(DirtyPropagation.children[root].orEmpty())
+        while (queue.isNotEmpty()) {
+            val t = queue.removeFirst()
+            if (out.add(t)) {
+                queue.addAll(DirtyPropagation.children[t].orEmpty())
+            }
+        }
+        return out
+    }
+
+    fun toPayload(value: Any): JsonObject =
+        json.encodeToJsonElement(value).jsonObject
+
+    private fun toView(row: org.jetbrains.exposed.sql.ResultRow): GraphNodeView =
+        GraphNodeView(
+            key = row[GraphNodesTable.nodeKey],
+            type = row[GraphNodesTable.type],
+            label = row[GraphNodesTable.label],
+            dirty = row[GraphNodesTable.dirty],
+            inferred = row[GraphNodesTable.inferred],
+            payload = row[GraphNodesTable.payload],
+            input_tokens_api = row[GraphNodesTable.inputTokensApi],
+            output_tokens_api = row[GraphNodesTable.outputTokensApi],
+            input_tokens_est = row[GraphNodesTable.inputTokensEst],
+            output_tokens_est = row[GraphNodesTable.outputTokensEst],
+            agent_role = row[GraphNodesTable.agentRole],
+            agent_run_id = row[GraphNodesTable.agentRunId]?.toString(),
+            usage_meta = row[GraphNodesTable.usageMeta],
+        )
+}

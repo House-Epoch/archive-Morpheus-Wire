@@ -1,0 +1,245 @@
+// Root-cause regression for the two failed live Seedance clips (2026-11-17):
+//   1. speech started 1.76s / 2.12s late against a source line measured at 0.00-0.84s;
+//   2. the worker travelled screen-left while the intent was left -> right.
+// Compile defects fixed here: the request only gave the model the whole TimePoint
+// window ("anchor for 0s-4.064s") instead of the measured speech cue, and it never
+// carried camera-relative screen direction, so a tracking previs guide or a free
+// model choice could invert travel. Post-generation checks now fail explicitly.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { compileShotPacket } from '../src/application/shot-packet/compiler.mjs';
+import { sha256Hex } from '../src/application/references/exif-and-stapling.mjs';
+import {
+  checkSpeechOnset,
+  checkScreenDirection,
+  measureColorSubjectTrackWithFfmpeg,
+} from '../src/application/review/perceivable.mjs';
+
+const ENT_WORKER = 'ent_worker_01';
+
+function ref(role, assetId, displayLabel, extra = {}) {
+  return {
+    role, assetId, displayLabel,
+    cleanOriginalSha256: sha256Hex(`${assetId}:clean`),
+    derivativeSha256: sha256Hex(`${assetId}:deriv`),
+    exifOrientation: 1,
+    url: `https://assets.local/${assetId}.bin`,
+    ...extra,
+  };
+}
+
+function spatialReport(subjectTracks) {
+  return {
+    ok: true, passed: true,
+    static: { passed: true }, sampled_state: { passed: true },
+    rendered: { passed: true, hasEvidence: true, frameCount: 48, subjectInFramePct: 90, deadFrames: 0, subjectTracks },
+    subjectInFramePct: 90, deadFrames: 0,
+  };
+}
+
+const gateTp = [{
+  tp_id: 'tp_0001', ordinal: 1, duration_seconds: 4.064,
+  action_summary: 'The worker crosses the floodgate bay and points at the open gate.',
+  dialogue: [{ speaker_entity_id: ENT_WORKER, delivery_mode: 'physically_spoken', text: 'The gate is open.' }],
+}];
+
+function gateInput(overrides = {}) {
+  return {
+    projectId: 'proj_gate', outputWorkspaceId: 'ws_gate', shotId: 'shot_gate',
+    medium: 'film_cut', method: 'previs_video_guided', timeAnchorMode: 'supplied_audio',
+    timePoints: gateTp,
+    entityBindings: [{ entityId: ENT_WORKER, displayLabel: 'Worker', kind: 'character', referenceRoleUsed: 'character_sheet' }],
+    suppliedAudioAnchors: {
+      tp_0001: {
+        audio_anchor_asset_id: 'line_audio', duration_seconds: 4.064, url: 'https://assets.local/line.wav',
+        sha256: sha256Hex('line'),
+        // Measured on the anchor bytes by local ASR (word timestamps), relative to the anchor start.
+        speechSegments: [{ start: 0.0, end: 0.84, text: 'The gate is open.', source: 'asr_word_timestamps' }],
+      },
+    },
+    references: [
+      ref('location_reference', 'loc_bay', 'Floodgate Bay', { actorFree: true }),
+      ref('character_sheet', 'sheet_worker', 'Worker'),
+      ref('previs_video', 'previs_gate', 'Previs Pass'),
+      ref('style_sheet', 'style_gate', 'Style'),
+    ],
+    movements: [{ subject: 'Worker', manner: 'walks', screen_direction: 'left_to_right' }],
+    spatialCheckReport: spatialReport([{ subject: 'Worker', samples: [{ t: 0, x: 0.2 }, { t: 2, x: 0.5 }, { t: 4, x: 0.8 }] }]),
+    actionProse: 'The worker crosses the bay and points at the gate.',
+    ...overrides,
+  };
+}
+
+describe('v2 speech cue + screen direction compile (live clip root cause)', () => {
+  it('compiles the measured speech cue (onset at the first frame), not only the TimePoint window', async () => {
+    const out = await compileShotPacket(gateInput());
+    const prompt = out.dispatchManifest.video.payload.prompt;
+    assert.deepEqual(out.speechCues, [{
+      tp_id: 'tp_0001', speaker: 'Worker', text: 'The gate is open.', start: 0, end: 0.84,
+      alignment: 'aligned', source: 'asr_word_timestamps', audioOrdinal: '@audio1',
+    }]);
+    assert.equal(out.speechCueStatus, 'aligned');
+    assert.match(prompt, /Speech cue: Worker says "The gate is open\." from 0s to 0\.84s/);
+    assert.match(prompt, /starts on the first frame with no pause before it/);
+    // The whole-window phrasing that let the model drift the line is gone for measured cues.
+    assert.doesNotMatch(prompt, /timing anchor for 0s–4\.064s/);
+    assert.equal(out.shotPacket.contract, 'media.shot_packet/1');
+  });
+
+  it('places a cue at its true offset inside a multi-TimePoint shot (anchor matched by TimePoint, not index)', async () => {
+    const out = await compileShotPacket(gateInput({
+      timePoints: [
+        { tp_id: 'tp_0001', ordinal: 1, duration_seconds: 1.5, action_summary: 'The worker enters the bay.', dialogue: [] },
+        { ...gateTp[0], tp_id: 'tp_0002', ordinal: 2, duration_seconds: 2.5 },
+      ],
+      suppliedAudioAnchors: {
+        tp_0001: { audio_anchor_asset_id: 'amb_audio', duration_seconds: 1.5, url: 'https://assets.local/amb.wav', sha256: sha256Hex('amb'), speechSegments: [] },
+        tp_0002: { audio_anchor_asset_id: 'line_audio', duration_seconds: 2.5, url: 'https://assets.local/line.wav', sha256: sha256Hex('line'),
+          speechSegments: [{ start: 0.1, end: 0.94, text: 'The gate is open.', source: 'asr_word_timestamps' }] },
+      },
+    }));
+    assert.equal(out.speechCues.length, 1);
+    assert.equal(out.speechCues[0].start, 1.6);
+    assert.equal(out.speechCues[0].end, 2.44);
+    assert.equal(out.speechCues[0].audioOrdinal, '@audio2');
+    assert.match(out.dispatchManifest.video.payload.prompt, /from 1\.6s to 2\.44s/);
+  });
+
+  it('marks unmeasured dialogue timing unresolved instead of inventing an onset', async () => {
+    const input = gateInput();
+    delete input.suppliedAudioAnchors.tp_0001.speechSegments;
+    const out = await compileShotPacket(input);
+    assert.deepEqual(out.speechCues, []);
+    assert.equal(out.speechCueStatus, 'unresolved');
+    assert.ok(out.conflictAlerts.some((a) => a.code === 'speech_cue_unmeasured'));
+    assert.doesNotMatch(out.dispatchManifest.video.payload.prompt, /Speech cue:/);
+  });
+
+  it('states camera-relative screen direction from the previs subject track', async () => {
+    const out = await compileShotPacket(gateInput());
+    assert.deepEqual(out.screenDirections, [{
+      subject: 'Worker', direction: 'left_to_right', fromX: 0.2, toX: 0.8, source: 'previs_subject_track',
+    }]);
+    const prompt = out.dispatchManifest.video.payload.prompt;
+    assert.match(prompt, /Screen direction \(locked\): Worker moves from screen left \(about 20% across\) to screen right \(about 80% across\)/);
+    assert.match(prompt, /never mirror the frame or reverse this travel/);
+  });
+
+  it('blocks a previs guide whose camera tracks the subject so it never crosses the frame (second live clip)', async () => {
+    await assert.rejects(
+      compileShotPacket(gateInput({
+        spatialCheckReport: spatialReport([{ subject: 'Worker', samples: [{ t: 0, x: 0.26 }, { t: 4, x: 0.22 }] }]),
+      })),
+      (err) => err.code === 'previs_screen_direction_mismatch' && /left_to_right/.test(err.message),
+    );
+  });
+
+  it('blocks a previs guide that travels opposite to the authored direction (first live clip)', async () => {
+    await assert.rejects(
+      compileShotPacket(gateInput({
+        spatialCheckReport: spatialReport([{ subject: 'Worker', samples: [{ t: 0, x: 0.6 }, { t: 4, x: 0.36 }] }]),
+      })),
+      (err) => err.code === 'previs_screen_direction_mismatch',
+    );
+  });
+});
+
+describe('v2 post-generation speech onset + direction checks', () => {
+  it('fails a clip whose line starts 1.76s late against its cue and passes an on-cue clip', () => {
+    const cues = [{ text: 'The gate is open.', start: 0, end: 0.84 }];
+    const late = checkSpeechOnset({ cues, words: [
+      { word: 'The', start: 1.76, end: 1.9 }, { word: 'gate', start: 1.9, end: 2.1 },
+      { word: 'is', start: 2.1, end: 2.2 }, { word: 'open.', start: 2.2, end: 2.6 }] });
+    assert.equal(late.status, 'fail');
+    assert.equal(late.issue_type, 'speech_onset_drift');
+    assert.equal(late.cues[0].onsetDeltaSeconds, 1.76);
+    const onCue = checkSpeechOnset({ cues, words: [
+      { word: 'The', start: 0.05, end: 0.2 }, { word: 'gate', start: 0.2, end: 0.4 },
+      { word: 'is', start: 0.4, end: 0.5 }, { word: 'open', start: 0.5, end: 0.84 }] });
+    assert.equal(onCue.status, 'pass');
+    const missing = checkSpeechOnset({ cues, words: [] });
+    assert.equal(missing.status, 'fail');
+    assert.equal(missing.issue_type, 'dialogue_gap');
+    assert.equal(checkSpeechOnset({ cues: [], words: [] }).status, 'not_run');
+  });
+
+  it('fails reversed or static travel and passes the intended crossing', () => {
+    const expected = { subject: 'Worker', direction: 'left_to_right' };
+    // Live measurements on the 428-pixel decode: 257.45 -> 156.22 and 112.51 -> 79.26.
+    const first = checkScreenDirection({ expected, track: [{ t: 0, x: 257.45 / 428 }, { t: 4, x: 156.22 / 428 }] });
+    assert.equal(first.status, 'fail');
+    assert.equal(first.observed, 'right_to_left');
+    const second = checkScreenDirection({ expected, track: [{ t: 0, x: 112.51 / 428 }, { t: 4, x: 79.26 / 428 }] });
+    assert.equal(second.status, 'fail');
+    const ok = checkScreenDirection({ expected, track: [{ t: 0, x: 0.2 }, { t: 4, x: 0.75 }] });
+    assert.equal(ok.status, 'pass');
+    assert.equal(checkScreenDirection({ expected, track: [] }).status, 'not_run');
+  });
+
+  it('measures a real subject track from decoded video frames with local ffmpeg', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-direction-'));
+    try {
+      const make = (file, xExpr) => execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-y', '-loglevel', 'error',
+        '-f', 'lavfi', '-i', 'color=c=0x2f4f4f:s=428x240:d=4:r=12',
+        '-f', 'lavfi', '-i', 'color=c=0xff7a00:s=36x90:d=4:r=12',
+        '-filter_complex', `[0][1]overlay=x='${xExpr}':y=80:shortest=1,format=yuv420p`,
+        '-c:v', 'libx264', '-t', '4', file]);
+      const leftward = path.join(dir, 'leftward.mp4');
+      const rightward = path.join(dir, 'rightward.mp4');
+      make(leftward, '257-25*t');
+      make(rightward, '60+60*t');
+      const expected = { subject: 'Worker', direction: 'left_to_right' };
+      const trackLeft = await measureColorSubjectTrackWithFfmpeg(leftward, { color: [255, 122, 0], samples: 8 });
+      const trackRight = await measureColorSubjectTrackWithFfmpeg(rightward, { color: [255, 122, 0], samples: 8 });
+      assert.equal(trackLeft.length, 8);
+      assert.equal(checkScreenDirection({ expected, track: trackLeft }).status, 'fail');
+      assert.equal(checkScreenDirection({ expected, track: trackRight }).status, 'pass');
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('v2 measured checks feed the 9-dimension review (speech + blocking)', () => {
+  it('turns the two live failures into flagged dimensions and deduplicated correction cards', async () => {
+    const { reviewDimensionsFromChecks, buildNineDimReviewReceipt } = await import('../src/application/review/perceivable.mjs');
+    const cues = [{ text: 'The gate is open.', start: 0, end: 0.84 }];
+    const speechOnset = checkSpeechOnset({ cues, words: [{ word: 'The', start: 1.76, end: 1.9 }, { word: 'gate', start: 1.9, end: 2.1 }, { word: 'is', start: 2.1, end: 2.2 }, { word: 'open', start: 2.2, end: 2.6 }] });
+    const screenDirection = checkScreenDirection({ expected: { subject: 'Worker', direction: 'left_to_right' }, track: [{ t: 0, x: 0.6 }, { t: 4, x: 0.36 }] });
+    const dims = reviewDimensionsFromChecks({ targetId: 'clip_gate', speechOnset, screenDirection });
+    assert.equal(dims.speech.result, 'failed');
+    assert.equal(dims.speech.issue_type, 'speech_onset_drift');
+    assert.equal(dims.speech.time_range, '0.000-0.840');
+    assert.equal(dims.blocking.result, 'failed');
+    assert.equal(dims.blocking.issue_type, 'screen_direction_reversed');
+    const fp = 'a'.repeat(64);
+    const out = 'b'.repeat(64);
+    const first = buildNineDimReviewReceipt({ reviewId: 'r1', targetId: 'clip_gate', inputFingerprintSha256: fp, outputSha256: out, dimensions: dims });
+    assert.equal(first.outcome, 'flag');
+    assert.equal(first.corrections.length, 2);
+    const again = buildNineDimReviewReceipt({ reviewId: 'r2', targetId: 'clip_gate', inputFingerprintSha256: fp, outputSha256: out, dimensions: dims, existingCorrections: first.corrections });
+    assert.equal(again.corrections.length, 2);
+    // Passing measurements fill the dimensions honestly; the other seven stay not_run.
+    const okDims = reviewDimensionsFromChecks({ targetId: 'clip_gate',
+      speechOnset: checkSpeechOnset({ cues, words: [{ word: 'The', start: 0, end: 0.2 }, { word: 'gate', start: 0.2, end: 0.4 }, { word: 'is', start: 0.4, end: 0.5 }, { word: 'open', start: 0.5, end: 0.8 }] }),
+      screenDirection: checkScreenDirection({ expected: { subject: 'Worker', direction: 'left_to_right' }, track: [{ t: 0, x: 0.2 }, { t: 4, x: 0.8 }] }) });
+    const ok = buildNineDimReviewReceipt({ reviewId: 'r3', targetId: 'clip_gate', inputFingerprintSha256: fp, outputSha256: out, dimensions: okDims });
+    assert.equal(ok.dimensions.speech.result, 'passed');
+    assert.equal(ok.dimensions.blocking.result, 'passed');
+    assert.equal(ok.dimensions.acting.result, 'not_run');
+    assert.equal(ok.outcome, 'flag');
+  });
+
+  it('estimated (model) timing never becomes an aligned cue or an onset pass', async () => {
+    const input = gateInput({ timeAnchorMode: 'opus_context', suppliedAudioAnchors: {} });
+    const out = await compileShotPacket(input);
+    assert.equal(out.speechCueStatus, 'estimated');
+    assert.deepEqual(out.speechCues, []);
+    assert.equal(checkSpeechOnset({ cues: out.speechCues, words: [{ word: 'The', start: 0, end: 0.2 }] }).status, 'not_run');
+  });
+});

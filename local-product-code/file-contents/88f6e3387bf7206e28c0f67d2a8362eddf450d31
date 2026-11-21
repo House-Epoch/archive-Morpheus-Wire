@@ -1,0 +1,56 @@
+package com.storyatom.showcase
+
+import com.storyatom.db.GraphRepository
+import com.storyatom.db.JobRepository
+import com.storyatom.domain.NodeType
+import com.storyatom.domain.WikiPage
+import com.storyatom.domain.WikiPageSection
+import java.util.UUID
+
+object WikiBuilder {
+    fun build(jobId: UUID, jobs: JobRepository, graph: GraphRepository): WikiPage {
+        val job = jobs.get(jobId)
+        val story = graph.nodesByType(jobId, NodeType.STORY).firstOrNull()
+        val synopsis = story?.payload?.get("synopsis")?.toString()?.trim('"') ?: ""
+        val sections = mutableListOf<WikiPageSection>()
+
+        sections += section("World", graph.nodesByType(jobId, NodeType.WORLD) + graph.nodesByType(jobId, NodeType.PRINCIPLE))
+        sections += section("Locations", graph.nodesByType(jobId, NodeType.LOCATION))
+        sections += section("Cast", graph.nodesByType(jobId, NodeType.CAST))
+        sections += section("Props", graph.nodesByType(jobId, NodeType.PROP))
+        sections += section("Story & Narratives", graph.nodesByType(jobId, NodeType.STORY) + graph.nodesByType(jobId, NodeType.NARRATIVE))
+        sections += section("Scenes", graph.nodesByType(jobId, NodeType.SCENE))
+        sections += section("Beats", graph.nodesByType(jobId, NodeType.BEAT))
+        sections += section("Frames", graph.nodesByType(jobId, NodeType.FRAME))
+
+        return WikiPage(
+            job_id = jobId.toString(),
+            title = job?.title ?: "Story Atom Wiki",
+            synopsis = synopsis,
+            sections = sections,
+        )
+    }
+
+    private fun section(heading: String, nodes: List<com.storyatom.domain.GraphNodeView>): WikiPageSection {
+        val body = buildString {
+            if (nodes.isEmpty()) {
+                appendLine("_None yet._")
+            } else {
+                for (n in nodes) {
+                    appendLine("### ${n.label ?: n.key}")
+                    appendLine()
+                    appendLine("- **key:** `${n.key}`")
+                    appendLine("- **type:** `${n.type}`")
+                    if (n.inferred) appendLine("- **inferred:** true")
+                    if (n.dirty) appendLine("- **dirty:** true")
+                    appendLine()
+                    appendLine("```json")
+                    appendLine(n.payload.toString().take(4000))
+                    appendLine("```")
+                    appendLine()
+                }
+            }
+        }
+        return WikiPageSection(heading = heading, body_markdown = body)
+    }
+}

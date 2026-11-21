@@ -1,0 +1,124 @@
+package com.storyatom.db
+
+import com.storyatom.domain.JobStatus
+import kotlinx.serialization.json.JsonObject
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
+import java.util.UUID
+
+data class JobRecord(
+    val id: UUID,
+    val title: String?,
+    val status: JobStatus,
+    val phase: String,
+    val progressPct: Int,
+    val errorMessage: String?,
+    val webhookUrl: String?,
+    val webhookSecret: String?,
+    val autoApprove: Boolean,
+    val options: JsonObject,
+    val showcase: JsonObject?,
+    val usageReport: JsonObject?,
+)
+
+class JobRepository {
+    fun create(
+        title: String?,
+        webhookUrl: String?,
+        webhookSecret: String?,
+        autoApprove: Boolean,
+        options: JsonObject = JsonObject(emptyMap()),
+    ): UUID = transaction {
+        val id = UUID.randomUUID()
+        val now = nowTz()
+        JobsTable.insert {
+            it[JobsTable.id] = id
+            it[JobsTable.title] = title
+            it[status] = JobStatus.QUEUED.db()
+            it[phase] = "receive"
+            it[progressPct] = 0
+            it[JobsTable.webhookUrl] = webhookUrl
+            it[JobsTable.webhookSecret] = webhookSecret
+            it[JobsTable.autoApprove] = autoApprove
+            it[JobsTable.options] = options
+            it[createdAt] = now
+            it[updatedAt] = now
+        }
+        id
+    }
+
+    fun get(id: UUID): JobRecord? = transaction {
+        JobsTable.selectAll().where { JobsTable.id eq id }.singleOrNull()?.let { row ->
+            JobRecord(
+                id = row[JobsTable.id],
+                title = row[JobsTable.title],
+                status = JobStatus.fromDb(row[JobsTable.status]),
+                phase = row[JobsTable.phase],
+                progressPct = row[JobsTable.progressPct],
+                errorMessage = row[JobsTable.errorMessage],
+                webhookUrl = row[JobsTable.webhookUrl],
+                webhookSecret = row[JobsTable.webhookSecret],
+                autoApprove = row[JobsTable.autoApprove],
+                options = row[JobsTable.options],
+                showcase = row[JobsTable.showcase],
+                usageReport = row[JobsTable.usageReport],
+            )
+        }
+    }
+
+    fun updateStatus(
+        id: UUID,
+        status: JobStatus,
+        phase: String? = null,
+        progressPct: Int? = null,
+        errorMessage: String? = null,
+        completed: Boolean = false,
+    ) = transaction {
+        JobsTable.update({ JobsTable.id eq id }) {
+            it[JobsTable.status] = status.db()
+            if (phase != null) it[JobsTable.phase] = phase
+            if (progressPct != null) it[JobsTable.progressPct] = progressPct
+            if (errorMessage != null) it[JobsTable.errorMessage] = errorMessage
+            if (completed) it[completedAt] = nowTz()
+            it[updatedAt] = nowTz()
+        }
+    }
+
+    fun setShowcase(id: UUID, showcase: JsonObject) = transaction {
+        JobsTable.update({ JobsTable.id eq id }) {
+            it[JobsTable.showcase] = showcase
+            it[updatedAt] = nowTz()
+        }
+    }
+
+    fun setUsageReport(id: UUID, report: JsonObject) = transaction {
+        JobsTable.update({ JobsTable.id eq id }) {
+            it[usageReport] = report
+            it[updatedAt] = nowTz()
+        }
+    }
+
+    fun list(limit: Int = 50): List<JobRecord> = transaction {
+        JobsTable.selectAll()
+            .orderBy(JobsTable.createdAt to org.jetbrains.exposed.sql.SortOrder.DESC)
+            .limit(limit)
+            .map { row ->
+                JobRecord(
+                    id = row[JobsTable.id],
+                    title = row[JobsTable.title],
+                    status = JobStatus.fromDb(row[JobsTable.status]),
+                    phase = row[JobsTable.phase],
+                    progressPct = row[JobsTable.progressPct],
+                    errorMessage = row[JobsTable.errorMessage],
+                    webhookUrl = row[JobsTable.webhookUrl],
+                    webhookSecret = row[JobsTable.webhookSecret],
+                    autoApprove = row[JobsTable.autoApprove],
+                    options = row[JobsTable.options],
+                    showcase = row[JobsTable.showcase],
+                    usageReport = row[JobsTable.usageReport],
+                )
+            }
+    }
+}

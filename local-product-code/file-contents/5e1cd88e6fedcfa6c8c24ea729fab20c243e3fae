@@ -1,0 +1,252 @@
+-- 0015: owner-scoped keys for every caller-choosable media_private, story_private and spatial_private id (the 0014
+-- treatment, applied to the three owner domains of 0001).
+--
+-- media_private.assets.asset_id, shot_packets.shot_packet_id (whose Media upsert had no project guard), jobs.job_id,
+-- the spatial world/scene/report/capture ids, story_private.projects.project_id, cards.card_id, class_lexicon.entity_id
+-- and the rest were global text keys. Under RLS another owner's row is invisible but still occupies the key, so a second
+-- owner choosing the same id collided (23505) or, through an ON CONFLICT ... DO UPDATE on the invisible row, was refused;
+-- the first owner to arrive squatted the id.
+--
+-- Every primary key, unique key and foreign key in the three schemas now begins with (owner_auth_id, project_id):
+--   * media_private and spatial_private tables already carry both columns; their keys are re-cut.
+--   * story_private child tables carried only project_id (their RLS went through story_private.projects). They gain
+--     owner_auth_id (backfilled from the project; on insert filled from the session owner, else from the one project
+--     holder), their RLS names the owner directly, and story_private.projects is keyed (owner_auth_id, project_id).
+--   * story_private.comprehension_attempts gains owner_auth_id and project_id from its proposal.
+--   * ON DELETE SET NULL foreign keys clear only the id column, never the owner or the project.
+--
+-- Story card, entity and fact ids also stay unique per owner (UNIQUE (owner_auth_id, <id>)): the Story store refuses
+-- one project of an owner taking another project's id, and its upserts conflict on (owner_auth_id, <id>).
+--
+-- Compatibility: upserts that named the old conflict targets (shot_packet_id, card_id, entity_id, fact_id, source_id,
+-- notice_id, plan_id, proposal_id, project_id, (project_id, card_type, natural_key), (project_id, source_id, tp_id),
+-- (project_id, output_workspace_id, tp_id)) no longer have a matching unique index. Owner code names
+-- (owner_auth_id, project_id, ...) or, for the three Story ids, (owner_auth_id, <id>). studio_private is not changed
+-- here (its owner is cloud-studio).
+
+-- 1. story_private child tables gain the owner column.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['sources','class_lexicon','known_facts','time_points','workspace_tp_overrides','cards',
+                           'advisory_notices','presentation_plans'] LOOP
+    EXECUTE format('ALTER TABLE story_private.%I ADD COLUMN IF NOT EXISTS owner_auth_id uuid', t);
+    EXECUTE format('UPDATE story_private.%I c SET owner_auth_id = p.owner_auth_id FROM story_private.projects p
+                    WHERE c.owner_auth_id IS NULL AND p.project_id = c.project_id', t);
+    EXECUTE format('ALTER TABLE story_private.%I ALTER COLUMN owner_auth_id SET NOT NULL', t);
+  END LOOP;
+END $$;
+ALTER TABLE story_private.comprehension_attempts ADD COLUMN IF NOT EXISTS owner_auth_id uuid;
+ALTER TABLE story_private.comprehension_attempts ADD COLUMN IF NOT EXISTS project_id text;
+UPDATE story_private.comprehension_attempts a SET owner_auth_id = p.owner_auth_id, project_id = p.project_id
+  FROM story_private.comprehension_proposals p WHERE a.owner_auth_id IS NULL AND p.proposal_id = a.proposal_id;
+ALTER TABLE story_private.comprehension_attempts ALTER COLUMN owner_auth_id SET NOT NULL;
+ALTER TABLE story_private.comprehension_attempts ALTER COLUMN project_id SET NOT NULL;
+
+-- Story writers run as role_story_app with the owner in request.jwt.claims, so an insert that does not name the owner
+-- takes the session owner. A maintenance connection without an owner takes the project's one holder, and is refused
+-- when two owners hold that project id.
+CREATE OR REPLACE FUNCTION story_private.fill_owner_auth_id() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_owner uuid; v_count integer;
+BEGIN
+  IF NEW.owner_auth_id IS NULL THEN
+    NEW.owner_auth_id := NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid;
+  END IF;
+  IF NEW.owner_auth_id IS NULL THEN
+    SELECT count(*), min(owner_auth_id::text)::uuid INTO v_count, v_owner
+      FROM story_private.projects WHERE project_id = NEW.project_id;
+    IF v_count > 1 THEN RAISE EXCEPTION 'project_owner_ambiguous' USING ERRCODE = 'P0001'; END IF;
+    NEW.owner_auth_id := v_owner;
+  END IF;
+  RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION story_private.fill_attempt_owner() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_count integer; v_owner uuid; v_project text;
+BEGIN
+  IF NEW.owner_auth_id IS NULL THEN
+    NEW.owner_auth_id := NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid;
+  END IF;
+  IF NEW.owner_auth_id IS NULL OR NEW.project_id IS NULL THEN
+    SELECT count(*), min(owner_auth_id::text)::uuid, min(project_id) INTO v_count, v_owner, v_project
+      FROM story_private.comprehension_proposals
+     WHERE proposal_id = NEW.proposal_id AND (NEW.owner_auth_id IS NULL OR owner_auth_id = NEW.owner_auth_id)
+       AND (NEW.project_id IS NULL OR project_id = NEW.project_id);
+    IF v_count > 1 THEN RAISE EXCEPTION 'proposal_owner_ambiguous' USING ERRCODE = 'P0001'; END IF;
+    NEW.owner_auth_id := coalesce(NEW.owner_auth_id, v_owner);
+    NEW.project_id := coalesce(NEW.project_id, v_project);
+  END IF;
+  RETURN NEW;
+END $$;
+
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['sources','class_lexicon','known_facts','time_points','workspace_tp_overrides','cards',
+                           'advisory_notices','presentation_plans'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS trg_fill_owner_auth_id ON story_private.%I', t);
+    EXECUTE format('CREATE TRIGGER trg_fill_owner_auth_id BEFORE INSERT ON story_private.%I
+                    FOR EACH ROW EXECUTE FUNCTION story_private.fill_owner_auth_id()', t);
+  END LOOP;
+END $$;
+DROP TRIGGER IF EXISTS trg_fill_attempt_owner ON story_private.comprehension_attempts;
+CREATE TRIGGER trg_fill_attempt_owner BEFORE INSERT ON story_private.comprehension_attempts
+  FOR EACH ROW EXECUTE FUNCTION story_private.fill_attempt_owner();
+
+-- 2. Re-cut every key. Foreign keys are dropped first and recreated last, positionally: (owner_auth_id, project_id)
+--    followed by the old columns other than those two, on both sides.
+CREATE TEMP TABLE _fk_0015 AS
+SELECT n.nspname AS schema, c.relname AS tbl, k.conname,
+       (SELECT array_agg(a.attname::text ORDER BY u.ord) FROM unnest(k.conkey) WITH ORDINALITY u(attnum, ord)
+          JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum) AS cols,
+       (SELECT array_agg(a.attname::text ORDER BY u.ord) FROM unnest(k.confkey) WITH ORDINALITY u(attnum, ord)
+          JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = u.attnum) AS refcols,
+       fn.nspname AS refschema, fc.relname AS reftbl, k.confdeltype
+FROM pg_constraint k
+JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_class fc ON fc.oid = k.confrelid JOIN pg_namespace fn ON fn.oid = fc.relnamespace
+WHERE k.contype = 'f' AND n.nspname IN ('media_private','story_private','spatial_private');
+
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM _fk_0015 LOOP
+    EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I', r.schema, r.tbl, r.conname);
+  END LOOP;
+END $$;
+
+DO $$
+DECLARE r record; v_cols text[]; v_list text;
+BEGIN
+  -- Primary keys.
+  FOR r IN
+    SELECT n.nspname AS schema, c.relname AS tbl, k.conname,
+           (SELECT array_agg(a.attname::text ORDER BY u.ord) FROM unnest(k.conkey) WITH ORDINALITY u(attnum, ord)
+              JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum) AS cols
+    FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE k.contype = 'p' AND n.nspname IN ('media_private','story_private','spatial_private')
+  LOOP
+    IF r.cols[1] = 'owner_auth_id' AND r.cols[2] = 'project_id' THEN CONTINUE; END IF;
+    v_cols := ARRAY['owner_auth_id','project_id'] || ARRAY(SELECT x FROM unnest(r.cols) x WHERE x NOT IN ('owner_auth_id','project_id'));
+    SELECT string_agg(quote_ident(x), ', ') INTO v_list FROM unnest(v_cols) x;
+    EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I', r.schema, r.tbl, r.conname);
+    EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I PRIMARY KEY (%s)', r.schema, r.tbl, r.tbl || '_pkey', v_list);
+  END LOOP;
+  -- Unique constraints.
+  FOR r IN
+    SELECT n.nspname AS schema, c.relname AS tbl, k.conname,
+           (SELECT array_agg(a.attname::text ORDER BY u.ord) FROM unnest(k.conkey) WITH ORDINALITY u(attnum, ord)
+              JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = u.attnum) AS cols
+    FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE k.contype = 'u' AND n.nspname IN ('media_private','story_private','spatial_private')
+  LOOP
+    IF r.cols[1] = 'owner_auth_id' THEN CONTINUE; END IF;
+    v_cols := ARRAY['owner_auth_id','project_id'] || ARRAY(SELECT x FROM unnest(r.cols) x WHERE x NOT IN ('owner_auth_id','project_id'));
+    SELECT string_agg(quote_ident(x), ', ') INTO v_list FROM unnest(v_cols) x;
+    EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I', r.schema, r.tbl, r.conname);
+    EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I UNIQUE (%s)', r.schema, r.tbl, r.conname, v_list);
+  END LOOP;
+END $$;
+
+-- Unique indexes that are not constraints.
+DROP INDEX IF EXISTS story_private.projects_project_owner_key;      -- now the primary key
+DROP INDEX IF EXISTS story_private.story_sources_project_source_key; -- now the primary key
+DROP INDEX IF EXISTS spatial_private.spatial_world_bundles_one_current;
+CREATE UNIQUE INDEX spatial_world_bundles_one_current
+  ON spatial_private.world_bundles (owner_auth_id, project_id, world_id) WHERE is_current;
+
+-- Story ids an owner's projects must not share: the Story store refuses (cross_project_conflict) when one of an owner's
+-- projects names a card, entity or fact id another of that owner's projects holds. These ids stay unique per owner,
+-- never across owners.
+ALTER TABLE story_private.cards ADD CONSTRAINT cards_owner_card_id_key UNIQUE (owner_auth_id, card_id);
+ALTER TABLE story_private.class_lexicon ADD CONSTRAINT class_lexicon_owner_entity_id_key UNIQUE (owner_auth_id, entity_id);
+ALTER TABLE story_private.known_facts ADD CONSTRAINT known_facts_owner_fact_id_key UNIQUE (owner_auth_id, fact_id);
+
+-- 3. Foreign keys that name the owner and the project.
+DO $$
+DECLARE r record; v_cols text[]; v_ref text[]; v_rest text[]; v_list text; v_rlist text; v_del text; i int;
+BEGIN
+  FOR r IN SELECT * FROM _fk_0015 LOOP
+    v_rest := ARRAY[]::text[]; v_ref := ARRAY[]::text[];
+    FOR i IN 1 .. array_length(r.cols, 1) LOOP
+      IF r.cols[i] NOT IN ('owner_auth_id','project_id') THEN
+        v_rest := v_rest || r.cols[i];
+        v_ref := v_ref || r.refcols[i];
+      END IF;
+    END LOOP;
+    v_cols := ARRAY['owner_auth_id','project_id'] || v_rest;
+    SELECT string_agg(quote_ident(x), ', ') INTO v_list FROM unnest(v_cols) x;
+    SELECT string_agg(quote_ident(x), ', ') INTO v_rlist FROM unnest(ARRAY['owner_auth_id','project_id'] || v_ref) x;
+    v_del := CASE r.confdeltype
+      WHEN 'c' THEN 'ON DELETE CASCADE'
+      WHEN 'r' THEN 'ON DELETE RESTRICT'
+      WHEN 'n' THEN format('ON DELETE SET NULL (%s)', (SELECT string_agg(quote_ident(x), ', ') FROM unnest(v_rest) x))
+      ELSE '' END;
+    EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I FOREIGN KEY (%s) REFERENCES %I.%I (%s) %s',
+      r.schema, r.tbl, r.conname, v_list, r.refschema, r.reftbl, v_rlist, v_del);
+  END LOOP;
+END $$;
+
+DROP TABLE _fk_0015;
+
+-- 4. story_private RLS names the owner directly (a project id no longer identifies one owner). A row is visible to
+--    its owner, and is written only into a project that owner holds: writing into another owner's project id is a
+--    policy refusal (42501), as it was before, not a foreign-key error.
+DO $$
+DECLARE t text;
+  sub text := $c$NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid$c$;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['sources','class_lexicon','known_facts','time_points','workspace_tp_overrides','cards',
+                           'advisory_notices','presentation_plans'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS tenant_owner_isolation ON story_private.%I', t);
+    EXECUTE format('CREATE POLICY tenant_owner_isolation ON story_private.%1$I FOR ALL USING (owner_auth_id = %2$s)
+      WITH CHECK (owner_auth_id = %2$s AND EXISTS (SELECT 1 FROM story_private.projects p
+        WHERE p.owner_auth_id = %1$I.owner_auth_id AND p.project_id = %1$I.project_id))', t, sub);
+  END LOOP;
+  EXECUTE 'DROP POLICY IF EXISTS tenant_owner_isolation ON story_private.comprehension_attempts';
+  EXECUTE format('CREATE POLICY tenant_owner_isolation ON story_private.comprehension_attempts FOR ALL
+    USING (owner_auth_id = %1$s) WITH CHECK (owner_auth_id = %1$s)', sub);
+END $$;
+DROP POLICY IF EXISTS comprehension_attempt_owner ON story_private.comprehension_attempts;
+CREATE POLICY comprehension_attempt_owner ON story_private.comprehension_attempts
+  FOR ALL TO role_story_app
+  USING (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub' = owner_auth_id::text)
+  WITH CHECK (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub' = owner_auth_id::text);
+
+DROP POLICY IF EXISTS project_read_by_member ON story_private.projects;
+CREATE POLICY project_read_by_member ON story_private.projects
+  FOR SELECT TO role_story_app
+  USING (
+    EXISTS (
+      SELECT FROM story_private.project_members AS m
+      WHERE m.owner_auth_id = projects.owner_auth_id AND m.project_id = projects.project_id
+        AND m.principal_id::text = NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub'
+    )
+  );
+
+-- A principal who holds the project id answers with their own project; otherwise every project of that id they are a
+-- member of is listed (ordered by owner), and the caller names the owner it means.
+CREATE OR REPLACE FUNCTION story_private.resolve_project_access(p_project_id text)
+RETURNS TABLE (project_id text, owner_auth_id uuid, access_role text)
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog
+AS $$
+  WITH ctx AS (SELECT NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub' AS principal),
+  own AS (
+    SELECT p.project_id, p.owner_auth_id, 'owner'::text AS access_role
+      FROM story_private.projects AS p, ctx
+     WHERE p.project_id = p_project_id AND p.owner_auth_id::text = ctx.principal
+  )
+  SELECT * FROM own
+  UNION ALL
+  SELECT * FROM (
+    SELECT p.project_id, p.owner_auth_id, m.access_role
+      FROM story_private.projects AS p
+      CROSS JOIN ctx
+      JOIN story_private.project_members AS m
+        ON m.owner_auth_id = p.owner_auth_id AND m.project_id = p.project_id AND m.principal_id::text = ctx.principal
+     WHERE p.project_id = p_project_id AND NOT EXISTS (SELECT FROM own)
+     ORDER BY p.owner_auth_id
+  ) AS member_of;
+$$;
+REVOKE EXECUTE ON FUNCTION story_private.resolve_project_access(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION story_private.resolve_project_access(text) TO role_story_app;

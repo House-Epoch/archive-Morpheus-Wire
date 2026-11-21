@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// Vendor a package whose published code is a BUILD output (gitignored dist), e.g. @spatiallang/engine:
+//   node scripts/vendor-built-package.mjs <repoPath> <rev> [buildScript=build:engine] [repoId=basename(repoPath)]
+// Exports `git archive <rev>` (never the working tree) to a temporary directory, builds it there with the source
+// repository's installed toolchain (its node_modules is linked in for the build and removed before packing), runs
+// `npm pack`, and records the source commit and build script in vendor/<repoId>.SOURCE (repoId as releases/lock.json names it).
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const [srcArg, revArg, buildScript = 'build:engine', repoIdArg] = process.argv.slice(2);
+if (!srcArg || !revArg) {
+  console.error('usage: vendor-built-package.mjs <repoPath> <rev> [buildScript]');
+  process.exit(2);
+}
+const src = path.resolve(REPO, srcArg);
+const sha = execFileSync('git', ['-C', src, 'rev-parse', revArg]).toString().trim();
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-built-'));
+const shell = process.platform === 'win32';
+try {
+  const tar = execFileSync('git', ['-C', src, 'archive', '--format=tar', sha], { maxBuffer: 1 << 30 });
+  execFileSync('tar', ['-x'], { cwd: tmp, input: tar, maxBuffer: 1 << 30 }); // cwd, not -C: GNU tar reads 'D:' as a host
+  const modules = path.join(tmp, 'node_modules');
+  fs.symlinkSync(path.join(src, 'node_modules'), modules, 'junction');
+  try {
+    execFileSync('npm', ['run', buildScript], { cwd: tmp, shell, stdio: ['ignore', 'pipe', 'inherit'] });
+  } finally {
+    fs.rmSync(modules, { recursive: false, force: true });
+  }
+  const out = path.join(REPO, 'vendor');
+  const pkg = JSON.parse(fs.readFileSync(path.join(tmp, 'package.json'), 'utf8'));
+  const prefix = pkg.name.replace(/^@/, '').replace('/', '-');
+  for (const old of fs.readdirSync(out)) if (old.startsWith(`${prefix}-`) && old.endsWith('.tgz')) fs.rmSync(path.join(out, old));
+  const name = execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', out], { cwd: tmp, shell, stdio: ['ignore', 'pipe', 'pipe'] })
+    .toString().trim().split('\n').pop();
+  fs.writeFileSync(path.join(out, `${repoIdArg || path.basename(src)}.SOURCE`), `${sha}\nbuilt with: npm run ${buildScript}\n`);
+  console.log(`vendored ${name} from ${path.basename(src)}@${sha} (npm run ${buildScript})`);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

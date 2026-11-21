@@ -1,0 +1,171 @@
+/**
+ * Deterministic instance generator for `@morpheus/contracts` schemas.
+ * Produces a minimal valid instance (required properties only) from any registry
+ * schema so the conformance suite can prove every contract is satisfiable and
+ * derive mutation cases (missing required, unknown field, wrong type) from it.
+ */
+import { validateJsonSchema } from '../validators/json-schema.mjs';
+
+export const PATTERN_SAMPLES = Object.freeze({
+  '^[a-f0-9]{64}$': 'a'.repeat(64),
+  '^tp_[0-9]{4,}$': 'tp_0001',
+  '^ent_[0-9A-HJKMNP-TV-Z]{26}$': 'ent_01JH8Z9X2M4K6P7Q8R9S0T1V2W',
+  '^[a-z][a-z0-9_]*$': 'sample_key',
+  '^Image[1-9][0-9]*$': 'Image1',
+  '^[A-Za-z0-9]{1,4}$': 'a1b2',
+  '^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$': 'QUJD',
+  '^corr_[a-f0-9]{16}$': 'corr_0123456789abcdef',
+  '^[0-9]+\\.[0-9]{3}-[0-9]+\\.[0-9]{3}$': '0.000-1.000',
+});
+
+const FORMAT_SAMPLES = Object.freeze({
+  'date-time': '2026-11-18T00:00:00Z',
+  uuid: '11111111-2222-4333-8444-555555555555',
+});
+
+function resolveRef(ref, root) {
+  const parts = ref.slice(2).split('/');
+  let cur = root;
+  for (const p of parts) cur = cur[p];
+  return cur;
+}
+
+function firstType(schema) {
+  if (schema.type === undefined) {
+    if (schema.properties || schema.required) return 'object';
+    if (schema.items || schema.prefixItems) return 'array';
+    return 'string';
+  }
+  const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+  return types.find((t) => t !== 'null') ?? 'null';
+}
+
+function synthString(schema, seed) {
+  if (schema.pattern !== undefined) {
+    const sample = PATTERN_SAMPLES[schema.pattern];
+    if (sample === undefined) throw new Error(`No synthesis sample for pattern ${schema.pattern}`);
+    return sample;
+  }
+  if (schema.format && FORMAT_SAMPLES[schema.format]) return FORMAT_SAMPLES[schema.format];
+  const base = `sample${seed ? `_${seed}` : ''}`;
+  const min = schema.minLength ?? 0;
+  let out = base.length >= min ? base : base.padEnd(min, 'x');
+  if (schema.maxLength !== undefined) out = out.slice(0, schema.maxLength);
+  return out;
+}
+
+function synthNumber(schema, integer) {
+  let v = 1;
+  if (schema.minimum !== undefined) v = Math.max(v, schema.minimum);
+  if (schema.exclusiveMinimum !== undefined && v <= schema.exclusiveMinimum) v = schema.exclusiveMinimum + 1;
+  if (schema.maximum !== undefined && v > schema.maximum) v = schema.maximum;
+  if (schema.exclusiveMaximum !== undefined && v >= schema.exclusiveMaximum) {
+    v = integer ? schema.exclusiveMaximum - 1 : schema.exclusiveMaximum / 2;
+  }
+  return integer ? Math.trunc(v) : v;
+}
+
+/**
+ * @param {Record<string, unknown>|boolean} schema sub-schema
+ * @param {Record<string, unknown>} [root] root schema (for $ref)
+ * @param {number} [seed]
+ * @returns {unknown}
+ */
+export function synthesize(schema, root = schema, seed = 0) {
+  if (schema === true || schema === undefined) return 'sample';
+  if (schema.$ref) return synthesize(resolveRef(schema.$ref, root), root, seed);
+  if (schema.const !== undefined) return structuredClone(schema.const);
+  if (schema.enum) return structuredClone(schema.enum[seed % schema.enum.length]);
+  if (schema.oneOf) return synthesize({ ...schema, oneOf: undefined, ...schema.oneOf[0] }, root, seed);
+  if (schema.anyOf) return synthesize({ ...schema, anyOf: undefined, ...schema.anyOf[0] }, root, seed);
+  if (schema.allOf) {
+    const merged = { ...schema, allOf: undefined };
+    for (const sub of schema.allOf) {
+      merged.properties = { ...(merged.properties || {}), ...(sub.properties || {}) };
+      merged.required = [...(merged.required || []), ...(sub.required || [])];
+    }
+    return synthesize(merged, root, seed);
+  }
+  switch (firstType(schema)) {
+    case 'null':
+      return null;
+    case 'boolean':
+      return false;
+    case 'integer':
+      return synthNumber(schema, true);
+    case 'number':
+      return synthNumber(schema, false);
+    case 'string':
+      return synthString(schema, seed);
+    case 'array': {
+      const out = [];
+      if (Array.isArray(schema.prefixItems)) {
+        schema.prefixItems.forEach((s, i) => out.push(synthesize(s, root, i)));
+      }
+      const min = schema.minItems ?? 0;
+      for (let i = out.length; i < min; i += 1) {
+        out.push(synthesize(schema.items && typeof schema.items === 'object' ? schema.items : {}, root, i));
+      }
+      return out;
+    }
+    case 'object':
+    default: {
+      const out = {};
+      const props = schema.properties || {};
+      for (const key of schema.required || []) {
+        out[key] = synthesize(props[key] ?? {}, root, 0);
+      }
+      if (schema.if) {
+        const probe = validateJsonSchema(schema.if, out);
+        const branch = probe.valid ? schema.then : schema.else;
+        if (branch) {
+          const branchProps = { ...props, ...(branch.properties || {}) };
+          for (const key of branch.required || []) {
+            out[key] = synthesize(branchProps[key] ?? {}, root, 0);
+          }
+          for (const [key, sub] of Object.entries(branch.properties || {})) {
+            if (key in out && !validateJsonSchema(sub, out[key]).valid) out[key] = synthesize(sub, root, 0);
+          }
+        }
+      }
+      return out;
+    }
+  }
+}
+
+function typeMismatchValue(sub) {
+  const types = sub.type === undefined ? [] : Array.isArray(sub.type) ? sub.type : [sub.type];
+  if (types.length === 0) return undefined;
+  if (!types.includes('object')) return { wrong_type: true };
+  if (!types.includes('string')) return 'wrong-type';
+  if (!types.includes('boolean')) return true;
+  return undefined;
+}
+
+/**
+ * Derives mutation cases from a valid instance: each required property removed,
+ * one unknown top-level field, and each present top-level property replaced by a wrong type.
+ * @returns {Array<{ name: string, data: unknown, expectPath: string }>}
+ */
+export function deriveMutations(schema, validInstance) {
+  const cases = [];
+  for (const key of schema.required || []) {
+    const data = structuredClone(validInstance);
+    delete data[key];
+    cases.push({ name: `missing_required:${key}`, data, expectPath: `$.${key}` });
+  }
+  cases.push({
+    name: 'unknown_field:__unknown_field__',
+    data: { ...structuredClone(validInstance), __unknown_field__: 1 },
+    expectPath: '$.__unknown_field__',
+  });
+  for (const [key, sub] of Object.entries(schema.properties || {})) {
+    if (!(key in validInstance) || sub === true || key === 'contract') continue;
+    const wrong = typeMismatchValue(sub);
+    if (wrong === undefined) continue;
+    const data = structuredClone(validInstance);
+    data[key] = wrong;
+    cases.push({ name: `wrong_type:${key}`, data, expectPath: `$.${key}` });
+  }
+  return cases;
+}

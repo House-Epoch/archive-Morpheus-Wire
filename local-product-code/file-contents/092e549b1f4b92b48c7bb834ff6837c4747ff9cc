@@ -1,0 +1,195 @@
+from __future__ import annotations
+
+import copy
+import io
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import storyatom_cli as cli
+
+
+class NormalizeGraphTests(unittest.TestCase):
+    def test_preserves_all_node_usage_fields(self) -> None:
+        usage_meta = {
+            "calculator": "jtokkit:cl100k_base",
+            "share_index": 2,
+            "share_of": 4,
+            "mechanical": False,
+        }
+        raw = {
+            "job_id": "job_usage",
+            "nodes": [
+                {
+                    "id": "evt_departure",
+                    "type": "event",
+                    "payload": {"summary": "Departure"},
+                    "input_tokens_api": 101,
+                    "output_tokens_api": 23,
+                    "input_tokens_est": 111,
+                    "output_tokens_est": 29,
+                    "agent_role": "STORY",
+                    "agent_run_id": "00000000-0000-0000-0000-000000000111",
+                    "usage_meta": usage_meta,
+                }
+            ],
+            "edges": [],
+        }
+
+        node = cli.normalize_graph(raw)["nodes"][0]
+
+        self.assertEqual("evt_departure", node["key"])
+        self.assertEqual(101, node["input_tokens_api"])
+        self.assertEqual(23, node["output_tokens_api"])
+        self.assertEqual(111, node["input_tokens_est"])
+        self.assertEqual(29, node["output_tokens_est"])
+        self.assertEqual("STORY", node["agent_role"])
+        self.assertEqual(
+            "00000000-0000-0000-0000-000000000111",
+            node["agent_run_id"],
+        )
+        self.assertEqual(usage_meta, node["usage_meta"])
+
+
+class PackageContractTests(unittest.TestCase):
+    def test_machine_artifacts_stay_canonical_while_reports_use_filled_copy(self) -> None:
+        raw_graph = {
+            "job_id": "job_contract",
+            "status": "completed",
+            "source_line_count": 3,
+            "nodes": [
+                {
+                    "key": "evt_departure",
+                    "type": "event",
+                    "label": "Departure",
+                    "payload": {"summary": "unknown"},
+                    "input_tokens_api": 41,
+                    "output_tokens_api": 13,
+                    "input_tokens_est": 44,
+                    "output_tokens_est": 15,
+                    "agent_role": "STORY",
+                    "agent_run_id": "00000000-0000-0000-0000-000000000222",
+                    "usage_meta": {"share_index": 0, "share_of": 1},
+                },
+                {
+                    "key": "scene_001",
+                    "type": "scene",
+                    "label": "First scene",
+                    "payload": {"title": "First scene"},
+                },
+            ],
+            "edges": [
+                {"from": "scene_001", "to": "evt_departure", "kind": "contains"}
+            ],
+        }
+        original_input = copy.deepcopy(raw_graph)
+        captured: dict[str, object] = {}
+
+        def fake_fill(graph: dict) -> dict:
+            captured["fill_input"] = copy.deepcopy(graph)
+            filled = copy.deepcopy(graph)
+            filled["nodes"][0]["payload"]["summary"] = "Filled for presentation"
+            return filled
+
+        def fake_wiki_outline(name: str, graph: dict, **_: object) -> dict:
+            captured["wiki_graph"] = copy.deepcopy(graph)
+            return {"job_id": "job_contract", "title": name, "sections": []}
+
+        def fake_wiki_pdf(path: Path, _name: str, graph: dict, **kwargs: object) -> Path:
+            captured["wiki_pdf_graph"] = copy.deepcopy(graph)
+            captured["wiki_pdf_fill_fields"] = kwargs.get("fill_fields")
+            Path(path).write_bytes(b"%PDF-wiki")
+            return Path(path)
+
+        def fake_graph_pdf(path: Path, _name: str, graph: dict, **_: object) -> Path:
+            captured["graph_pdf_graph"] = copy.deepcopy(graph)
+            Path(path).write_bytes(b"%PDF-graph")
+            return Path(path)
+
+        original_report = cli.build_report_md
+
+        def capture_report(name: str, graph: dict, *args: object, **kwargs: object) -> list[str]:
+            captured["report_graph"] = copy.deepcopy(graph)
+            return original_report(name, graph, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            out = Path(temp_dir)
+            with (
+                mock.patch.object(cli, "fill_graph_nodes", side_effect=fake_fill),
+                mock.patch.object(cli, "write_wiki_json_outline", side_effect=fake_wiki_outline),
+                mock.patch.object(cli, "write_wiki_pdf", side_effect=fake_wiki_pdf),
+                mock.patch.object(cli, "make_graph_index_pdf", side_effect=fake_graph_pdf),
+                mock.patch.object(cli, "build_report_md", side_effect=capture_report),
+            ):
+                cli.package_outputs(
+                    out,
+                    "contract-project",
+                    raw_graph,
+                    status={"job_id": "job_contract", "status": "completed"},
+                )
+
+            graph_bytes = (out / "graph.json").read_bytes()
+            self.assertEqual(graph_bytes, (out / "story_atom.json").read_bytes())
+            graph_export = json.loads(graph_bytes)
+            canonical_node = graph_export["nodes"][0]
+            self.assertEqual("unknown", canonical_node["payload"]["summary"])
+            self.assertEqual(44, canonical_node["input_tokens_est"])
+            self.assertEqual(
+                "00000000-0000-0000-0000-000000000222",
+                canonical_node["agent_run_id"],
+            )
+            self.assertEqual(
+                {"share_index": 0, "share_of": 1},
+                canonical_node["usage_meta"],
+            )
+
+            database = sqlite3.connect(out / "graph.sqlite")
+            try:
+                payload_text = database.execute(
+                    "SELECT payload FROM nodes WHERE key = ?", ("evt_departure",)
+                ).fetchone()[0]
+            finally:
+                database.close()
+            self.assertEqual("unknown", json.loads(payload_text)["summary"])
+
+            graph_index = json.loads((out / "graph_index.json").read_text(encoding="utf-8"))
+            self.assertEqual(["event", "scene"], list(graph_index["nodes_by_type"]))
+
+            self.assertEqual(
+                "unknown",
+                captured["fill_input"]["nodes"][0]["payload"]["summary"],
+            )
+            for key in ("wiki_graph", "wiki_pdf_graph", "report_graph"):
+                self.assertEqual(
+                    "Filled for presentation",
+                    captured[key]["nodes"][0]["payload"]["summary"],
+                )
+            self.assertFalse(captured["wiki_pdf_fill_fields"])
+            self.assertEqual(
+                "unknown",
+                captured["graph_pdf_graph"]["nodes"][0]["payload"]["summary"],
+            )
+            self.assertIn("`story_atom.json`", (out / "REPORT.md").read_text(encoding="utf-8"))
+
+        self.assertEqual(original_input, raw_graph)
+
+    def test_offline_console_lists_story_atom_alias(self) -> None:
+        raw_graph = {"job_id": "job_console", "nodes": [], "edges": []}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "graph.json"
+            source.write_text(json.dumps(raw_graph), encoding="utf-8")
+            output = io.StringIO()
+            with mock.patch.object(cli, "package_outputs"), redirect_stdout(output):
+                exit_code = cli.run_offline(source, "console-project", Path(temp_dir) / "out")
+
+        self.assertEqual(0, exit_code)
+        self.assertIn("story_atom.json", output.getvalue())
+        self.assertIn("exact graph.json alias", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

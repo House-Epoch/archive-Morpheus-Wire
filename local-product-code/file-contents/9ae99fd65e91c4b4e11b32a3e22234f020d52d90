@@ -1,0 +1,14 @@
+create or replace function mw2_private.notify_budget_threshold() returns trigger language plpgsql set search_path='' as $$
+declare used numeric; threshold numeric; enabled boolean;
+begin
+ if new.authorized_usd is null or new.authorized_usd<=0 then return new; end if;
+ select coalesce((a.preferences#>>'{notifications,budget_alert_percent}')::numeric,80),coalesce((a.preferences#>>'{notifications,budget_thresholds}')::boolean,true)
+ into threshold,enabled from public.accounts a where a.id=new.account_id;
+ if not coalesce(enabled,true) then return new; end if;
+ threshold:=least(99,greatest(1,coalesce(threshold,80)))/100;
+ used := (new.spent_usd+new.held_usd)/new.authorized_usd;
+ if used>=threshold and (tg_op='INSERT' or old.authorized_usd is null or old.authorized_usd<=0 or (old.spent_usd+old.held_usd)/nullif(old.authorized_usd,0) < threshold) then
+  perform mw2_private.enqueue_notification(new.account_id,'budget_threshold','Provider spend warning','Provider spend has reached '||round(threshold*100)::text||'% of the account cap.',null,null,null,null);
+ end if;
+ return new;
+end $$;

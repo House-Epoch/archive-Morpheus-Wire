@@ -1,0 +1,285 @@
+package com.storyatom.recovery
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+
+data class SourceGridSlice(
+    val excerptRanges: List<IntRange>,
+    val includedRanges: List<IntRange>,
+    val text: String,
+)
+
+/**
+ * Select small source-grid windows around excerpt coordinates found in the
+ * current value and its owning node. A bare current `[line, indent]` pair is
+ * accepted because type-mismatch failures often put a coordinate in a string field.
+ */
+fun extractSourceGridSlice(
+    sourceGrid: String,
+    owningNode: JsonElement?,
+    currentValue: JsonElement? = null,
+    contextLines: Int = 2,
+    maxLines: Int = 80,
+): SourceGridSlice? {
+    require(contextLines >= 0) { "contextLines must be non-negative" }
+    require(maxLines > 0) { "maxLines must be positive" }
+
+    val excerptRanges = normalizeRanges(
+        buildList {
+            currentValue?.let { addAll(findExcerptRanges(it, acceptBareRootCoordinate = true)) }
+            owningNode?.let { addAll(findExcerptRanges(it, acceptBareRootCoordinate = false)) }
+        },
+    )
+    if (excerptRanges.isEmpty()) return null
+
+    val gridLines = parseSourceGrid(sourceGrid)
+    if (gridLines.isEmpty()) return null
+    val firstAvailable = gridLines.minOf(NumberedGridLine::number)
+    val lastAvailable = gridLines.maxOf(NumberedGridLine::number)
+
+    val expanded = normalizeRanges(
+        excerptRanges.mapNotNull { range ->
+            val start = (range.first.toLong() - contextLines)
+                .coerceAtLeast(firstAvailable.toLong())
+                .toInt()
+            val end = (range.last.toLong() + contextLines)
+                .coerceAtMost(lastAvailable.toLong())
+                .toInt()
+            (start..end).takeIf { start <= end }
+        },
+    )
+    if (expanded.isEmpty()) return null
+
+    val included = limitRanges(expanded, maxLines)
+    val sections = included.mapNotNull { range ->
+        gridLines.asSequence()
+            .filter { it.number in range }
+            .joinToString("\n", transform = NumberedGridLine::raw)
+            .takeIf(String::isNotBlank)
+    }
+    if (sections.isEmpty()) return null
+
+    return SourceGridSlice(
+        excerptRanges = excerptRanges,
+        includedRanges = included,
+        text = sections.joinToString("\n...\n"),
+    )
+}
+
+data class GraphContextSlice(
+    val referencedNodeIds: Set<String>,
+    val matchedNodeIds: Set<String>,
+    val text: String,
+) {
+    val missingNodeIds: Set<String> get() = referencedNodeIds - matchedNodeIds
+}
+
+/** Collect graph-node IDs used as values, excluding each object's defining `id` property. */
+fun collectReferencedNodeIds(vararg values: JsonElement?): Set<String> {
+    val found = linkedSetOf<String>()
+
+    fun visit(value: JsonElement?) {
+        when (value) {
+            null -> Unit
+            is JsonObject -> value.forEach { (key, child) ->
+                if (key != "id") visit(child)
+            }
+            is JsonArray -> value.forEach(::visit)
+            is JsonPrimitive -> if (value.isString) {
+                nodeIdPattern.findAll(value.content).forEach { found += it.value }
+            }
+        }
+    }
+
+    values.forEach(::visit)
+    return found
+}
+
+/**
+ * Retain only accumulated graph-context sections whose `key=` IDs are
+ * referenced by the target value/node (plus any explicitly requested IDs).
+ */
+fun extractUpstreamGraphContext(
+    graphContext: String,
+    owningNode: JsonElement?,
+    currentValue: JsonElement? = null,
+    additionalNodeIds: Set<String> = emptySet(),
+): GraphContextSlice {
+    val referenced = linkedSetOf<String>().apply {
+        addAll(collectReferencedNodeIds(currentValue, owningNode))
+        addAll(additionalNodeIds.asSequence().map(String::trim).filter(String::isNotEmpty))
+    }
+    if (referenced.isEmpty()) return GraphContextSlice(emptySet(), emptySet(), "")
+
+    val sections = parseGraphContextSections(graphContext)
+    val matched = linkedSetOf<String>()
+    val selected = mutableListOf<String>()
+    for (section in sections) {
+        if (section.nodeId in referenced) {
+            matched += section.nodeId
+            selected += section.text
+        }
+    }
+
+    return GraphContextSlice(
+        referencedNodeIds = referenced,
+        matchedNodeIds = matched,
+        text = selected.joinToString("\n---\n"),
+    )
+}
+
+private data class NumberedGridLine(val number: Int, val raw: String)
+
+private data class GraphContextSection(val nodeId: String, val text: String)
+
+private val gridLinePattern = Regex("^L(\\d+)\\|i\\d+\\|(?: )?.*$")
+
+private val graphSectionHeader = Regex(
+    pattern = "^\\[([^]\\r\\n]+)]\\s+key=([^\\s\\r\\n]+)(?:\\s+label=.*)?\\s*$",
+    option = RegexOption.MULTILINE,
+)
+
+private val trailingSectionDelimiter = Regex("(?:\\r?\\n)?---\\s*$")
+
+private val nodeIdPattern = Regex(
+    "(?<![A-Za-z0-9_])" +
+        "(?:cast|loc|prop|scene|beat|frame|evt|nar|principle|world|story|project|spatial)_" +
+        "[A-Za-z0-9][A-Za-z0-9_-]*" +
+        "(?![A-Za-z0-9_])",
+)
+
+private fun parseSourceGrid(sourceGrid: String): List<NumberedGridLine> {
+    val normalized = sourceGrid.replace("\r\n", "\n").replace('\r', '\n')
+    val formatted = normalized.lineSequence().mapNotNull { raw ->
+        val match = gridLinePattern.matchEntire(raw) ?: return@mapNotNull null
+        val number = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
+        NumberedGridLine(number, raw)
+    }.toList()
+    if (formatted.isNotEmpty()) return formatted.sortedBy(NumberedGridLine::number)
+
+    return normalized.lines().mapIndexed { index, raw -> NumberedGridLine(index, raw) }
+}
+
+private fun findExcerptRanges(
+    root: JsonElement,
+    acceptBareRootCoordinate: Boolean,
+): List<IntRange> {
+    val found = mutableListOf<IntRange>()
+
+    fun visit(value: JsonElement, isRoot: Boolean) {
+        when (value) {
+            is JsonObject -> {
+                val start = coordinateLine(value["in"])
+                val end = coordinateLine(value["out"])
+                if (start != null || end != null) {
+                    val first = start ?: end!!
+                    val last = end ?: first
+                    found += minOf(first, last)..maxOf(first, last)
+                }
+                value.values.forEach { visit(it, isRoot = false) }
+            }
+
+            is JsonArray -> {
+                if (isRoot && acceptBareRootCoordinate) {
+                    coordinateLine(value)?.let { found += it..it }
+                }
+                value.forEach { visit(it, isRoot = false) }
+            }
+
+            else -> Unit
+        }
+    }
+
+    visit(root, isRoot = true)
+    return found
+}
+
+private fun coordinateLine(value: JsonElement?): Int? {
+    val pair = value as? JsonArray ?: return null
+    val line = (pair.firstOrNull() as? JsonPrimitive)?.intOrNull ?: return null
+    return line.takeIf { it >= 0 }
+}
+
+private fun normalizeRanges(input: List<IntRange>): List<IntRange> {
+    val sorted = input.asSequence()
+        .filter { !it.isEmpty() }
+        .sortedWith(compareBy<IntRange> { it.first }.thenBy { it.last })
+        .toList()
+    if (sorted.isEmpty()) return emptyList()
+
+    val merged = mutableListOf<IntRange>()
+    var current = sorted.first()
+    for (next in sorted.drop(1)) {
+        if (next.first.toLong() <= current.last.toLong() + 1L) {
+            current = current.first..maxOf(current.last, next.last)
+        } else {
+            merged += current
+            current = next
+        }
+    }
+    merged += current
+    return merged
+}
+
+private fun limitRanges(ranges: List<IntRange>, maxLines: Int): List<IntRange> {
+    val lengths = ranges.map(::rangeLength)
+    if (lengths.sumOf(Int::toLong) <= maxLines.toLong()) return ranges
+
+    val budgets = IntArray(ranges.size)
+    val guaranteed = minOf(maxLines, ranges.size)
+    repeat(guaranteed) { budgets[it] = 1 }
+    var remaining = maxLines - guaranteed
+    while (remaining > 0) {
+        var progressed = false
+        for (index in ranges.indices) {
+            if (remaining == 0) break
+            if (budgets[index] < lengths[index]) {
+                budgets[index]++
+                remaining--
+                progressed = true
+            }
+        }
+        if (!progressed) break
+    }
+
+    val selected = mutableListOf<IntRange>()
+    for ((index, range) in ranges.withIndex()) {
+        val budget = budgets[index]
+        if (budget <= 0) continue
+        if (budget >= lengths[index]) {
+            selected += range
+            continue
+        }
+        val head = (budget + 1) / 2
+        val tail = budget / 2
+        selected += range.first..(range.first + head - 1)
+        if (tail > 0) selected += (range.last - tail + 1)..range.last
+    }
+    return normalizeRanges(selected)
+}
+
+private fun rangeLength(range: IntRange): Int =
+    (range.last.toLong() - range.first.toLong() + 1L)
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
+
+private fun parseGraphContextSections(graphContext: String): List<GraphContextSection> {
+    val matches = graphSectionHeader.findAll(graphContext).toList()
+    if (matches.isEmpty()) return emptyList()
+
+    return matches.mapIndexed { index, match ->
+        val start = match.range.first
+        val end = matches.getOrNull(index + 1)?.range?.first ?: graphContext.length
+        val block = graphContext.substring(start, end)
+            .replace(trailingSectionDelimiter, "")
+            .trim()
+        GraphContextSection(
+            nodeId = match.groupValues[2],
+            text = block,
+        )
+    }
+}

@@ -1,0 +1,92 @@
+package com.storyatom.pipeline
+
+import com.storyatom.domain.BeatNode
+import com.storyatom.domain.GraphNodeView
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class FrameComposerTest {
+    private val json = Json { encodeDefaults = true }
+
+    @Test
+    fun `each beat receives one global timeline slot shared by its camera alternates`() {
+        val plan = FrameComposer.planForBeats(
+            beats = listOf(
+                beatView("beat_002", order = 2),
+                beatView("beat_001", order = 1),
+            ),
+            castById = emptyMap(),
+            propById = emptyMap(),
+            locationById = emptyMap(),
+        )
+
+        assertEquals(12, plan.frames.size)
+        assertEquals(List(6) { 1 } + List(6) { 2 }, plan.frames.map { it.timeline_order })
+        assertEquals(listOf(1, 2), plan.frames.filter { it.active }.map { it.timeline_order })
+        assertEquals(
+            listOf("beat_001", "beat_002"),
+            plan.frames.chunked(6).map { frames -> frames.singleParentBeat() },
+        )
+        assertEquals(2, plan.frames.count { it.active })
+        assertTrue(plan.frames.chunked(6).all { frames -> frames.first().active })
+    }
+
+    @Test
+    fun `timeline offset continues numbering across separately planned batches`() {
+        val first = FrameComposer.planForBeats(
+            beats = listOf(beatView("beat_001", order = 1)),
+            castById = emptyMap(),
+            propById = emptyMap(),
+            locationById = emptyMap(),
+        )
+        val second = FrameComposer.planForBeats(
+            beats = listOf(beatView("beat_002", order = 2)),
+            castById = emptyMap(),
+            propById = emptyMap(),
+            locationById = emptyMap(),
+            timelineOffset = first.frames.last().timeline_order,
+        )
+
+        val combined = first.frames + second.frames
+        assertEquals(List(6) { 1 } + List(6) { 2 }, combined.map { it.timeline_order })
+        assertEquals(listOf(1, 2), combined.filter { it.active }.map { it.timeline_order })
+    }
+
+    @Test
+    fun `negative timeline offset is rejected`() {
+        assertFailsWith<IllegalArgumentException> {
+            FrameComposer.planForBeats(
+                beats = emptyList(),
+                castById = emptyMap(),
+                propById = emptyMap(),
+                locationById = emptyMap(),
+                timelineOffset = -1,
+            )
+        }
+    }
+
+    private fun beatView(id: String, order: Int): GraphNodeView {
+        val beat = BeatNode(
+            id = id,
+            parent_scene_id = "scene_001",
+            order = order,
+            location_3d = "loc_main",
+            initial_setting = "The cast holds position.",
+            resolving_action = "The cast advances.",
+        )
+        return GraphNodeView(
+            key = id,
+            type = "beat",
+            label = id,
+            payload = json.encodeToJsonElement(BeatNode.serializer(), beat).jsonObject,
+        )
+    }
+
+    private fun List<com.storyatom.domain.FrameNode>.singleParentBeat(): String =
+        map { it.parent_beat_id }.distinct().single()
+}

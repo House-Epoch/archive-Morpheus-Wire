@@ -1,0 +1,26 @@
+package com.storyatom.agents
+
+/**
+ * Loads the editable prompt contract shipped with the application. Keeping
+ * prompts as resources makes the cloud service and local CLI use the same
+ * pipeline contract while still allowing tests to supply inline prompts.
+ */
+object PromptCatalog {
+    private val aliases = mapOf(
+        "WORLD" to "agent_prompts/world_prompt.md",
+        "STORY" to "agent_prompts/story_agent.md",
+        "CAST" to "agent_prompts/entity/cast_agent.md",
+        "LOCATION" to "agent_prompts/entity/location_prompt.md",
+        "PROP" to "agent_prompts/entity/prop_agent.md",
+        "SCENE" to "agent_prompts/scene_agent.md",
+        "BEAT" to "agent_prompts/beat_agent.md",
+        "FRAME" to "agent_prompts/frame_agent.md",
+    )
+
+    fun load(role: String): String? = aliases[role.uppercase()]
+        ?.let { PromptCatalog::class.java.classLoader.getResourceAsStream(it) }
+        ?.bufferedReader()
+        ?.use { it.readText() }
+
+    fun required(role: String, fallback: String): String = load(role)?.trim().orEmpty().ifBlank { fallback }
+}

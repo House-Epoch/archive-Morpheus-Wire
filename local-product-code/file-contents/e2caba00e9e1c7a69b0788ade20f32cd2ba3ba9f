@@ -1,0 +1,249 @@
+// T23 / PI-01..PI-40: every catalog operation through every executable door gives the same answer, the asset
+// endpoints stream bytes and issue bounded signed URLs through a composed AssetStorePort, the spec CLI verbs reach
+// their operations, and a registered workflow definition is actually executed.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+import { createRuntimeDispatcher, createRuntimeClient, createMcpHost, startHttpServer } from '../src/hosts/index.mjs';
+import { runCli } from '../src/hosts/cli.mjs';
+import { OPERATION_CATALOG, buildWorkflowDefinitions } from '../src/hosts/catalog.mjs';
+import { planWorkflow } from '../src/application/workflows/executor.mjs';
+import { createStorageHttpClient } from '../src/adapters/storage-http.mjs';
+import { createRuntimeAssetStorePort } from '../src/adapters/asset-store-port.mjs';
+
+const OWNER = crypto.randomUUID();
+const PROJECT = 'proj_matrix';
+const auth = { ownerAuthId: OWNER, principalId: OWNER, projectId: PROJECT };
+const shape = (r) => ({ outcome: r?.outcome ?? null, code: r?.error?.code ?? null });
+
+describe('T23: all operations x all executable surfaces', () => {
+  it('in-process, SDK, HTTP, CLI and MCP agree on outcome and error code for every catalog operation', async () => {
+    const surfaces = {
+      inProcess: async (op, payload, requestId) => createRuntimeDispatcher().dispatch({ contract: 'runtime.command/1', contractVersion: '1.0.0', projectId: PROJECT, requestId, operation: op, payload }, auth),
+      sdk: async (op, payload, requestId) => createRuntimeClient({ dispatcher: createRuntimeDispatcher(), authContext: auth, defaultProjectId: PROJECT }).dispatch(op, payload, { requestId }),
+      cli: async (op, payload, requestId) => {
+        const lines = [];
+        await runCli(['command', '--operation', op, '--payload', JSON.stringify(payload), '--project', PROJECT, '--owner', OWNER, '--request-id', requestId, '--json'],
+          { dispatcher: createRuntimeDispatcher(), stdout: (l) => lines.push(l), stderr: () => {} });
+        return JSON.parse(lines[0]);
+      },
+      mcp: async (op, payload, requestId) => {
+        const host = createMcpHost({ dispatcher: createRuntimeDispatcher(), authContext: auth });
+        const rpc = await host.handleRpcMessage({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: op, arguments: { projectId: PROJECT, requestId, payload } } });
+        return rpc.result?.structuredContent ?? { outcome: 'rpc_error', error: { code: rpc.error?.code } };
+      },
+    };
+    const servers = [];
+    try {
+      surfaces.http = async (op, payload, requestId) => {
+        const server = await startHttpServer({ dispatcher: createRuntimeDispatcher(), authenticateRequest: () => auth });
+        servers.push(server);
+        return createRuntimeClient({ baseUrl: server.baseUrl, defaultProjectId: PROJECT }).dispatch(op, payload, { requestId });
+      };
+      const mismatches = [];
+      for (const spec of OPERATION_CATALOG) {
+        const payload = spec.operation === 'catalog.list' ? { kind: 'tools' } : {};
+        const answers = {};
+        for (const [name, call] of Object.entries(surfaces)) {
+          answers[name] = shape(await call(spec.operation, payload, `req_matrix_${name}_${spec.operation}`));
+        }
+        const distinct = new Set(Object.values(answers).map((a) => JSON.stringify(a)));
+        if (distinct.size !== 1) mismatches.push({ operation: spec.operation, answers });
+        assert.notEqual(answers.inProcess.code, 'unknown_operation', spec.operation);
+      }
+      assert.deepEqual(mismatches, [], JSON.stringify(mismatches, null, 1));
+      assert.ok(OPERATION_CATALOG.length >= 73, `catalog has ${OPERATION_CATALOG.length} operations`);
+    } finally {
+      for (const s of servers) await s.close();
+    }
+  });
+
+  it('spec CLI verbs reach their catalog operations', async () => {
+    const seen = [];
+    const dispatcher = { dispatch: async (c) => { seen.push([c.operation, c.payload]); return { outcome: 'applied', data: {} }; } };
+    for (const argv of [['capabilities'], ['context', 'scene', '--scene', 'sc_4'], ['media', 'prepare-shot', '--shot', 'shot_9'],
+      ['runs', 'read', '--run', 'run_1'], ['diagnostics', 'explain', '--request', 'req_1'], ['workflow', 'run', '--workflow', 'wf_x']]) {
+      assert.equal(await runCli([...argv, '--json'], { dispatcher, stdout: () => {}, stderr: () => {} }), 0, argv.join(' '));
+    }
+    assert.deepEqual(seen.map(([op]) => op), ['runtime.capabilities', 'story.resolveScene', 'media.prepareShot', 'run.read', 'diagnostics.explain', 'workflow.run']);
+    assert.deepEqual(seen[1][1], { sceneId: 'sc_4', tpId: null });
+    assert.deepEqual(seen[4][1], { requestId: 'req_1' });
+  });
+});
+
+describe('PI-15: workflow definitions are executed', () => {
+  const wf = (nodes, workflowId = 'wf_test', version = '1.0.0') => ({ contract: 'runtime.workflow_definition/1', workflowId, version, nodes });
+  const cmd = (payload, requestId = crypto.randomUUID()) => ({ contract: 'runtime.command/1', contractVersion: '1.0.0', projectId: PROJECT, requestId, operation: 'workflow.run', payload });
+
+  it('runs nodes in dependency order through the dispatcher; replay is a receipt replay, not a re-execution', async () => {
+    const def = wf([
+      { nodeId: 'select', operation: 'context.select', dependsOn: ['cards'] },
+      { nodeId: 'cards', operation: 'concierge.synthesizeCards', dependsOn: [] },
+    ]);
+    const dispatcher = createRuntimeDispatcher({ workflows: [def] });
+    const req = crypto.randomUUID();
+    const res = await dispatcher.dispatch(cmd({ workflowId: 'wf_test', inputs: { cards: { medium: 'comic' }, select: { items: [{ id: 'a', revision: 1 }] } } }, req), auth);
+    assert.equal(res.outcome, 'applied', JSON.stringify(res));
+    assert.deepEqual(res.data.order, ['cards', 'select']);
+    assert.deepEqual(res.data.nodes.map((n) => n.outcome), ['applied', 'prepared']);
+    const again = await dispatcher.dispatch(cmd({ workflowId: 'wf_test', inputs: { cards: { medium: 'comic' }, select: { items: [{ id: 'a', revision: 1 }] } } }, req), auth);
+    assert.equal(again.outcome, 'unchanged');
+  });
+
+  it('stops at the first node that is not done and skips its dependents with the reason', async () => {
+    const def = wf([
+      { nodeId: 'a', operation: 'concierge.synthesizeCards', dependsOn: [] },
+      { nodeId: 'b', operation: 'agent.readSession', dependsOn: ['a'] },
+      { nodeId: 'c', operation: 'context.select', dependsOn: ['b'] },
+    ]);
+    const res = await createRuntimeDispatcher({ workflows: [def] }).dispatch(cmd({ workflowId: 'wf_test' }), auth);
+    assert.equal(res.outcome, 'blocked');
+    assert.equal(res.error.code, 'workflow_stopped');
+    assert.deepEqual(res.data.nodes.map((n) => n.outcome), ['applied', res.data.nodes[1].outcome, 'skipped']);
+    assert.notEqual(res.data.nodes[1].outcome, 'applied');
+    assert.match(res.data.nodes[2].reason, /^stopped_after_b$/);
+  });
+
+  it('refuses unknown operations, cycles, recursion and unregistered workflows; the shipped definition plans', async () => {
+    const run = (def) => createRuntimeDispatcher({ workflows: [def] }).dispatch(cmd({ workflowId: def.workflowId }), auth);
+    assert.equal((await run(wf([{ nodeId: 'x', operation: 'story.nope', dependsOn: [] }]))).error.code, 'workflow_node_operation_unknown');
+    assert.equal((await run(wf([{ nodeId: 'x', operation: 'context.select', dependsOn: ['y'] }, { nodeId: 'y', operation: 'context.select', dependsOn: ['x'] }]))).error.code, 'workflow_cycle');
+    assert.equal((await run(wf([{ nodeId: 'x', operation: 'workflow.run', dependsOn: [] }]))).error.code, 'workflow_node_operation_unknown');
+    assert.equal((await run(wf([{ nodeId: 'x', operation: 'agent.startTurn', dependsOn: [] }]))).error.code, 'workflow_node_operation_unknown');
+    assert.equal((await createRuntimeDispatcher().dispatch(cmd({ workflowId: 'wf_missing' }), auth)).error.code, 'workflow_not_found');
+    const [shipped] = buildWorkflowDefinitions();
+    assert.deepEqual(planWorkflow(shipped, { knownOperations: new Set(OPERATION_CATALOG.map((o) => o.operation)) }).map((n) => n.nodeId), ['n1', 'n2', 'n3']);
+    const standard = await createRuntimeDispatcher().dispatch(cmd({ workflowId: 'wf_morpheus_v2_standard' }), auth);
+    assert.equal(standard.data.order.length, 3, 'the shipped workflow is executed, not just listed');
+  });
+});
+
+describe('asset streaming hardening (no Storage needed)', () => {
+  const stream = (chunks, failAfter = null) => new ReadableStream({
+    async pull(controller) {
+      if (failAfter !== null && chunks.length === failAfter) { controller.error(new Error('storage dropped the connection')); return; }
+      const next = chunks.shift();
+      if (next === undefined) controller.close(); else controller.enqueue(next);
+    },
+  });
+  const portWith = (record) => ({
+    getMetadata: async () => null,
+    getContent: async ({ assetId }) => (assetId === record.assetId ? record.content() : null),
+  });
+  const serve = async (record) => startHttpServer({ dispatcher: createRuntimeDispatcher(), assetPort: portWith(record), authenticateRequest: () => auth });
+
+  it('a stored html/svg/js type is served as an octet-stream attachment under a sandbox CSP; inert types stay inline', async () => {
+    for (const [stored, type, disposition] of [['text/html', 'application/octet-stream', 'attachment'], ['image/svg+xml', 'application/octet-stream', 'attachment'],
+      ['application/javascript', 'application/octet-stream', 'attachment'], ['IMAGE/PNG; charset=binary', 'image/png', 'inline'], [null, 'application/octet-stream', 'attachment']]) {
+      const html = Buffer.from('<script>alert(1)</script>');
+      const server = await serve({ assetId: 'a1', content: () => ({ stream: stream([html]), mimeType: stored, byteSize: html.length }) });
+      try {
+        const res = await fetch(`${server.baseUrl}/v1/projects/${PROJECT}/assets/a1/content`);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get('content-type'), type, String(stored));
+        assert.equal(res.headers.get('content-disposition'), disposition);
+        assert.equal(res.headers.get('content-security-policy'), "sandbox; default-src 'none'");
+        assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+        await res.arrayBuffer();
+      } finally { await server.close(); }
+    }
+  });
+
+  it('a stream that fails mid-body cuts that response and the server keeps serving', async () => {
+    let calls = 0;
+    const server = await serve({ assetId: 'a2', content: () => { calls += 1; return { stream: stream([Buffer.alloc(64 * 1024, 1), Buffer.alloc(64 * 1024, 2), Buffer.alloc(64 * 1024, 3)], 1), mimeType: 'video/mp4', byteSize: 3 * 64 * 1024 }; } });
+    try {
+      const broken = await fetch(`${server.baseUrl}/v1/projects/${PROJECT}/assets/a2/content`).then((r) => r.arrayBuffer()).then(() => 'complete', () => 'cut');
+      assert.equal(broken, 'cut', 'the client sees a truncated transfer, not a JSON error spliced into the body');
+      const again = await fetch(`${server.baseUrl}/v1/projects/${PROJECT}/capabilities`).catch(() => null);
+      assert.ok(again, 'the server process is still alive and answering');
+      const second = await fetch(`${server.baseUrl}/v1/projects/${PROJECT}/assets/a2/content`).then((r) => r.arrayBuffer()).then(() => 'complete', () => 'cut');
+      assert.equal(second, 'cut');
+      assert.equal(calls, 2);
+    } finally { await server.close(); }
+  });
+});
+
+describe('PI-25 / PI-27: asset endpoints through a composed AssetStorePort', () => {
+  const BASE = process.env.MORPHEUS_LOCAL_SUPABASE_URL;
+  const SERVICE = process.env.MORPHEUS_LOCAL_SUPABASE_SERVICE_KEY;
+  const skip = !BASE || !SERVICE || !process.env.MORPHEUS_PG_PORT ? 'needs a private local Supabase stack (Storage + Postgres)' : false;
+  let sql;
+  let server;
+  const project = `assets_${crypto.randomUUID().slice(0, 8)}`;
+  const bytes = crypto.randomBytes(200_000);
+  const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+  const objectPath = `${project}/clean.bin`;
+  const storageAll = BASE && SERVICE ? createStorageHttpClient({ url: BASE, serviceKey: SERVICE }) : null;
+  const asMedia = (owner, fn) => sql.begin(async (tx) => {
+    await tx.unsafe('SET LOCAL ROLE role_media_app');
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+    return fn(tx);
+  });
+
+  before(async () => {
+    if (skip) return;
+    sql = postgres({ host: process.env.MORPHEUS_PG_HOST || '127.0.0.1', port: Number(process.env.MORPHEUS_PG_PORT), database: 'postgres', username: 'postgres', password: process.env.PGPASSWORD || 'postgres', connect_timeout: 5 });
+    await storageAll.put({ bucket: 'morpheus-assets', objectPath, bytes, contentType: 'application/octet-stream', upsert: true });
+    await storageAll.put({ bucket: 'morpheus-shadow', objectPath, bytes, upsert: true });
+    await asMedia(OWNER, async (tx) => {
+      await tx`INSERT INTO media_private.assets (asset_id, project_id, owner_auth_id, asset_role, bucket_id, object_path, sha256, mime_type, byte_size)
+               VALUES (${'ast_' + project}, ${project}, ${OWNER}::uuid, 'CleanOriginal', 'morpheus-assets', ${objectPath}, ${sha}, 'application/octet-stream', ${bytes.length})`;
+      await tx`INSERT INTO media_private.assets (asset_id, project_id, owner_auth_id, asset_role, bucket_id, object_path, sha256, mime_type, byte_size)
+               VALUES (${'ast_shadow_' + project}, ${project}, ${OWNER}::uuid, 'CleanOriginal', 'morpheus-shadow', ${objectPath}, ${sha}, 'application/octet-stream', ${bytes.length})`;
+    });
+    // The Media owner's asset reader (a test stand-in for the media store's owner-scoped read).
+    const readAssetRecord = async ({ projectId, ownerAuthId, assetId }) => (await asMedia(ownerAuthId, (tx) => tx`
+      SELECT asset_id, project_id, asset_role, bucket_id, object_path, sha256, mime_type, byte_size, created_at FROM media_private.assets
+      WHERE asset_id = ${assetId} AND project_id = ${projectId} AND owner_auth_id = ${ownerAuthId}::uuid`))[0] ?? null;
+    const assetPort = createRuntimeAssetStorePort({ readAssetRecord, storage: createStorageHttpClient({ url: BASE, serviceKey: SERVICE, buckets: ['morpheus-sources', 'morpheus-assets', 'morpheus-deliveries'] }) });
+    server = await startHttpServer({ dispatcher: createRuntimeDispatcher(), assetPort, authenticateRequest: (req) => ({ ownerAuthId: req.headers['x-test-owner'], principalId: req.headers['x-test-owner'], projectId: project }) });
+  });
+  after(async () => {
+    if (skip) return;
+    await server?.close();
+    await storageAll.remove({ bucket: 'morpheus-assets', paths: [objectPath] }).catch(() => {});
+    await storageAll.remove({ bucket: 'morpheus-shadow', paths: [objectPath] }).catch(() => {});
+    await sql`DELETE FROM media_private.assets WHERE project_id = ${project}`;
+    await sql.end();
+  });
+
+  const get = (p, owner = OWNER) => fetch(`${server.baseUrl}/v1/projects/${project}/${p}`, { headers: { 'x-test-owner': owner } });
+
+  it('streams exact bytes with type, length and digest; metadata names the asset', { skip }, async () => {
+    const res = await get(`assets/ast_${project}/content`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/octet-stream');
+    assert.equal(res.headers.get('content-length'), String(bytes.length));
+    assert.equal(res.headers.get('x-content-sha256'), sha);
+    const got = Buffer.from(await res.arrayBuffer());
+    assert.equal(got.equals(bytes), true);
+    const meta = await (await get(`assets/ast_${project}/metadata`)).json();
+    assert.deepEqual({ sha256: meta.sha256, byteSize: meta.byteSize, bucket: meta.bucket }, { sha256: sha, byteSize: bytes.length, bucket: 'morpheus-assets' });
+    assert.equal(JSON.stringify(meta).includes(objectPath), false, 'the storage path is not disclosed');
+  });
+
+  it('signed URLs are bounded (<= 900 s), return the bytes, and expire', { skip }, async () => {
+    const signed = await (await get(`assets/ast_${project}/signed-url?ttl=86400`)).json();
+    assert.equal(signed.expiresIn, 900, 'a day is capped at 15 minutes');
+    const viaUrl = Buffer.from(await (await fetch(signed.url)).arrayBuffer());
+    assert.equal(viaUrl.length, bytes.length, viaUrl.toString().slice(0, 120));
+    assert.equal(viaUrl.equals(bytes), true);
+    const short = await (await get(`assets/ast_${project}/signed-url?ttl=1`)).json();
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.ok((await fetch(short.url)).status >= 400, 'an expired signed URL is refused');
+  });
+
+  it('a foreign owner, a missing asset and a shadow-bucket asset all get the same 404', { skip }, async () => {
+    const other = crypto.randomUUID();
+    const answers = [];
+    for (const [p, owner] of [[`assets/ast_${project}/content`, other], [`assets/ast_${project}/signed-url`, other], [`assets/ast_missing/content`, OWNER], [`assets/ast_shadow_${project}/content`, OWNER], [`assets/ast_shadow_${project}/signed-url`, OWNER]]) {
+      const res = await get(p, owner);
+      answers.push([res.status, (await res.json()).error.code]);
+    }
+    assert.deepEqual(new Set(answers.map((a) => JSON.stringify(a))), new Set([JSON.stringify([404, 'asset_not_found'])]));
+    assert.throws(() => createRuntimeAssetStorePort({ readAssetRecord: async () => null, storage: storageAll }), (e) => e.code === 'bucket_not_allowed');
+  });
+});

@@ -1,0 +1,56 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFile,readdir} from 'node:fs/promises';
+import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import type postgres from 'postgres';
+import {parseMeshyCredits,parseUsdAllowance,upsertMeshyCredits,upsertUsdAllowance} from '../../../scripts/lib/provider-allowance.mjs';
+
+const embedded=new PGlite();
+function adapter(client:any):postgres.Sql{
+ const sql:any=(parts:string|TemplateStringsArray,...values:any[])=>{
+  if(typeof parts==='string')return {identifier:`"${parts}"`};
+  const params:any[]=[];let query=parts[0]??'';
+  values.forEach((v,i)=>{if(v&&typeof v==='object'&&'identifier'in v)query+=v.identifier;else{params.push(v);query+=`$${params.length}`;}query+=parts[i+1]??'';});
+  return client.query(query,params).then((r:any)=>r.rows);
+ };
+ sql.begin=(run:any)=>client.transaction((tx:any)=>run(adapter(tx)));return sql;
+}
+const db=adapter(embedded);
+const user='50000000-0000-4000-8000-000000000001';
+let accountId:string;
+async function one(query:string,params:unknown[]=[]){return (await embedded.query<Record<string,any>>(query,params)).rows[0]!;}
+
+beforeAll(async()=>{
+ await embedded.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);
+ create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+ grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
+ const directory=new URL('../../../supabase/migrations/',import.meta.url);
+ for(const name of(await readdir(directory)).filter(n=>n.endsWith('.sql')).sort())await embedded.exec(await readFile(new URL(name,directory),'utf8'));
+ await embedded.query('insert into auth.users values($1)',[user]);
+ accountId=(await one("insert into accounts(user_id,display_name) values($1,'Allowance upsert fixture') returning id",[user])).id;
+});
+afterAll(async()=>{await embedded.close();});
+
+describe('operator allowance upsert scripts',()=>{
+ it('requires an explicit amount and rejects a hardcoded default',()=>{
+  expect(()=>parseUsdAllowance(['node','script'])).toThrow(/authorized_usd argument required/);
+  expect(()=>parseUsdAllowance(['node','script','5'])).not.toThrow();
+  expect(parseUsdAllowance(['node','script','25'])).toBe(25);
+  expect(()=>parseMeshyCredits(['node','script'])).toThrow(/credits argument required/);
+  expect(parseMeshyCredits(['node','script','150'])).toBe(150);
+ });
+ it('upserts authorized_usd instead of leaving an existing row unchanged',async()=>{
+  const first=await upsertUsdAllowance(db,{accountId,authorizedUsd:5,note:'initial isolated ceiling'});
+  expect(Number(first.authorized_usd)).toBe(5);
+  const raised=await upsertUsdAllowance(db,{accountId,authorizedUsd:25,note:'raised isolated ceiling'});
+  expect(Number(raised.authorized_usd)).toBe(25);
+  expect((await one('select count(*)::int as n from mw2_private.provider_budgets where account_id=$1',[accountId])).n).toBe(1);
+  expect((await one('select authorization_note from mw2_private.provider_budgets where account_id=$1',[accountId])).authorization_note).toBe('raised isolated ceiling');
+ });
+ it('upserts Meshy authorized_credits without deleting the row',async()=>{
+  const first=await upsertMeshyCredits(db,{accountId,credits:40,note:'initial meshy isolated'});
+  expect(Number(first.authorized_credits)).toBe(40);
+  const raised=await upsertMeshyCredits(db,{accountId,credits:150,note:'raised meshy isolated'});
+  expect(Number(raised.authorized_credits)).toBe(150);
+  expect((await one("select count(*)::int as n from mw2_private.native_provider_budgets where account_id=$1 and provider='meshy'",[accountId])).n).toBe(1);
+ });
+});

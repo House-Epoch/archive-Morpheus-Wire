@@ -1,0 +1,31 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+
+// A clean clone must install without a sibling checkout: every local spec points inside this repo.
+test('no dependency resolves outside this repository (clean-clone install)', () => {
+  const specs = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies, ...pkg.overrides };
+  const escaping = Object.entries(specs)
+    .filter(([, spec]) => typeof spec === 'string' && /^(file|link):/.test(spec))
+    .filter(([, spec]) => path.relative(ROOT, path.resolve(ROOT, spec.replace(/^(file|link):/, ''))).startsWith('..'))
+    .map(([name, spec]) => `${name}: ${spec}`);
+  assert.deepEqual(escaping, []);
+  for (const [, spec] of Object.entries(specs)) {
+    if (typeof spec !== 'string' || !/^file:vendor\//.test(spec)) continue;
+    assert.ok(fs.existsSync(path.join(ROOT, spec.slice('file:'.length))), `${spec} is committed`);
+  }
+});
+
+test('vendored Morpheus packages are exactly the commits releases/lock.json pins', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'releases', 'lock.json'), 'utf8'));
+  for (const repoId of ['morpheus-contracts', 'morpheus-skills']) {
+    const source = fs.readFileSync(path.join(ROOT, 'vendor', `${repoId}.SOURCE`), 'utf8').trim();
+    assert.equal(source, lock.repositories[repoId].pinnedSha, `${repoId} vendored from the pinned commit`);
+  }
+  assert.equal(lock.contracts.pinnedSha, lock.repositories['morpheus-contracts'].pinnedSha);
+});

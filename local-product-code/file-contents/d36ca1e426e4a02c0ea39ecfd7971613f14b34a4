@@ -1,0 +1,84 @@
+package com.storyatom.pipeline
+
+import com.storyatom.domain.BeatNode
+import com.storyatom.domain.FrameNode
+import com.storyatom.domain.FramePlan
+import com.storyatom.domain.GraphNodeView
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+
+/**
+ * Mechanical previz frame planner (graph-v5 style, image-gen left optional).
+ * For each beat: place 6 deterministic camera angles, burn annotation text from graph fields.
+ */
+object FrameComposer {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private val cameraPresets = listOf(
+        "wide establishing, eye level",
+        "medium two-shot, slight low angle",
+        "close-up primary cast, shallow depth",
+        "over-shoulder reverse",
+        "profile insert / prop focus",
+        "high angle tableau, full staging",
+    )
+
+    fun planForBeats(
+        beats: List<GraphNodeView>,
+        castById: Map<String, GraphNodeView>,
+        propById: Map<String, GraphNodeView>,
+        locationById: Map<String, GraphNodeView>,
+    ): FramePlan {
+        val frames = mutableListOf<FrameNode>()
+        var timeline = 0
+        val sorted = beats.sortedBy { it.key }
+
+        for (beatView in sorted) {
+            val beat = runCatching {
+                json.decodeFromJsonElement(BeatNode.serializer(), beatView.payload)
+            }.getOrNull() ?: continue
+
+            val annotations = buildAnnotations(beat, castById, propById, locationById)
+            cameraPresets.forEachIndexed { idx, cam ->
+                timeline += 1
+                frames += FrameNode(
+                    id = "frame_${beat.id}_${idx + 1}",
+                    parent_beat_id = beat.id,
+                    parent_scene_id = beat.parent_scene_id,
+                    grid_cell = idx + 1,
+                    camera_annotation = cam,
+                    timeline_order = timeline,
+                    active = idx == 0, // first camera default selected; alternates in beat rolodex
+                    annotations = annotations,
+                )
+            }
+        }
+        return FramePlan(frames = frames)
+    }
+
+    private fun buildAnnotations(
+        beat: BeatNode,
+        castById: Map<String, GraphNodeView>,
+        propById: Map<String, GraphNodeView>,
+        locationById: Map<String, GraphNodeView>,
+    ): List<String> {
+        val out = mutableListOf<String>()
+        for (perf in beat.performances) {
+            val cast = castById[perf.cast_id]
+            val name = cast?.label ?: perf.cast_id
+            val wardrobe = cast?.payload?.get("states")?.toString()?.take(120) ?: ""
+            out += "$name · ${perf.expression.ifBlank { "neutral" }} · ${perf.demeanor}"
+            if (wardrobe.isNotBlank()) out += "wardrobe hint: $wardrobe"
+        }
+        locationById[beat.location_3d]?.let { loc ->
+            out += "location: ${loc.label ?: beat.location_3d}"
+        }
+        // Diegetic text grammar: quoted = on-screen; unquoted = metadata only
+        for (d in beat.dialogue) {
+            out += "dialogue pin: speaker=${d.speaker} excerpt=${d.excerpt}"
+        }
+        out += "initial: ${beat.initial_setting.take(200)}"
+        out += "resolve: ${beat.resolving_action.take(200)}"
+        return out
+    }
+}

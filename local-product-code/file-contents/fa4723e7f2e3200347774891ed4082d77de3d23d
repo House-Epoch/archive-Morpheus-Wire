@@ -1,0 +1,104 @@
+package com.storyatom
+
+import com.storyatom.agents.AgentRunner
+import com.storyatom.agents.GraphWriter
+import com.storyatom.api.ErrorResponse
+import com.storyatom.api.configureRoutes
+import com.storyatom.config.AppConfig
+import com.storyatom.db.AgentRunRepository
+import com.storyatom.db.DatabaseFactory
+import com.storyatom.db.GraphRepository
+import com.storyatom.db.JobRepository
+import com.storyatom.db.SourceRepository
+import com.storyatom.db.UsageRepository
+import com.storyatom.llm.GrokClient
+import com.storyatom.pipeline.PipelineOrchestrator
+import com.storyatom.webhooks.WebhookDispatcher
+import io.ktor.http.HttpStatusCode
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.server.application.Application
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.plugins.calllogging.CallLogging
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.respond
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
+import org.slf4j.event.Level
+
+fun main() {
+    val host = System.getenv("STORYATOM_HOST") ?: "0.0.0.0"
+    val port = System.getenv("STORYATOM_PORT")?.toIntOrNull() ?: 8080
+    embeddedServer(Netty, port = port, host = host, module = Application::module).start(wait = true)
+}
+
+fun Application.module() {
+    val log = LoggerFactory.getLogger("com.storyatom.Application")
+    val config = AppConfig.load()
+
+    if (config.xai.apiKey.isBlank()) {
+        log.warn("XAI_API_KEY is empty — pipeline runs will fail until it is set")
+    } else {
+        log.info("SpaceXAI model={} baseUrl={}", config.xai.model, config.xai.baseUrl)
+    }
+
+    DatabaseFactory.init(config.database)
+
+    val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true
+        prettyPrint = false
+    }
+
+    install(ContentNegotiation) { json(json) }
+    install(CallLogging) { level = Level.INFO }
+    install(CORS) {
+        anyHost()
+        allowHeader("Content-Type")
+        allowHeader("Authorization")
+        allowHeader("X-StoryAtom-Signature")
+        allowHeader("X-StoryAtom-Event")
+    }
+    install(StatusPages) {
+        exception<Throwable> { call, cause ->
+            log.error("Unhandled error", cause)
+            call.respond(
+                HttpStatusCode.InternalServerError,
+                ErrorResponse("internal_error", cause.message),
+            )
+        }
+    }
+
+    val jobs = JobRepository()
+    val sources = SourceRepository()
+    val graph = GraphRepository(json)
+    val agentRuns = AgentRunRepository()
+    val usageRepo = UsageRepository(json)
+    val grok = GrokClient(config.xai, json)
+    val agents = AgentRunner(grok, agentRuns, json)
+    val writer = GraphWriter(graph, json)
+    val webhooks = WebhookDispatcher(jobs, json, config.webhookSecret)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val pipeline = PipelineOrchestrator(
+        jobs = jobs,
+        sources = sources,
+        graph = graph,
+        writer = writer,
+        agents = agents,
+        webhooks = webhooks,
+        usageRepo = usageRepo,
+        modelName = config.xai.model,
+        autoApproveDefault = config.autoApprove,
+        json = json,
+    )
+
+    configureRoutes(config, jobs, sources, graph, pipeline, scope)
+    log.info("Story Atom listening — form at /  API under /v1")
+}

@@ -1,0 +1,178 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CONTRACT_DEFINITIONS,
+  STRIPPED_WORKER_OPERATIONAL_FIELDS,
+  buildDualSchemas,
+  validateContract,
+  validateModelSelection,
+  validatePromptEconomy,
+  PROMPT_ECONOMY_BLOCKS,
+  detectInclusionExclusionConflict,
+  buildPerceivableReceipt,
+  evaluatePerceivableAcceptance,
+  PERCEIVABLE_DIMENSIONS,
+  validateImageOverTextBaseline,
+} from '../src/index.mjs';
+
+const SHA = 'a'.repeat(64);
+
+const CARD_PATCH = {
+  contract: 'story.card_patch/1',
+  projectId: 'proj-alpha',
+  targetKind: 'card',
+  targetId: 'card_state_01',
+  operation: 'patch',
+  facets: { summary: 'Elena, soaked, sleeve torn' },
+};
+
+test('worker_input forbids engine-owned fields at ANY depth, including inside open facet objects', () => {
+  assert.equal(validateContract('story.card_patch/1', CARD_PATCH, 'worker_input').valid, true);
+  for (const field of STRIPPED_WORKER_OPERATIONAL_FIELDS) {
+    const nested = { ...CARD_PATCH, facets: { summary: 'x', [field]: 'smuggled' } };
+    const r = validateContract('story.card_patch/1', nested, 'worker_input');
+    assert.ok(r.errors.some((e) => e.jsonPath === `$.facets.${field}` && e.code === 'forbidden_worker_field'), `${field}: ${JSON.stringify(r.errors)}`);
+    const deeper = { ...CARD_PATCH, facets: { a: { b: [{ [field]: 1 }] } } };
+    assert.ok(validateContract('story.card_patch/1', deeper, 'worker_input').errors.some((e) => e.jsonPath === `$.facets.a.b[0].${field}`), `${field} deep`);
+    // base (owner write path) keeps accepting free-form facets
+    assert.equal(validateContract('story.card_patch/1', nested).valid, true);
+  }
+});
+
+test('stored variant really differs from worker_input: it carries engine-owned operational fields + fingerprint/hash/out_of_date', () => {
+  for (const def of CONTRACT_DEFINITIONS.filter((d) => d.supportsDualSchema)) {
+    const { worker_input: w, stored: s } = buildDualSchemas(def.schema);
+    for (const f of STRIPPED_WORKER_OPERATIONAL_FIELDS) {
+      assert.ok(f in s.properties, `${def.contractId} stored declares ${f}`);
+      assert.ok(!(f in w.properties), `${def.contractId} worker_input omits ${f}`);
+    }
+    for (const f of ['input_fingerprint', 'output_hash', 'out_of_date']) assert.ok(s.required.includes(f));
+  }
+  const storedRow = {
+    ...CARD_PATCH,
+    input_fingerprint: SHA,
+    output_hash: null,
+    out_of_date: true,
+    attemptCount: 1,
+    leaseToken: 'lease-1',
+    activeEpoch: 3,
+    deliveryStatus: 'pending',
+    receipt: { requestDigestSha256: SHA },
+  };
+  assert.deepEqual(validateContract('story.card_patch/1', storedRow, 'stored').errors, []);
+  assert.equal(validateContract('story.card_patch/1', { ...storedRow, attemptCount: -1 }, 'stored').valid, false);
+});
+
+test('ModelRegistry rejections carry unsupported_model_route and images must be 4K', () => {
+  assert.equal(validateModelSelection({ provider: 'higgsfield', modelId: 'nano_banana_2_1', kind: 'image', resolution: '4K' }).valid, true);
+  assert.equal(validateModelSelection({ provider: 'higgsfield', modelId: 'nano_banana_2_1', kind: 'image' }).valid, true);
+  const low = validateModelSelection({ provider: 'higgsfield', modelId: 'nano_banana_2_1', kind: 'image', resolution: '1K' });
+  assert.equal(low.valid, false);
+  assert.equal(low.code, 'image_resolution_not_4k');
+  assert.equal(low.routeCode, 'unsupported_model_route');
+  for (const bad of [
+    { provider: 'replicate', modelId: 'flux' },
+    { provider: 'openai', modelId: 'tts-1', kind: 'tts' },
+    { provider: 'higgsfield', modelId: 'flare_low_res', kind: 'image' },
+    { provider: 'higgsfield', modelId: 'seedance_2_5', kind: 'image' },
+  ]) {
+    const r = validateModelSelection(bad);
+    assert.equal(r.valid, false, JSON.stringify(bad));
+    assert.equal(r.routeCode, 'unsupported_model_route', JSON.stringify(bad));
+  }
+});
+
+const BLOCKS = {
+  ROLE: 'You draw one comic page.',
+  CONTRACT: 'Return one 2:3 page with native panels, speech balloons, captions and SFX.',
+  BOUNDARY: 'Use only the attached images for appearance.',
+  INPUTS: 'Image1 is the pier. Image2 is Elena. Elena lowers the lantern as the tide turns.',
+  OUTPUT: 'One page image.',
+};
+
+test('5-block prompt economy: exact block order, job-scoped tools only, size budget, image-over-text, banned words', () => {
+  assert.deepEqual([...PROMPT_ECONOMY_BLOCKS], ['ROLE', 'CONTRACT', 'BOUNDARY', 'INPUTS', 'OUTPUT']);
+  const ok = validatePromptEconomy({ blocks: BLOCKS, referenceSlots: ['Image1', 'Image2'], tools: [{ name: 'read_card', scope: 'job' }] });
+  assert.deepEqual(ok, { valid: true, errors: [] });
+
+  const missing = { ...BLOCKS };
+  delete missing.BOUNDARY;
+  assert.equal(validatePromptEconomy({ blocks: missing }).errors[0].code, 'prompt_block_missing');
+
+  const reordered = { ROLE: BLOCKS.ROLE, INPUTS: BLOCKS.INPUTS, CONTRACT: BLOCKS.CONTRACT, BOUNDARY: BLOCKS.BOUNDARY, OUTPUT: BLOCKS.OUTPUT };
+  assert.equal(validatePromptEconomy({ blocks: reordered }).errors[0].code, 'prompt_block_order');
+
+  const extra = { ...BLOCKS, NOTES: 'free text' };
+  assert.equal(validatePromptEconomy({ blocks: extra }).errors[0].code, 'prompt_block_unknown');
+
+  assert.equal(validatePromptEconomy({ blocks: BLOCKS, tools: [{ name: 'web_search', scope: 'global' }] }).errors[0].code, 'tool_not_job_scoped');
+
+  assert.equal(validatePromptEconomy({ blocks: BLOCKS, maxChars: 50 }).errors[0].code, 'oversize_context');
+
+  const leak = { ...BLOCKS, INPUTS: 'Image2 is Elena. Elena has long auburn hair and green eyes and wears a navy coat.' };
+  const r = validatePromptEconomy({ blocks: leak, referenceSlots: ['Image2'] });
+  assert.equal(r.errors[0].code, 'image_over_text_violation');
+  // without any image reference, appearance prose is the only carrier and is allowed
+  assert.equal(validatePromptEconomy({ blocks: leak, referenceSlots: [] }).valid, true);
+
+  const banned = { ...BLOCKS, OUTPUT: 'Render one page.' };
+  assert.equal(validatePromptEconomy({ blocks: banned }).errors[0].code, 'banned_prompt_token');
+});
+
+test('inclusions vs exclusions conflict emits a gentle actionable contract.conflict_alert/1', () => {
+  assert.equal(detectInclusionExclusionConflict({ projectId: 'p', card: { cardId: 'card_state_01', cardType: 'state', inclusions: ['lantern'], exclusions: ['hat'] } }), null);
+  const alert = detectInclusionExclusionConflict({
+    projectId: 'p',
+    card: { cardId: 'card_state_01', cardType: 'state', inclusions: ['Lantern', 'torn sleeve'], exclusions: ['lantern'] },
+  });
+  assert.equal(alert.contract, 'contract.conflict_alert/1');
+  assert.equal(alert.blocking, false);
+  assert.equal(alert.code, 'inclusion_exclusion_conflict');
+  assert.deepEqual(alert.whereToFix, { primaryCardId: 'card_state_01', primaryCardType: 'state', primaryFacet: 'inclusions', conflictingCardId: 'card_state_01', conflictingCardType: 'state', conflictingFacet: 'exclusions' });
+  assert.match(alert.howToFix, /lantern/i);
+  assert.equal(alert.suggestedPatches[0].operation, 'remove');
+  assert.equal(validateContract('contract.conflict_alert/1', alert).valid, true);
+});
+
+test('Smart Baseline Reuse: unchanged entity reuses sheet/identity; Progression or Wardrobe change requires a State reference with zero fallback', () => {
+  assert.equal(validateImageOverTextBaseline([
+    { entityId: 'e1', entityKind: 'character', referenceRoleUsed: 'character_sheet' },
+    { entityId: 'e2', entityKind: 'prop', referenceRoleUsed: 'prop_identity' },
+  ]).valid, true);
+  for (const change of [{ progressionActive: true }, { wardrobeOverride: 'wet_coat' }, { stateCardId: 'card_state_01' }, { hasAlteredState: true }]) {
+    const r = validateImageOverTextBaseline([{ entityId: 'e1', entityKind: 'character', referenceRoleUsed: 'character_sheet', ...change }]);
+    assert.equal(r.valid, false, JSON.stringify(change));
+    assert.equal(r.errors[0].code, 'missing_state_reference');
+    assert.equal(validateImageOverTextBaseline([{ entityId: 'e1', entityKind: 'character', referenceRoleUsed: 'state_reference', ...change }]).valid, true);
+  }
+});
+
+test('Tier 2 acceptance never passes on fixtures, missing checks, a missing output hash, or a stale output', () => {
+  assert.ok(PERCEIVABLE_DIMENSIONS.includes('animated_flipbook_cue_sync'));
+  assert.ok(PERCEIVABLE_DIMENSIONS.includes('comic_ocr_dialogue_match'));
+  const base = {
+    validationId: 'v1',
+    evidenceScope: 'local_render',
+    inputFingerprintSha256: SHA,
+    outputSha256: 'b'.repeat(64),
+    dimensions: [{ check: 'svg_comic_lettering_fit', result: 'passed' }],
+  };
+  const required = ['svg_comic_lettering_fit', 'comic_ocr_dialogue_match'];
+
+  const partial = buildPerceivableReceipt(base, { requiredChecks: required });
+  assert.equal(partial.status, 'not_run', 'one passed dimension must not roll up when another required check never ran');
+  assert.ok(partial.dimensions.some((d) => d.check === 'comic_ocr_dialogue_match' && d.result === 'not_run'));
+  assert.equal(validateContract('contract.validation.perceivable/1', partial).valid, true);
+
+  const full = buildPerceivableReceipt({ ...base, dimensions: [...base.dimensions, { check: 'comic_ocr_dialogue_match', result: 'passed' }] }, { requiredChecks: required });
+  assert.equal(full.status, 'passed');
+  assert.deepEqual(evaluatePerceivableAcceptance(full, { requiredChecks: required, currentOutputSha256: 'b'.repeat(64) }), { accepted: true, reasons: [] });
+
+  const reasons = (r, o) => evaluatePerceivableAcceptance(r, { requiredChecks: required, currentOutputSha256: 'b'.repeat(64), ...o }).reasons;
+  assert.ok(reasons({ ...full, evidenceScope: 'fixture' }).includes('fixture_evidence_not_acceptance'));
+  assert.ok(reasons({ ...full, outputSha256: null }).includes('missing_output_hash'));
+  assert.ok(reasons(full, { currentOutputSha256: 'c'.repeat(64) }).includes('stale_output_hash'));
+  assert.ok(reasons(partial).includes('required_check_not_passed:comic_ocr_dialogue_match'));
+  // default behaviour without requiredChecks is unchanged for existing callers
+  assert.equal(buildPerceivableReceipt(base).status, 'passed');
+});

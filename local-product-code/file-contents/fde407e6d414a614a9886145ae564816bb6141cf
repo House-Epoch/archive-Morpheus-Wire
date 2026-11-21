@@ -1,0 +1,128 @@
+package com.storyatom.recovery
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+
+class JsonPathTest {
+    @Test
+    fun `kotlinx exception path and validator path normalize to the same target`() {
+        val exceptionPath = parseKotlinxJsonPath(
+            "Unexpected JSON token at offset 42 at path: $.props[13].states[0].trigger\nJSON input: ...",
+        )
+        val validatorPath = normalizeValidatorJsonPath(
+            "prop.props[13].states[0].trigger: must not be blank",
+        )
+
+        assertEquals("$.props[13].states[0].trigger", exceptionPath.toString())
+        assertEquals(exceptionPath, validatorPath)
+        assertEquals("$.world.era", normalizeValidatorJsonPath("world.world.era").toString())
+    }
+
+    @Test
+    fun `quoted properties round trip through the canonical path`() {
+        val path = parseKotlinxJsonPath("\$[\"odd.key\"][2]['display name']")
+
+        assertEquals(
+            listOf(
+                JsonPathSegment.Property("odd.key"),
+                JsonPathSegment.Index(2),
+                JsonPathSegment.Property("display name"),
+            ),
+            path.segments,
+        )
+        assertEquals("\$[\"odd.key\"][2][\"display name\"]", path.toString())
+    }
+
+    @Test
+    fun `get set and remove copy only the target branch`() {
+        val original = Json.parseToJsonElement(
+            """
+            {
+              "props": [
+                {
+                  "id": "prop_lantern",
+                  "name": "Lantern",
+                  "states": [{"tag":"state_lit", "trigger":[3350,0], "appearance_delta":"glowing"}]
+                },
+                {"id":"prop_map", "name":"Map", "states":[]}
+              ],
+              "assumptions": ["keep me"]
+            }
+            """.trimIndent(),
+        ).jsonObject
+        val triggerPath = parseKotlinxJsonPath("$.props[0].states[0].trigger")
+
+        assertEquals(
+            listOf(3350, 0),
+            original.getAt(triggerPath)!!.jsonArray.map { it.jsonPrimitive.content.toInt() },
+        )
+
+        val updated = original.setAt(triggerPath, JsonPrimitive("when the lantern is lit")).jsonObject
+        assertEquals("when the lantern is lit", updated.getAt(triggerPath)!!.jsonPrimitive.content)
+        assertEquals(JsonArray(listOf(JsonPrimitive(3350), JsonPrimitive(0))), original.getAt(triggerPath))
+        assertSame(original["assumptions"], updated["assumptions"])
+        assertSame(original["props"]!!.jsonArray[1], updated["props"]!!.jsonArray[1])
+
+        val added = updated.setAt(
+            parseKotlinxJsonPath("$.props[0].states[0].repair_note"),
+            JsonPrimitive("targeted"),
+        )
+        assertEquals(
+            "targeted",
+            added.getAt(parseKotlinxJsonPath("$.props[0].states[0].repair_note"))!!.jsonPrimitive.content,
+        )
+
+        val removed = added.removeAt(triggerPath)
+        assertNull(removed.getAt(triggerPath))
+        assertEquals(
+            "glowing",
+            removed.getAt(parseKotlinxJsonPath("$.props[0].states[0].appearance_delta"))!!
+                .jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun `invalid intermediate mutation paths fail instead of fabricating siblings`() {
+        val root = JsonObject(mapOf("props" to JsonArray(emptyList())))
+
+        assertFailsWith<JsonPathMutationException> {
+            root.setAt(parseKotlinxJsonPath("$.props[0].name"), JsonPrimitive("bad"))
+        }
+        assertFailsWith<JsonPathMutationException> {
+            root.removeAt(JsonPath.ROOT)
+        }
+    }
+
+    @Test
+    fun `nearest array element carrying id owns the target even when the leaf is absent`() {
+        val root = Json.parseToJsonElement(
+            """
+            {
+              "props": [{
+                "id":"prop_lantern",
+                "shots":[{"id":"frame_close", "camera":{"focus":"wick"}}]
+              }]
+            }
+            """.trimIndent(),
+        )
+        val owner = root.findOwningNode(parseKotlinxJsonPath("$.props[0].shots[0].camera.angle"))
+
+        assertEquals("frame_close", owner?.id)
+        assertEquals("$.props[0].shots[0]", owner?.path.toString())
+        assertEquals("frame_close", owner?.value?.get("id")?.jsonPrimitive?.content)
+
+        val propOwner = root.findOwningNode(parseKotlinxJsonPath("$.props[0].missing_field"))
+        assertEquals("prop_lantern", propOwner?.id)
+        assertEquals("$.props[0]", propOwner?.path.toString())
+    }
+}

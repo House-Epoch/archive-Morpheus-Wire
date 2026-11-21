@@ -1,0 +1,83 @@
+/**
+ * Tier 1 5-block prompt economy gate (contract-validations spec, Image-Over-Text row):
+ * job context is assembled strictly as ROLE, CONTRACT, BOUNDARY, INPUTS, OUTPUT;
+ * only job-scoped tools (`D12`) may be declared; the context has a size budget;
+ * when image references carry the look, prose must not restate appearance
+ * (Image Over Text); banned words and raw ids never reach a provider.
+ * Runs before any paid call. Codes: prompt_block_missing, prompt_block_order,
+ * prompt_block_unknown, prompt_block_empty, tool_not_job_scoped, oversize_context,
+ * image_over_text_violation, banned_prompt_token, raw_id_leak.
+ */
+import { validatePromptTextClean } from './prompt-text.mjs';
+
+export const PROMPT_ECONOMY_BLOCKS = Object.freeze(['ROLE', 'CONTRACT', 'BOUNDARY', 'INPUTS', 'OUTPUT']);
+
+export const DEFAULT_MAX_CONTEXT_CHARS = 12000;
+
+/** Appearance prose that belongs to reference images, not to text, once an image is attached. */
+export const LOOK_DESCRIPTOR_RE = /\b(?:hair|eyes?|skin|complexion|freckles|beard|moustache|mustache|tattoo|scar|wears|wearing|dressed in|outfit|clothing|coat|jacket|dress|shirt|trousers|boots|hat|cloak|armor|armour)\b/i;
+
+/**
+ * @param {{
+ *   blocks: Record<string, string>,
+ *   tools?: Array<{ name: string, scope: 'job' | string }>,
+ *   referenceSlots?: string[],
+ *   maxChars?: number,
+ *   lookDescriptorRe?: RegExp,
+ * }} input
+ * @returns {{ valid: boolean, errors: Array<{ code: string, block?: string, detail: string }> }}
+ */
+export function validatePromptEconomy(input) {
+  const errors = [];
+  const blocks = input?.blocks ?? {};
+  const keys = Object.keys(blocks);
+
+  for (const key of keys) {
+    if (!PROMPT_ECONOMY_BLOCKS.includes(key)) {
+      errors.push({ code: 'prompt_block_unknown', block: key, detail: `Block "${key}" is not one of ${PROMPT_ECONOMY_BLOCKS.join(', ')}` });
+    }
+  }
+  for (const name of PROMPT_ECONOMY_BLOCKS) {
+    if (!Object.hasOwn(blocks, name)) {
+      errors.push({ code: 'prompt_block_missing', block: name, detail: `Block "${name}" is required` });
+    } else if (typeof blocks[name] !== 'string' || blocks[name].trim() === '') {
+      errors.push({ code: 'prompt_block_empty', block: name, detail: `Block "${name}" must be non-empty text` });
+    }
+  }
+  const known = keys.filter((k) => PROMPT_ECONOMY_BLOCKS.includes(k));
+  const expectedOrder = PROMPT_ECONOMY_BLOCKS.filter((k) => known.includes(k));
+  if (known.join('|') !== expectedOrder.join('|')) {
+    errors.push({ code: 'prompt_block_order', detail: `Blocks must appear in order ${PROMPT_ECONOMY_BLOCKS.join(' > ')}; got ${known.join(' > ')}` });
+  }
+
+  for (const tool of input?.tools ?? []) {
+    if (tool?.scope !== 'job') {
+      errors.push({ code: 'tool_not_job_scoped', block: 'CONTRACT', detail: `Tool "${tool?.name}" must be job-scoped (D12), got scope "${tool?.scope}"` });
+    }
+  }
+
+  const text = PROMPT_ECONOMY_BLOCKS.map((k) => (typeof blocks[k] === 'string' ? blocks[k] : '')).join('\n');
+  const maxChars = input?.maxChars ?? DEFAULT_MAX_CONTEXT_CHARS;
+  if (text.length > maxChars) {
+    errors.push({ code: 'oversize_context', detail: `Assembled context is ${text.length} chars; budget is ${maxChars}` });
+  }
+
+  const slots = input?.referenceSlots ?? [];
+  const lookRe = input?.lookDescriptorRe ?? LOOK_DESCRIPTOR_RE;
+  if (slots.length > 0 && typeof blocks.INPUTS === 'string') {
+    const m = blocks.INPUTS.match(lookRe);
+    if (m) {
+      errors.push({
+        code: 'image_over_text_violation',
+        block: 'INPUTS',
+        detail: `INPUTS restates appearance ("${m[0]}") while ${slots.length} reference image(s) hold the look; describe the moment only`,
+      });
+    }
+  }
+
+  for (const v of validatePromptTextClean(text).violations) {
+    errors.push({ code: v.code, detail: v.detail });
+  }
+
+  return { valid: errors.length === 0, errors };
+}

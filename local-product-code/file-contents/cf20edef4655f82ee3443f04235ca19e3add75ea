@@ -1,0 +1,14 @@
+import {readFile} from 'node:fs/promises';
+import {parseEnv} from 'node:util';
+import postgres from 'postgres';
+const env=parseEnv(await readFile('.env','utf8'));
+const manifest=JSON.parse(await readFile('ops/schema-manifest.json','utf8'));
+if(!env.DATABASE_URL)throw new Error('DATABASE_URL missing');
+const sql=postgres(env.DATABASE_URL,{max:1,ssl:'require',prepare:false});
+try{
+ const applied=await sql`select version from supabase_migrations.schema_migrations order by version`;
+ const versions=new Set(applied.map(row=>row.version));
+ const missing=manifest.migrations.filter(m=>!versions.has(m.version)).map(m=>m.version);
+ const extra=applied.map(row=>row.version).filter(v=>!manifest.migrations.some(m=>m.version===v));
+ console.log(JSON.stringify({event:'spend_gate_manifest_vs_db',manifest_migrations:manifest.migrations.length,applied_migrations:applied.length,missing_migrations:missing,extra_versions:extra,last_manifest:manifest.migrations.at(-1)?.file,last_applied:applied.at(-1)?.version}));
+}finally{await sql.end();}

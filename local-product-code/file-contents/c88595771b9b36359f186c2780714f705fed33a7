@@ -1,0 +1,523 @@
+// The three approved live qualification runs, each one function, each with a dry run that does everything
+// up to the send (PLAN-022 Wave 5, owed live proofs):
+//   gate-shot   : corrected gate shot on Seedance 2.5 with audio_references (speech cue + locked screen
+//                 direction from the measured previs track), then onset + direction checks on the clip;
+//   comic-page  : one 4K Nano Banana 2.1 2:3 page, then OCR inspection -> correction layer -> voiced flipbook;
+//   tts-line    : one text2speech_v2 line, then local ASR: words in order, onset, duration as a timing anchor.
+//
+// Sends go only through the Higgsfield provider port with the credit gate as its runProviderEffect. In a dry
+// run the provider's network is replaced by one that throws, uploads are never started (references get
+// placeholder ids), the gate records the exact prepared request and refuses it, and the post-collection
+// checks run on a LOCAL stand-in output labelled evidenceScope "fixture". Nothing in a dry run can spend.
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+
+import { createHiggsfieldProviderPort } from '../../adapters/higgsfield/provider-port.mjs';
+import { readShotPackage } from '../../adapters/spatial/shot-package.mjs';
+import { measureSpeechSegments } from '../../adapters/asr/asr.mjs';
+import { inspectComicPageWithOcr } from '../../adapters/ocr/ocr.mjs';
+import { compileShotPacket, materializeShotRequest } from '../shot-packet/compiler.mjs';
+import { stampIdentityLabel, stampStyleExclusionBanner, stampPrevisVideoBanner } from '../references/exif-and-stapling.mjs';
+import { applyComicCorrectionLayer, COMIC_REQUIRED_CHECKS } from '../assembly/comic-correction.mjs';
+import { renderComicFlipbookMp4 } from '../assembly/comic-flipbook.mjs';
+import {
+  buildNineDimReviewReceipt,
+  checkScreenDirectionAgainstPrevis,
+  checkSpeechOnset,
+  compareDialogueStrict,
+  evidenceScopeForOrigin,
+  measureColorSubjectTrackWithFfmpeg,
+  reviewDimensionsFromChecks,
+} from '../review/perceivable.mjs';
+
+export const DEFAULT_CONNECTOR_URL = 'http://127.0.0.1:8791/higgsfield-connector/mcp';
+const FFMPEG = () => process.env.FFMPEG_PATH || 'ffmpeg';
+const FFPROBE = () => process.env.FFPROBE_PATH || 'ffprobe';
+const OWNER = 'owner_qualification';
+const PROJECT = 'proj_qualification';
+const WORKSPACE = 'ws_qualification';
+const CONNECTION = Object.freeze({ provider: 'higgsfield_connector' });
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+// A well-formed entity id (ULID shape) for the qualification worker.
+const QUAL_ENTITY = 'ent_01JH8Z9X2M4K6P7Q8R9S0T1V2W';
+
+function runError(code, message, status = 400) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  return err;
+}
+
+/** The provider port for a run. Dry run: any network use throws (nothing can reach the connector). */
+export function createQualificationProvider({ dryRun, connectorUrl = DEFAULT_CONNECTOR_URL, token = null, gate, fetchImpl = globalThis.fetch, outputHosts = undefined }) {
+  if (!dryRun && (typeof token !== 'string' || token.length < 16)) {
+    throw runError('connector_token_required', 'Set MW_HF_CONNECTOR_TOKEN to the connector bearer token for a live run', 412);
+  }
+  const forbidden = async () => { throw runError('dry_run_network_forbidden', 'A dry run never opens a network connection', 500); };
+  return createHiggsfieldProviderPort({
+    connectorMcpUrl: connectorUrl,
+    fetchImpl: dryRun ? forbidden : fetchImpl,
+    runProviderEffect: gate.runProviderEffect,
+    resolveCredential: async (_ctx, fn) => fn({ secret: dryRun ? 'dry-run-placeholder-credential' : token, masked: { keyHintLast4: dryRun ? 'dry' : token.slice(-4) } }),
+    ...(outputHosts ? { outputHosts } : {}),
+  });
+}
+
+/** Stage one reference: live uploads through the port (permit-gated); dry run returns a placeholder id. */
+async function stage({ provider, dryRun, bytes, contentType }) {
+  const digest = sha256(bytes);
+  if (dryRun) return { value: `dryrun_${digest.slice(0, 24)}`, sha256: digest };
+  const up = await provider.uploadMedia({ ownerAuthId: OWNER, connection: CONNECTION, bytes, contentType });
+  if (!up?.mediaId) throw runError('reference_staging_failed', 'The connector did not stage a reference', 502);
+  return { value: up.mediaId, sha256: digest };
+}
+
+/**
+ * Live only: price and cap the generation BEFORE any reference is uploaded, so a refused run never contacts
+ * the connector. The request is materialized with local placeholder ids (the price depends on model and
+ * params, not on media ids) and checked by the gate's preflight. Returns null to proceed, or the refusal.
+ */
+async function preflightGeneration({ provider, gate, dryRun, request, files, requestId }) {
+  if (dryRun) return null;
+  const placeholder = await materializeShotRequest(request, async (r) => {
+    const digest = sha256(files.get(r.assetId).bytes);
+    return { value: `preflight_${digest.slice(0, 24)}`, sha256: digest };
+  });
+  const prepared = provider.prepareJob({ connection: CONNECTION, modelId: request.modelId, kind: request.kind, payload: placeholder.payload });
+  const check = await gate.preflight({ requestId, modelId: request.modelId, kind: request.kind, preparedRequest: prepared });
+  return check.allowed ? null : { status: 'refused', code: check.denialCode, stage: 'preflight', connectorContacted: false };
+}
+
+/** Poll a submitted job to a terminal state and download its first output through the hardened path. */
+export async function collectOutput({ provider, providerJobId, pollIntervalMs = 10_000, timeoutMs = 20 * 60_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const job = await provider.pollJob({ ownerAuthId: OWNER, connection: CONNECTION, providerJobId });
+    if (job.terminal) {
+      if (job.status !== 'completed' || !job.outputs.length) return { status: job.status, failureReason: job.failureReason ?? null, output: null };
+      const out = await provider.downloadOutput({ url: job.outputs[0].url });
+      return { status: 'completed', output: { ...out, sha256: sha256(out.bytes) } };
+    }
+    if (Date.now() > deadline) return { status: 'needs_check', failureReason: 'collect_timeout', output: null };
+    await sleep(pollIntervalMs);
+  }
+}
+
+// ---------------------------------------------------------------- local tools
+
+export function localTools() {
+  const has = (bin, args) => spawnSync(bin, args, { encoding: 'utf8' }).status === 0;
+  const sapi = process.platform === 'win32'
+    && spawnSync('powershell', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Speech; "ok"'], { encoding: 'utf8' }).stdout?.includes('ok');
+  return { ffmpeg: has(FFMPEG(), ['-version']), ffprobe: has(FFPROBE(), ['-version']), sapi: Boolean(sapi) };
+}
+
+export function speakLocally(text, wavPath) {
+  const ps = `Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('${wavPath.replace(/'/g, "''")}'); $s.Speak('${String(text).replace(/'/g, "''")}'); $s.Dispose()`;
+  execFileSync('powershell', ['-NoProfile', '-Command', ps]);
+}
+
+function probeDuration(file) {
+  const out = JSON.parse(execFileSync(FFPROBE(), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', file]).toString());
+  return Math.round(Number(out.format.duration) * 1000) / 1000;
+}
+
+const svgPng = (svg) => sharp(Buffer.from(svg)).png().toBuffer();
+
+// ---------------------------------------------------------------- (a) gate shot
+
+/**
+ * A complete local kit for the corrected gate shot. Every file can be replaced by the operator before a live
+ * run (same names). The previs video is drawn from the shot package's measured subject track, so the guide
+ * and the evidence are the same motion.
+ */
+export async function buildGateKit(kitDir, { shotPackagePath, line = 'The gate is open.', previsSubject = 'ren' }) {
+  await fs.mkdir(kitDir, { recursive: true });
+  const pkg = JSON.parse(await fs.readFile(shotPackagePath, 'utf8'));
+  readShotPackage(pkg); // digest + evidence checked before anything is built from it
+  await fs.writeFile(path.join(kitDir, 'shot-package.json'), JSON.stringify(pkg, null, 2));
+  await fs.writeFile(path.join(kitDir, 'location.png'), await svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720">
+    <rect width="1280" height="720" fill="#5b6770"/><rect y="430" width="1280" height="290" fill="#3d4448"/>
+    <rect x="980" y="150" width="240" height="300" fill="#2e8b57"/><rect x="60" y="180" width="160" height="250" fill="#6f7c85"/>
+    <rect x="0" y="420" width="1280" height="14" fill="#c9a227"/></svg>`));
+  await fs.writeFile(path.join(kitDir, 'worker.png'), await svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="768" height="1024">
+    <rect width="768" height="1024" fill="#f2f2f2"/><circle cx="384" cy="210" r="90" fill="#c68a5a"/>
+    <rect x="254" y="310" width="260" height="420" rx="40" fill="#ff7a00"/><rect x="270" y="730" width="90" height="250" fill="#ff7a00"/>
+    <rect x="410" y="730" width="90" height="250" fill="#ff7a00"/></svg>`));
+  await fs.writeFile(path.join(kitDir, 'style.png'), await svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f3b4d"/><stop offset="1" stop-color="#d98c3f"/></linearGradient></defs>
+    <rect width="1024" height="1024" fill="url(#g)"/></svg>`));
+  const tools = localTools();
+  if (!tools.sapi) throw runError('local_speech_unavailable', 'Building the kit needs local speech (Windows SAPI) for line.wav, or supply line.wav yourself', 503);
+  const raw = path.join(kitDir, 'line-raw.wav');
+  speakLocally(line, raw);
+  // The anchor covers the whole walk (speech first, then room tone), like the original 4.064 s gate anchor.
+  const span = Math.max(4, Number(pkg.shot.timing.durationSeconds) || 4);
+  execFileSync(FFMPEG(), ['-y', '-loglevel', 'error', '-i', raw, '-af', `apad,atrim=0:${span}`, '-c:a', 'pcm_s16le', path.join(kitDir, 'line.wav')]);
+  await fs.rm(raw, { force: true });
+  await drawTrackClip({ out: path.join(kitDir, 'previs.mp4'), track: readShotPackage(pkg).subjectTracks.find((t) => t.subject === previsSubject).samples, seconds: pkg.shot.timing.durationSeconds, color: '0xff7a00' });
+  await fs.writeFile(path.join(kitDir, 'kit.json'), JSON.stringify({ line, previsSubject, previsSource: 'subject_track_drawn', builtFrom: path.basename(shotPackagePath) }, null, 2));
+  return kitDir;
+}
+
+/** An MP4 whose coloured box follows a normalized-x track (previs proxy or local stand-in clip). */
+async function drawTrackClip({ out, track, seconds, color = '0xff7a00', audio = null, size = '854x480' }) {
+  const t0 = track[0].t;
+  const span = Math.max(1e-6, track.at(-1).t - t0);
+  // Piecewise-linear x(t) through the measured samples, in pixels of an 854-wide frame.
+  const terms = track.slice(1).map((p, i) => {
+    const a = track[i];
+    const ta = ((a.t - t0) / span) * seconds;
+    const tb = ((p.t - t0) / span) * seconds;
+    return `if(between(t,${ta.toFixed(3)},${tb.toFixed(3)}),${(a.x * 854).toFixed(1)}+(${((p.x - a.x) * 854).toFixed(1)})*(t-${ta.toFixed(3)})/${Math.max(1e-3, tb - ta).toFixed(3)},0)`;
+  });
+  // After the last sample the subject holds its final position.
+  const last = track.at(-1);
+  const xExpr = `if(gte(t,${seconds.toFixed(3)}),${(last.x * 854).toFixed(1)},${terms.join('+')})-40`;
+  const args = ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=0x4a5560:s=${size}:d=${seconds}:r=24`,
+    '-f', 'lavfi', '-i', `color=c=${color}:s=80x200:d=${seconds}:r=24`];
+  if (audio) args.push('-i', audio);
+  args.push('-filter_complex', `[0:v][1:v]overlay=x='${xExpr}':y=200:eval=frame[v]`, '-map', '[v]');
+  if (audio) args.push('-map', '2:a', '-af', `apad,atrim=0:${seconds}`, '-c:a', 'aac');
+  args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-t', String(seconds), out);
+  execFileSync(FFMPEG(), args);
+}
+
+async function readKit(kitDir) {
+  const need = ['location.png', 'worker.png', 'style.png', 'line.wav', 'shot-package.json', 'previs.mp4'];
+  const missing = need.filter((f) => !existsSync(path.join(kitDir, f)));
+  if (missing.length) throw runError('kit_incomplete', `Kit ${kitDir} lacks ${missing.join(', ')} (run with --make-kit first)`, 400);
+  const meta = existsSync(path.join(kitDir, 'kit.json')) ? JSON.parse(await fs.readFile(path.join(kitDir, 'kit.json'), 'utf8')) : {};
+  const read = (f) => fs.readFile(path.join(kitDir, f));
+  return { meta, location: await read('location.png'), worker: await read('worker.png'), style: await read('style.png'), previs: await read('previs.mp4'),
+    linePath: path.join(kitDir, 'line.wav'), shotPackage: JSON.parse(await fs.readFile(path.join(kitDir, 'shot-package.json'), 'utf8')) };
+}
+
+function renameTrackSubject(report, from, to) {
+  const copy = structuredClone(report);
+  for (const t of copy.rendered?.subjectTracks ?? []) if (t.subject === from) t.subject = to;
+  return copy;
+}
+
+/**
+ * @param {{ kitDir, outDir, dryRun, gate, provider, asr, line?, subject?, previsSubject?, resolution?, attempts?, collect? }} o
+ */
+export async function runGateShot({ kitDir, outDir, dryRun, gate, provider, asr, line = 'The gate is open.', subject = 'Worker', previsSubject = undefined,
+  resolution = '480p', attempts = 1, subjectColor = [255, 122, 0], collect = collectOutput }) {
+  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 3) throw runError('invalid_attempts', 'attempts is 1..3 (initial + at most 2 retries)');
+  await fs.mkdir(outDir, { recursive: true });
+  const kit = await readKit(kitDir);
+  const pkg = readShotPackage(kit.shotPackage);
+  const fromSubject = previsSubject ?? kit.meta.previsSubject ?? pkg.subjectTracks[0]?.subject;
+  const spatialCheckReport = renameTrackSubject(pkg.spatialCheckReport, fromSubject, subject);
+
+  // Anchor: measured duration and speech segments from local ASR on the exact bytes.
+  const anchorBytes = await fs.readFile(kit.linePath);
+  const anchorDuration = probeDuration(kit.linePath);
+  const heardAnchor = await asr.transcribe(kit.linePath);
+  const { segments, unmatched } = measureSpeechSegments(heardAnchor.words, [line]);
+  if (unmatched.length) throw runError('anchor_line_not_heard', `Local ASR did not hear "${line}" in line.wav (heard "${heardAnchor.text}")`, 422);
+
+  // Delivery derivatives exactly as they will be staged.
+  const worker = await stampIdentityLabel(kit.worker, { label: subject });
+  const style = await stampStyleExclusionBanner(kit.style, {});
+  const previs = await stampPrevisVideoBanner(kit.previs, {});
+  const files = new Map([
+    ['qual_location', { bytes: kit.location, clean: kit.location, contentType: 'image/png' }],
+    ['qual_worker', { bytes: worker.bytes, clean: kit.worker, contentType: 'image/png' }],
+    ['qual_previs', { bytes: previs.bytes, clean: kit.previs, contentType: 'video/mp4' }],
+    ['qual_style', { bytes: style.bytes, clean: kit.style, contentType: 'image/png' }],
+    ['qual_line', { bytes: anchorBytes, clean: anchorBytes, contentType: 'audio/wav' }],
+  ]);
+  const ref = (role, assetId, displayLabel, extra = {}) => ({ role, assetId, displayLabel, exifOrientation: 1,
+    cleanOriginalSha256: sha256(files.get(assetId).clean), derivativeSha256: sha256(files.get(assetId).bytes), ...extra });
+  const entity = QUAL_ENTITY;
+  const compiled = await compileShotPacket({
+    projectId: PROJECT, outputWorkspaceId: WORKSPACE, shotId: 'shot_gate_corrected', medium: 'film_cut', method: 'previs_video_guided',
+    timeAnchorMode: 'supplied_audio', resolution, aspectRatio: '16:9',
+    timePoints: [{ tp_id: 'tp_0001', ordinal: 1, duration_seconds: anchorDuration, action_summary: 'The worker crosses the floodgate bay and points at the open gate.',
+      dialogue: [{ speaker_entity_id: entity, delivery_mode: 'physically_spoken', text: line }] }],
+    entityBindings: [{ entityId: entity, displayLabel: subject, kind: 'character', referenceRoleUsed: 'character_sheet' }],
+    suppliedAudioAnchors: { tp_0001: { audio_anchor_asset_id: 'qual_line', duration_seconds: anchorDuration, sha256: sha256(anchorBytes), speechSegments: segments } },
+    references: [ref('location_reference', 'qual_location', 'Floodgate Bay', { actorFree: true, actorCount: 0 }), ref('character_sheet', 'qual_worker', subject),
+      ref('previs_video', 'qual_previs', 'Previs Pass'), ref('style_sheet', 'qual_style', 'Style')],
+    movements: [{ subject, manner: 'walks', screen_direction: 'left_to_right' }],
+    spatialCheckReport,
+    groundingPolicy: 'blocking_only',
+    actionProse: 'The worker crosses the bay and points at the open gate.',
+  });
+  const request = compiled.dispatchManifest.video;
+  const attemptsLog = [];
+  let review = null;
+  let collected = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const requestId = `qual_gate_${compiled.shotPacket.dependencyDigest.slice(0, 12)}_${attempt}_${Date.now()}`;
+    // Price and cap before this attempt's uploads: a refused attempt never contacts the connector.
+    const refused = await preflightGeneration({ provider, gate, dryRun, request, files, requestId });
+    if (refused) { attemptsLog.push({ attempt, requestId, submit: refused }); break; }
+    const materialized = await materializeShotRequest(request, async (r) => stage({ provider, dryRun, ...files.get(r.assetId) }));
+    const submitted = await provider.submitJob({ ownerAuthId: OWNER, connection: CONNECTION, requestId, modelId: request.modelId, kind: request.kind, payload: materialized.payload });
+    attemptsLog.push({ attempt, requestId, submit: submitted });
+    if (dryRun) break;
+    if (submitted.status !== 'submitted') break;
+    collected = await collect({ provider, providerJobId: submitted.providerJobId });
+    attemptsLog.at(-1).collect = { status: collected.status, failureReason: collected.failureReason ?? null, outputSha256: collected.output?.sha256 ?? null };
+    if (!collected.output) break;
+    const clipPath = path.join(outDir, `gate-attempt-${attempt}.mp4`);
+    await fs.writeFile(clipPath, collected.output.bytes);
+    review = await measureGateClip({ clipPath, compiled, spatialCheckReport, subject, subjectColor, asr, line, evidenceScope: evidenceScopeForOrigin('provider_output') });
+    attemptsLog.at(-1).review = review.summary;
+    if (review.passed) break;
+  }
+
+  // Dry run: the same checks on a local stand-in clip (box along the previs track, anchor audio on cue).
+  if (dryRun) {
+    const standIn = path.join(outDir, 'gate-standin.mp4');
+    if (localTools().ffmpeg) {
+      await drawTrackClip({ out: standIn, track: spatialCheckReport.rendered.subjectTracks.find((t) => t.subject === subject).samples, seconds: anchorDuration, audio: kit.linePath });
+      review = await measureGateClip({ clipPath: standIn, compiled, spatialCheckReport, subject, subjectColor, asr, line, evidenceScope: 'fixture' });
+    }
+  }
+  return {
+    run: 'gate-shot',
+    dryRun,
+    model: request.modelId,
+    expectedCredits: gate.summary().ledger.find((e) => e.kind === 'video')?.estimateCredits ?? null,
+    compiled: {
+      dependencyDigest: compiled.shotPacket.dependencyDigest,
+      prompt: request.payload.prompt,
+      speechCues: compiled.speechCues,
+      screenDirections: compiled.screenDirections,
+      groundingPolicy: compiled.groundingPolicy?.preset ?? null,
+      references: request.references.map(({ ordinal, role, assetId, derivativeSha256 }) => ({ ordinal, role, assetId, derivativeSha256 })),
+      payloadKeys: Object.keys(request.payload).sort(),
+    },
+    wouldSend: dryRun ? gate.wouldSend().map((w) => ({ requestId: w.requestId, modelId: w.modelId, estimateCredits: w.estimateCredits, requestDigestSha256: w.preparedRequest.requestDigestSha256, arguments: w.preparedRequest.arguments })) : undefined,
+    attempts: attemptsLog,
+    review: review ? review.summary : null,
+    passed: Boolean(review?.passed) && !dryRun,
+  };
+}
+
+async function measureGateClip({ clipPath, compiled, spatialCheckReport, subject, subjectColor, asr, line, evidenceScope }) {
+  const heard = await asr.transcribe(clipPath);
+  const speechOnset = { ...checkSpeechOnset({ cues: compiled.speechCues, words: heard.words }), heard: heard.text };
+  const words = compareDialogueStrict(heard.text, [{ time_point: 'tp_0001', lines: [line] }]);
+  const track = await measureColorSubjectTrackWithFfmpeg(clipPath, { color: subjectColor, samples: 8 });
+  const screenDirection = { ...checkScreenDirectionAgainstPrevis({ spatialCheckReport, subject, track }), track };
+  const bytes = await fs.readFile(clipPath);
+  const receipt = buildNineDimReviewReceipt({
+    reviewId: `qual_gate_${sha256(bytes).slice(0, 12)}`, targetId: path.basename(clipPath), projectId: PROJECT,
+    inputFingerprintSha256: compiled.shotPacket.dependencyDigest, outputSha256: sha256(bytes), evidenceScope,
+    dimensions: reviewDimensionsFromChecks({ targetId: path.basename(clipPath), speechOnset, screenDirection }),
+  });
+  const passed = speechOnset.status === 'pass' && screenDirection.status === 'pass' && words.complete === true;
+  return { passed, summary: { evidenceScope, clip: path.basename(clipPath), outputSha256: sha256(bytes), speechOnset, dialogueInOrder: words.complete, screenDirection: { ...screenDirection, track: undefined }, reviewWire: receipt.wire, passed } };
+}
+
+// ---------------------------------------------------------------- (b) comic page
+
+const COMIC_TPS = [
+  { tp_id: 'tp_0001', ordinal: 1, duration_seconds: 2.4, action_summary: 'The worker reaches the floodgate at dusk.',
+    dialogue: [{ speaker_entity_id: QUAL_ENTITY, delivery_mode: 'quoted_speech', text: 'The gate is open.' }] },
+  { tp_id: 'tp_0002', ordinal: 2, duration_seconds: 2.0, action_summary: 'Water starts to pour through the gap.',
+    dialogue: [{ speaker_entity_id: QUAL_ENTITY, delivery_mode: 'quoted_speech', text: 'Hold the line.' }] },
+];
+
+/** Character-bigram Dice similarity (robust to garbled lettering such as "GAET IZ OPN"). */
+export function textSimilarity(a, b) {
+  const grams = (t) => {
+    const s = ` ${String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+    const m = new Map();
+    for (let i = 0; i < s.length - 1; i += 1) m.set(s.slice(i, i + 2), (m.get(s.slice(i, i + 2)) ?? 0) + 1);
+    return m;
+  };
+  const ga = grams(a);
+  const gb = grams(b);
+  let inter = 0;
+  let total = 0;
+  for (const [g, n] of ga) { inter += Math.min(n, gb.get(g) ?? 0); total += n; }
+  for (const n of gb.values()) total += n;
+  return total ? (2 * inter) / total : 0;
+}
+
+/**
+ * Balloon boxes on a generated page from OCR lines: each OCR line goes to the authored line it most resembles
+ * (bigram similarity, so garbled lettering still lands), and a balloon is the padded union of its lines.
+ * An authored line no OCR line resembles is reported unlocated (a missing balloon needs placement), never guessed.
+ */
+export function discoverBalloons({ ocrLines = [], dialogues = [], imageWidth, imageHeight, pad = 0.02, minSimilarity = 0.3 }) {
+  const owner = ocrLines.map((l) => {
+    const scores = dialogues.map((d) => textSimilarity(l.text, d.text));
+    const best = Math.max(0, ...scores);
+    return best >= minSimilarity ? scores.indexOf(best) : -1;
+  });
+  return dialogues.map((d, i) => {
+    const hits = ocrLines.filter((_l, k) => owner[k] === i);
+    if (!hits.length) return { balloon_id: `b${i + 1}`, text: d.text, located: false };
+    const x0 = Math.min(...hits.map((l) => l.bbox.x));
+    const y0 = Math.min(...hits.map((l) => l.bbox.y));
+    const x1 = Math.max(...hits.map((l) => l.bbox.x + l.bbox.width));
+    const y1 = Math.max(...hits.map((l) => l.bbox.y + l.bbox.height));
+    const px = imageWidth * pad;
+    const py = imageHeight * pad;
+    const bx = Math.max(0, x0 - px);
+    const by = Math.max(0, y0 - py);
+    return { balloon_id: `b${i + 1}`, text: d.text, located: true, balloon_type: 'speech', reading_order: i,
+      balloon_bbox: { x: bx, y: by, width: Math.min(imageWidth - bx, x1 - x0 + 2 * px), height: Math.min(imageHeight - by, y1 - y0 + 2 * py), unit: 'px' },
+      font_spec: { family: 'Arial', size_px: Math.max(14, Math.round(((y1 - y0) / hits.length) * 0.8)), color: '#111111' } };
+  });
+}
+
+const STANDIN_LAYOUT = Object.freeze({
+  b1: { speaker_bbox: { x: 80, y: 380, width: 120, height: 180, unit: 'px' }, panel_index: 1 },
+  b2: { speaker_bbox: { x: 520, y: 980, width: 120, height: 180, unit: 'px' }, panel_index: 2 },
+  panels: [{ panelIndex: 1, bbox: { x: 20, y: 20, width: 760, height: 570, unit: 'px' } }, { panelIndex: 2, bbox: { x: 20, y: 610, width: 760, height: 570, unit: 'px' } }],
+});
+
+/** A local stand-in "generated page" for the dry run: painted art with one garbled balloon (fixture scope). */
+async function comicStandIn() {
+  return svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1200">
+    <rect width="800" height="1200" fill="#22303a"/><rect x="20" y="20" width="760" height="570" fill="#3b4a5a" stroke="#000" stroke-width="4"/>
+    <rect x="20" y="610" width="760" height="570" fill="#3b4a5a" stroke="#000" stroke-width="4"/>
+    <rect x="80" y="380" width="120" height="180" fill="#ff7a00"/><rect x="520" y="980" width="120" height="180" fill="#ff7a00"/>
+    <polygon points="250,230 300,230 150,370" fill="#ffffff"/><rect x="140" y="80" width="420" height="150" rx="30" fill="#ffffff"/>
+    <text x="350" y="170" font-family="Arial" font-size="40" text-anchor="middle" fill="#111">THE GAET IZ OPN</text>
+    <polygon points="440,820 490,820 560,970" fill="#ffffff"/><rect x="300" y="680" width="380" height="140" rx="30" fill="#ffffff"/>
+    <text x="490" y="765" font-family="Arial" font-size="40" text-anchor="middle" fill="#111">HOLD THE LINE.</text></svg>`);
+}
+
+export async function runComicPage({ outDir, dryRun, gate, provider, ocr, speakerBoxes = null, collect = collectOutput, flipbookAudio = null }) {
+  await fs.mkdir(outDir, { recursive: true });
+  const style = await stampStyleExclusionBanner(await svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" fill="#1f3b4d"/><circle cx="512" cy="512" r="300" fill="#d98c3f"/></svg>`), {});
+  const worker = await stampIdentityLabel(await svgPng(`<svg xmlns="http://www.w3.org/2000/svg" width="768" height="1024"><rect width="768" height="1024" fill="#f2f2f2"/><rect x="254" y="310" width="260" height="420" rx="40" fill="#ff7a00"/><circle cx="384" cy="210" r="90" fill="#c68a5a"/></svg>`), { label: 'Worker' });
+  const files = new Map([
+    ['qual_comic_worker', { bytes: worker.bytes, contentType: 'image/png' }],
+    ['qual_comic_style', { bytes: style.bytes, contentType: 'image/png' }],
+  ]);
+  const ref = (role, assetId, displayLabel) => ({ role, assetId, displayLabel, exifOrientation: 1, cleanOriginalSha256: sha256(files.get(assetId).bytes), derivativeSha256: sha256(files.get(assetId).bytes) });
+  const compiled = await compileShotPacket({
+    projectId: PROJECT, outputWorkspaceId: WORKSPACE, shotId: 'page_qualification_01', medium: 'comic_book', method: 'storyboard_guided',
+    timePoints: COMIC_TPS, sfx: [{ panelIndex: 2, text: 'WHOOSH!' }],
+    references: [ref('character_sheet', 'qual_comic_worker', 'Worker'), ref('style_sheet', 'qual_comic_style', 'Ink Comic')],
+    entityBindings: [{ entityId: QUAL_ENTITY, displayLabel: 'Worker', entityKind: 'character', hasStateChange: false, referenceRoleUsed: 'character_sheet' }],
+  });
+  const request = compiled.dispatchManifest.image;
+  const requestId = `qual_comic_${compiled.shotPacket.dependencyDigest.slice(0, 12)}_${Date.now()}`;
+  const refused = await preflightGeneration({ provider, gate, dryRun, request, files, requestId });
+  if (refused) {
+    return { run: 'comic-page', dryRun, model: request.modelId, compiled: { prompt: request.payload.prompt, payload: { aspect_ratio: request.payload.aspect_ratio, resolution: request.payload.resolution }, dependencyDigest: compiled.shotPacket.dependencyDigest },
+      submit: refused, collect: null, evidenceScope: null, passed: false, stage: 'refused_before_connector' };
+  }
+  const materialized = await materializeShotRequest(request, async (r) => stage({ provider, dryRun, ...files.get(r.assetId) }));
+  const submitted = await provider.submitJob({ ownerAuthId: OWNER, connection: CONNECTION, requestId,
+    modelId: request.modelId, kind: request.kind, payload: materialized.payload });
+
+  let pageBytes = null;
+  let evidenceScope = 'fixture';
+  let collected = null;
+  if (dryRun) {
+    pageBytes = await comicStandIn();
+    // The stand-in's own layout is known, so the dry run also exercises tail pointing and panel bleed.
+    speakerBoxes ??= STANDIN_LAYOUT;
+  } else if (submitted.status === 'submitted') {
+    collected = await collect({ provider, providerJobId: submitted.providerJobId });
+    pageBytes = collected.output?.bytes ?? null;
+    evidenceScope = evidenceScopeForOrigin('provider_output');
+  }
+  const result = { run: 'comic-page', dryRun, model: request.modelId, compiled: { prompt: request.payload.prompt, payload: { aspect_ratio: request.payload.aspect_ratio, resolution: request.payload.resolution }, dependencyDigest: compiled.shotPacket.dependencyDigest },
+    wouldSend: dryRun ? gate.wouldSend().map((w) => ({ requestId: w.requestId, modelId: w.modelId, estimateCredits: w.estimateCredits, requestDigestSha256: w.preparedRequest.requestDigestSha256 })) : undefined,
+    submit: submitted, collect: collected ? { status: collected.status, outputSha256: collected.output?.sha256 ?? null } : null, evidenceScope };
+  if (!pageBytes) return { ...result, passed: false, stage: 'not_collected' };
+  await fs.writeFile(path.join(outDir, dryRun ? 'page-standin.png' : 'page.png'), pageBytes);
+  const meta = await sharp(pageBytes).metadata();
+  result.page = { width: meta.width, height: meta.height, sha256: sha256(pageBytes), is4kTwoByThree: Math.max(meta.width, meta.height) >= 3000 && Math.abs(meta.width / meta.height - 2 / 3) < 0.02 };
+
+  // OCR -> locate balloons -> inspect -> correct -> verify (tail/bleed need speaker boxes and panel layout).
+  const ocrLines = (await ocr.recognize(pageBytes)).lines ?? [];
+  const dialogues = COMIC_TPS.flatMap((tp) => tp.dialogue);
+  const balloons = discoverBalloons({ ocrLines, dialogues, imageWidth: meta.width, imageHeight: meta.height });
+  result.balloons = balloons.map(({ balloon_id, located, balloon_bbox }) => ({ balloon_id, located, balloon_bbox: balloon_bbox ?? null }));
+  const expected = balloons.filter((b) => b.located);
+  const inspection = await inspectComicPageWithOcr({ imageBytes: pageBytes, expectedDialogues: expected, ocr });
+  const findings = inspection.findings.map((f) => ({ ...f, ...(speakerBoxes?.[f.balloon_id] ? { speaker_bbox: speakerBoxes[f.balloon_id].speaker_bbox, panel_index: speakerBoxes[f.balloon_id].panel_index } : {}) }));
+  result.inspection = { findings: inspection.findings.map((f) => ({ balloon_id: f.balloon_id, defect_type: f.defect_type })), unlocated: balloons.filter((b) => !b.located).map((b) => b.text) };
+  let finalPage = pageBytes;
+  if (findings.length) {
+    const corrected = await applyComicCorrectionLayer({ imageBytes: pageBytes, projectId: PROJECT, outputWorkspaceId: WORKSPACE, pageShotId: 'page_qualification_01', findings,
+      panels: speakerBoxes?.panels ?? [],
+      inspectAfterRender: async ({ renderedBytes }) => ({ passed: !(await inspectComicPageWithOcr({ imageBytes: renderedBytes, expectedDialogues: expected, ocr })).needsCorrection, adjustments: [] }) });
+    finalPage = corrected.compositedBytes;
+    await fs.writeFile(path.join(outDir, dryRun ? 'page-standin-corrected.png' : 'page-corrected.png'), finalPage);
+    result.correction = { patches: corrected.patches.map((p) => ({ patch_id: p.patch_id, correction_reason: p.correction_reason, verification: p.verification })),
+      outsideChangedPixels: corrected.inspectionHistory.at(-1).pixelInspection.outsideChangedPixels, receiptStatus: corrected.perceivableReceipt.status,
+      requiredChecks: COMIC_REQUIRED_CHECKS, measured: corrected.perceivableReceipt.dimensions.map((d) => [d.check, d.result]) };
+  }
+  const after = await inspectComicPageWithOcr({ imageBytes: finalPage, expectedDialogues: expected, ocr });
+  result.verifiedText = !after.needsCorrection && result.inspection.unlocated.length === 0;
+
+  // Voiced flipbook over the (corrected) page: local speech for the two lines (the voice is not the subject here).
+  if (localTools().ffmpeg) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-qual-flip-'));
+    try {
+      const segs = [];
+      let t = 0.2;
+      for (const [i, d] of dialogues.entries()) {
+        const wav = flipbookAudio?.[i] ?? path.join(dir, `l${i}.wav`);
+        if (!flipbookAudio) speakLocally(d.text, wav);
+        const dur = probeDuration(wav);
+        segs.push({ segment_id: `seg_${i + 1}`, start_seconds: Math.round(t * 1000) / 1000, end_seconds: Math.round((t + dur) * 1000) / 1000, speaker_entity_id: d.speaker_entity_id, audio_asset_id: `qual_line_${i + 1}`, text: d.text, audioBytes: await fs.readFile(wav) });
+        t += dur + 0.3;
+      }
+      const flip = await renderComicFlipbookMp4({ flipbookId: 'flip_qualification', projectId: PROJECT, outputWorkspaceId: WORKSPACE, width: 480, height: 720, fps: 24,
+        pages: [{ page_shot_id: 'page_qualification_01', page_number: 1, tp_span: ['tp_0001', 'tp_0002'], duration_seconds: Math.round((t + 0.2) * 1000) / 1000,
+          clean_art_asset_id: 'qual_page_clean', composited_asset_id: 'qual_page_corrected', balloon_patch_ids: [], audio_anchor_asset_id: 'qual_line_1', imageBytes: finalPage, audio_segments: segs }] });
+      await fs.writeFile(path.join(outDir, dryRun ? 'flipbook-standin.mp4' : 'flipbook.mp4'), flip.mp4Bytes ?? flip.bytes ?? Buffer.alloc(0));
+      result.flipbook = { sha256: flip.mp4Sha256 ?? null, receiptStatus: flip.perceivableReceipt?.status ?? null, cues: flip.studioCues?.length ?? null };
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }
+  result.passed = !dryRun && result.page.is4kTwoByThree && result.verifiedText && (result.correction ? result.correction.outsideChangedPixels === 0 : true);
+  return result;
+}
+
+// ---------------------------------------------------------------- (c) tts line
+
+export async function runTtsLine({ outDir, dryRun, gate, provider, asr, line = 'The gate is open.', voiceId, voiceType = 'preset', collect = collectOutput }) {
+  await fs.mkdir(outDir, { recursive: true });
+  if (!dryRun && !voiceId) throw runError('voice_selection_required', 'Pass --voice-id (from the connector voice list) for a live TTS run');
+  const payload = { prompt: line, voice_id: voiceId ?? 'dry-run-voice', voice_type: voiceType };
+  const submitted = await provider.submitJob({ ownerAuthId: OWNER, connection: CONNECTION, requestId: `qual_tts_${sha256(line).slice(0, 12)}_${Date.now()}`, modelId: 'text2speech_v2', kind: 'tts', payload });
+  const result = { run: 'tts-line', dryRun, model: 'text2speech_v2', line, submit: submitted,
+    wouldSend: dryRun ? gate.wouldSend().map((w) => ({ requestId: w.requestId, modelId: w.modelId, estimateCredits: w.estimateCredits, requestDigestSha256: w.preparedRequest.requestDigestSha256, arguments: w.preparedRequest.arguments })) : undefined };
+  let audioPath = null;
+  let evidenceScope = 'fixture';
+  if (dryRun) {
+    if (localTools().sapi) { audioPath = path.join(outDir, 'tts-standin.wav'); speakLocally(line, audioPath); }
+  } else if (submitted.status === 'submitted') {
+    const collected = await collect({ provider, providerJobId: submitted.providerJobId });
+    result.collect = { status: collected.status, outputSha256: collected.output?.sha256 ?? null, mimeType: collected.output?.mimeType ?? null };
+    if (collected.output) {
+      audioPath = path.join(outDir, `tts.${/wav/.test(collected.output.mimeType) ? 'wav' : 'mp3'}`);
+      await fs.writeFile(audioPath, collected.output.bytes);
+      evidenceScope = evidenceScopeForOrigin('provider_output');
+    }
+  }
+  if (!audioPath) return { ...result, passed: false, stage: 'not_collected' };
+  const heard = await asr.transcribe(audioPath);
+  const inOrder = compareDialogueStrict(heard.text, [{ time_point: 'tp_0001', lines: [line] }]);
+  const { segments, unmatched } = measureSpeechSegments(heard.words, [line]);
+  const durationSeconds = probeDuration(audioPath);
+  result.asr = { evidenceScope, heard: heard.text, wordsInOrder: inOrder.complete, insertedNegation: inOrder.insertedNegation ?? null, unmatched,
+    speechSegments: segments, durationSeconds, onsetSeconds: segments[0]?.start ?? null,
+    // What a shot would receive as an audio_first_tts anchor (measured, never estimated).
+    anchor: unmatched.length ? null : { duration_seconds: durationSeconds, speechSegments: segments, modelId: 'text2speech_v2', provider: 'higgsfield' } };
+  result.passed = !dryRun && inOrder.complete === true && unmatched.length === 0;
+  return result;
+}

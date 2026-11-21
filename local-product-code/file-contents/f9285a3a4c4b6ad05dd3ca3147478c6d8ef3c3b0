@@ -1,0 +1,432 @@
+package com.storyatom.agents
+
+import com.storyatom.domain.BeatSchema
+import com.storyatom.domain.CastMember
+import com.storyatom.domain.CastPerformance
+import com.storyatom.domain.CastSchema
+import com.storyatom.domain.CastState
+import com.storyatom.domain.Genotype
+import com.storyatom.domain.LocationSchema
+import com.storyatom.domain.Phenotype
+import com.storyatom.domain.PropSchema
+import com.storyatom.domain.PropState
+import com.storyatom.domain.Species
+import com.storyatom.domain.Wardrobe
+
+/**
+ * Post-agent fill: replace empty / "unknown" / "n/a" fields with best contextual
+ * guesses so every cast and entity category is stageable for previz.
+ *
+ * Policy: never leave visual/identity slots blank. Prefer source-derived text;
+ * when missing, invent a coherent best guess and keep inferred=true when we fill.
+ */
+object InferenceFiller {
+
+    private val blankTokens = setOf(
+        "", "unknown", "n/a", "na", "none", "null", "?", "-", "tbd", "unspecified",
+        "not specified", "not given", "n.a.", "n.a", "undefined", "empty",
+    )
+
+    fun isBlankish(s: String?): Boolean {
+        if (s == null) return true
+        val t = s.trim().lowercase()
+        if (t in blankTokens) return true
+        if (t.startsWith("unknown")) return true
+        if (t.startsWith("not specified")) return true
+        // placeholder ids from thin agents
+        if (t.matches(Regex("""(loc|cast|prop)_unknown(_[a-z0-9_]+)?"""))) return true
+        if ("unknown" in t && t.length <= 48) return true
+        return false
+    }
+
+    fun fill(s: String?, guess: String): String =
+        if (isBlankish(s)) guess.trim() else s!!.trim()
+
+    fun fillCast(schema: CastSchema, worldEra: String = "", worldAdv: String = ""): CastSchema {
+        val era = worldEra.ifBlank { "contemporary period drama" }
+        val filled = schema.cast.map { fillMember(it, era, worldAdv) }
+        val notes = schema.assumptions.toMutableList()
+        val filledCount = filled.count { it.inferred } - schema.cast.count { it.inferred }
+        if (filledCount != 0 || filled.any { m ->
+                schema.cast.none { it.id == m.id && it == m }
+            }
+        ) {
+            notes += "InferenceFiller: empty/unknown cast visual fields filled with contextual best guesses; mark inferred=true when any field was filled."
+        }
+        return schema.copy(cast = filled, assumptions = notes.distinct())
+    }
+
+    fun fillProps(schema: PropSchema, worldEra: String = ""): PropSchema {
+        val era = worldEra.ifBlank { "the story world" }
+        val filled = schema.props.map { p ->
+            var inferred = p.inferred
+            fun take(cur: String, guess: String): String {
+                if (!isBlankish(cur)) return cur.trim()
+                inferred = true
+                return guess
+            }
+            val name = take(p.name, p.id.removePrefix("prop_").replace('_', ' ').ifBlank { "prop" })
+            val appearance = take(
+                p.appearance,
+                "A period-plausible $name appropriate to $era; weathered practical object, mid-detail, readable at medium shot.",
+            )
+            val function = take(
+                p.function,
+                "Story-facing object: $name used by cast to advance or reveal plot in $era.",
+            )
+            val states = if (p.states.isEmpty()) {
+                inferred = true
+                listOf(
+                    PropState(
+                        tag = "state_default",
+                        appearance_delta = "default intact appearance",
+                        trigger = "throughout",
+                    ),
+                )
+            } else {
+                p.states.map { st ->
+                    PropState(
+                        tag = fill(st.tag, "state_default"),
+                        appearance_delta = fill(st.appearance_delta, "unchanged from base appearance"),
+                        trigger = fill(st.trigger, "when relevant to plot"),
+                    )
+                }
+            }
+            p.copy(
+                name = name,
+                appearance = appearance,
+                function = function,
+                states = states,
+                inferred = inferred,
+            )
+        }
+        return schema.copy(props = filled)
+    }
+
+    fun fillLocations(schema: LocationSchema, worldEra: String = ""): LocationSchema {
+        val era = worldEra.ifBlank { "the story world" }
+        val filled = schema.locations.map { loc ->
+            var inferred = loc.inferred
+            fun take(cur: String, guess: String): String {
+                if (!isBlankish(cur)) return cur.trim()
+                inferred = true
+                return guess
+            }
+            val name = take(loc.name, loc.id.removePrefix("loc_").replace('_', ' ').ifBlank { "location" })
+            val classification = take(loc.classification, "implied")
+            val description = take(
+                loc.description,
+                "Staging space for $name in $era: clear foreground / midground / background layers, practical lighting, camera-readable landmarks, intimate-to-room scale unless name implies exterior.",
+            )
+            loc.copy(
+                name = name,
+                classification = classification,
+                description = description,
+                inferred = inferred,
+            )
+        }
+        return schema.copy(locations = filled)
+    }
+
+    fun fillBeats(schema: BeatSchema): BeatSchema {
+        val filled = schema.beats.map { b ->
+            val perfs = b.performances.map { perf ->
+                CastPerformance(
+                    cast_id = perf.cast_id,
+                    expression = fill(
+                        perf.expression,
+                        "focused, story-intent readable",
+                    ),
+                    demeanor = fill(
+                        perf.demeanor,
+                        "grounded stance; weight forward; reacts to scene intent",
+                    ),
+                )
+            }.ifEmpty {
+                // leave empty if truly no cast — scenes may be landscape
+                emptyList()
+            }
+            b.copy(
+                initial_setting = fill(
+                    b.initial_setting,
+                    "Tableau at ${b.location_3d.ifBlank { "the active location" }}: cast hold positions mid-action.",
+                ),
+                resolving_action = fill(
+                    b.resolving_action,
+                    "Action completes; composition hands off cleanly to the next beat.",
+                ),
+                location_3d = fill(b.location_3d, "loc_main"),
+                act_lines = if (b.act_lines.isEmpty() || b.act_lines.all { isBlankish(it) }) {
+                    listOf(
+                        "A: Primary subjects staged midground with clear sightlines",
+                        "A: Practical light from key side; background depth holds",
+                    )
+                } else {
+                    b.act_lines.map { fill(it, "A: spatial staging holds") }
+                },
+                performances = perfs,
+            )
+        }
+        return schema.copy(beats = filled)
+    }
+
+    // ── cast internals ───────────────────────────────────────────────
+
+    private fun fillMember(c: CastMember, era: String, adv: String): CastMember {
+        var filledAny = false
+        fun take(cur: String, guess: String): String {
+            if (!isBlankish(cur)) return cur.trim()
+            filledAny = true
+            return guess
+        }
+
+        val name = take(c.name, c.id.removePrefix("cast_").replace('_', ' ').ifBlank { "unnamed cast" })
+        val gender = normalizeGender(c.genotype.gender)
+        val speciesType = fill(c.genotype.species.type, "human")
+        val speciesDesc = when {
+            !isBlankish(c.genotype.species.description) -> c.genotype.species.description.trim()
+            speciesType == "human" -> {
+                filledAny = true
+                "human adult; no nonhuman anatomy"
+            }
+            else -> {
+                filledAny = true
+                "$speciesType physiology; nonhuman features readable in silhouette and close-up"
+            }
+        }
+
+        val hair = take(
+            c.genotype.hair_color,
+            guessHair(name, gender, c.psychology, era),
+        )
+        val eyes = take(
+            c.genotype.eye_color,
+            guessEyes(name, gender, c.psychology),
+        )
+        val age = take(c.age, guessAge(c.psychology, c.tier))
+        val hairLen = take(
+            c.phenotype.hair_length,
+            if (gender == "male") "short to medium" else "shoulder-length",
+        )
+        val height = take(c.phenotype.height, "average adult height for species")
+        val stature = take(
+            c.phenotype.stature,
+            guessStature(c.psychology, gender),
+        )
+        val psychology = take(
+            c.psychology,
+            "Driven by the plot pressure on $name; wants safety and agency within $era.",
+        )
+        val voice = take(
+            c.voice,
+            "Clear conversational cadence; diction matches $era; emotional tells in pace and volume.",
+        )
+        val relationships = if (c.relationships.isEmpty() || c.relationships.all { isBlankish(it) }) {
+            filledAny = true
+            listOf("Linked to other principal cast through plot events")
+        } else {
+            c.relationships.map { fill(it, "plot-linked relationship") }
+        }
+
+        val states = if (c.states.isEmpty()) {
+            filledAny = true
+            listOf(
+                CastState(
+                    tag = "state_default",
+                    trigger = "default appearance throughout",
+                    wardrobe = defaultWardrobe(name, gender, era, adv, psychology),
+                ),
+            )
+        } else {
+            c.states.map { st ->
+                val w = st.wardrobe
+                CastState(
+                    tag = fill(st.tag, "state_default"),
+                    trigger = fill(st.trigger, "when this look applies"),
+                    wardrobe = Wardrobe(
+                        headwear = fill(w.headwear, ""),
+                        top = fill(w.top, defaultTop(gender, era, st.trigger, psychology)),
+                        bottom = fill(w.bottom, defaultBottom(gender, era)),
+                        footwear = fill(w.footwear, defaultFootwear(era)),
+                        accessories = w.accessories.filter { !isBlankish(it) }.ifEmpty {
+                            if (era.contains("steam", true) || era.contains("victorian", true)) {
+                                filledAny = true
+                                listOf("period-appropriate accessory")
+                            } else emptyList()
+                        },
+                        hair_style = fill(w.hair_style, defaultHairStyle(gender, hairLen)),
+                    ),
+                ).also {
+                    // if any wardrobe field was blankish originally, we filled
+                    if (isBlankish(w.top) || isBlankish(w.bottom) || isBlankish(w.footwear) ||
+                        isBlankish(w.hair_style)
+                    ) {
+                        filledAny = true
+                    }
+                }
+            }
+        }
+
+        // Ensure wardrobe tops aren't left empty after fill("") no-op for headwear
+        val statesFixed = states.map { st ->
+            val w = st.wardrobe
+            val top = if (isBlankish(w.top)) {
+                filledAny = true
+                defaultTop(gender, era, st.trigger, psychology)
+            } else w.top
+            val bottom = if (isBlankish(w.bottom)) {
+                filledAny = true
+                defaultBottom(gender, era)
+            } else w.bottom
+            val footwear = if (isBlankish(w.footwear)) {
+                filledAny = true
+                defaultFootwear(era)
+            } else w.footwear
+            st.copy(
+                wardrobe = w.copy(top = top, bottom = bottom, footwear = footwear),
+            )
+        }
+
+        return c.copy(
+            name = name,
+            genotype = Genotype(
+                gender = gender,
+                hair_color = hair,
+                eye_color = eyes,
+                species = Species(type = speciesType, description = speciesDesc),
+            ),
+            age = age,
+            phenotype = Phenotype(
+                hair_length = hairLen,
+                height = height,
+                stature = stature,
+            ),
+            psychology = psychology,
+            relationships = relationships,
+            voice = voice,
+            states = statesFixed,
+            inferred = c.inferred || filledAny,
+        )
+    }
+
+    private fun normalizeGender(g: String): String {
+        val t = g.trim().lowercase()
+        return when {
+            t in setOf("male", "m", "man", "boy") -> "male"
+            t in setOf("female", "f", "woman", "girl") -> "female"
+            isBlankish(g) -> "other"
+            else -> t
+        }
+    }
+
+    private fun guessHair(name: String, gender: String, psych: String, era: String): String {
+        val blob = "$name $psych $era".lowercase()
+        return when {
+            "silver" in blob || "grey" in blob || "gray" in blob || "old" in blob -> "steel grey"
+            "red" in blob || "ginger" in blob -> "auburn red"
+            "blonde" in blob || "blond" in blob || "gold" in blob -> "dark blonde"
+            "black" in blob || "east asian" in blob || "mei" in blob || "lin" in blob -> "black"
+            "brown" in blob -> "medium brown"
+            gender == "female" && "steampunk" in blob -> "dark brown"
+            else -> if (gender == "male") "dark brown" else "warm brown"
+        }
+    }
+
+    private fun guessEyes(name: String, gender: String, psych: String): String {
+        val blob = "$name $psych".lowercase()
+        return when {
+            "green" in blob -> "green"
+            "blue" in blob || "ice" in blob -> "blue-grey"
+            "gold" in blob || "amber" in blob -> "amber"
+            "dark" in blob || "brooding" in blob -> "dark brown"
+            else -> "brown"
+        }
+    }
+
+    private fun guessAge(psych: String, tier: String): String {
+        val p = psych.lowercase()
+        return when {
+            "teen" in p || "young" in p -> "late teens to early 20s"
+            "elder" in p || "old" in p || "aged" in p -> "60s"
+            "child" in p -> "child"
+            tier == "extra" -> "adult, mid 20s–40s"
+            else -> "early 30s"
+        }
+    }
+
+    private fun guessStature(psych: String, gender: String): String {
+        val p = psych.lowercase()
+        return when {
+            "imposing" in p || "large" in p || "troll" in p -> "broad, imposing"
+            "slight" in p || "fragile" in p || "thin" in p -> "slight, lean"
+            "wounded" in p -> "stooped from injury but still solid"
+            gender == "female" -> "average, upright posture"
+            else -> "average athletic build"
+        }
+    }
+
+    private fun defaultWardrobe(
+        name: String,
+        gender: String,
+        era: String,
+        adv: String,
+        psych: String,
+    ): Wardrobe = Wardrobe(
+        headwear = "",
+        top = defaultTop(gender, era, "default", psych),
+        bottom = defaultBottom(gender, era),
+        footwear = defaultFootwear(era),
+        accessories = emptyList(),
+        hair_style = defaultHairStyle(gender, if (gender == "male") "short" else "shoulder-length"),
+    )
+
+    private fun defaultTop(gender: String, era: String, trigger: String, psych: String): String {
+        val e = "$era $trigger $psych".lowercase()
+        return when {
+            "kimono" in e -> "layered kimono top"
+            "hoodie" in e || "apartment" in e -> "casual layered top / hoodie"
+            "ceremonial" in e || "ritual" in e -> "ceremonial upper garments"
+            "oilskin" in e || "smuggler" in e || "dock" in e -> "weathered oilskin coat"
+            "steam" in e || "victorian" in e ->
+                if (gender == "female") "fitted Victorian bodice / blouse"
+                else "waistcoat over shirt"
+            "new age" in e || "wellness" in e || "retreat" in e -> "loose new-age fabrics, layered top"
+            "lab" in e || "observatory" in e -> "practical work shirt / lab coat"
+            gender == "female" -> "era-appropriate blouse or layered top"
+            else -> "era-appropriate shirt / jacket"
+        }
+    }
+
+    private fun defaultBottom(gender: String, era: String): String {
+        val e = era.lowercase()
+        return when {
+            "steam" in e || "victorian" in e ->
+                if (gender == "female") "long skirt or tailored trousers"
+                else "dark trousers"
+            "kimono" in e || "japan" in e -> "matching lower garment / hakama-like fold"
+            gender == "female" -> "practical trousers or skirt matching era"
+            else -> "dark practical trousers"
+        }
+    }
+
+    private fun defaultFootwear(era: String): String {
+        val e = era.lowercase()
+        return when {
+            "steam" in e || "victorian" in e -> "period boots"
+            "wellness" in e || "retreat" in e -> "soft shoes or boots"
+            "dock" in e || "ship" in e -> "work boots"
+            else -> "practical closed footwear"
+        }
+    }
+
+    private fun defaultHairStyle(gender: String, hairLen: String): String =
+        when {
+            gender == "male" -> "neat short cut, slightly lived-in"
+            "shoulder" in hairLen || "long" in hairLen -> "loose, frame-the-face"
+            else -> "simple pulled-back or natural fall"
+        }
+
+    /** Extract era string from a world payload-ish map if available. */
+    fun eraFromWorldPayload(era: String?, advancements: String?): Pair<String, String> =
+        (era.orEmpty()) to (advancements.orEmpty())
+}

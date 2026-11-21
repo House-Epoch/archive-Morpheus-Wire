@@ -1,0 +1,59 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runConformance } from '../conformance/suite.mjs';
+import { buildArtifacts } from '../scripts/generate.mjs';
+import { CONTRACT_DEFINITIONS, validateContract, buildDualSchemas } from '../src/index.mjs';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+test('T03 parity: every contract variant accepts its synthesized instance and rejects every mutation with the same JSON path in the shipped validator and Ajv 2020 (strict) on the generated file', () => {
+  const report = runConformance();
+  assert.equal(report.contracts, CONTRACT_DEFINITIONS.length);
+  const dual = CONTRACT_DEFINITIONS.filter((d) => d.supportsDualSchema).length;
+  const write = CONTRACT_DEFINITIONS.filter((d) => d.writeSchema).length;
+  assert.ok(write >= 1, 'studio.user_connection/1 write-only input is covered');
+  assert.equal(report.variants, CONTRACT_DEFINITIONS.length + dual * 2 + write, 'all base + worker_input + stored + write variants compiled');
+  assert.ok(report.cases > 800, `expected > 800 cases, got ${report.cases}`);
+  assert.deepEqual(report.divergences, []);
+});
+
+test('dual worker_input and stored schemas carry valid fragment-free 2020-12 $id values', () => {
+  for (const def of CONTRACT_DEFINITIONS.filter((d) => d.supportsDualSchema)) {
+    const dual = buildDualSchemas(def.schema);
+    for (const s of [dual.worker_input, dual.stored]) {
+      assert.match(s.$id, /^[^#]*$/, `${def.contractId} ${s.$id}`);
+    }
+    assert.notEqual(dual.worker_input.$id, dual.stored.$id);
+    assert.notEqual(dual.worker_input.$id, def.schema.$id);
+  }
+});
+
+test('TimePoint span tuples require exactly two tp ids', () => {
+  const base = {
+    contract: 'story.prop_state_facet/1',
+    propEntityId: 'ent_01JH8Z9X2M4K6P7Q8R9S0T1V2Y',
+    arrangementMode: 'exact_grid',
+    stateLabel: 'open',
+  };
+  const ok = validateContract('story.prop_state_facet/1', { ...base, tpSpan: ['tp_0001', 'tp_0004'] });
+  const okErrors = ok.errors.filter((e) => e.jsonPath.startsWith('$.tpSpan'));
+  assert.deepEqual(okErrors, []);
+  for (const bad of [[], ['tp_0001'], ['tp_0001', 'tp_0002', 'tp_0003']]) {
+    const r = validateContract('story.prop_state_facet/1', { ...base, tpSpan: bad });
+    assert.ok(r.errors.some((e) => e.jsonPath === '$.tpSpan'), `tpSpan ${JSON.stringify(bad)} must be rejected`);
+  }
+});
+
+test('generated artifacts on disk are byte-identical to a fresh generation from the canonical source (no drift)', () => {
+  const artifacts = buildArtifacts();
+  assert.ok(artifacts.size > CONTRACT_DEFINITIONS.length);
+  const drift = [];
+  for (const [rel, content] of artifacts) {
+    const abs = join(repoRoot, rel);
+    if (!existsSync(abs) || readFileSync(abs, 'utf8') !== content) drift.push(rel);
+  }
+  assert.deepEqual(drift, [], 'run `npm run generate` and commit the result');
+});

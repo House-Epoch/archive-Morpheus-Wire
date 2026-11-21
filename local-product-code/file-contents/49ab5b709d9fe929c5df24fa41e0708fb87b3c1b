@@ -1,0 +1,344 @@
+"""US Letter PDF layout kit — deterministic, explorative visual language."""
+from __future__ import annotations
+
+from typing import Any
+
+# US Letter
+PAGE_W = 612.0
+PAGE_H = 792.0
+MARGIN_L = 48.0
+MARGIN_R = 48.0
+MARGIN_T = 44.0
+MARGIN_B = 40.0
+CONTENT_W = PAGE_W - MARGIN_L - MARGIN_R
+BODY_TOP = PAGE_H - MARGIN_T - 28  # under header band
+BODY_BOTTOM = MARGIN_B + 20
+
+FONT_BODY = 9.5
+FONT_TITLE = 16.0
+FONT_H1 = 13.0
+FONT_H2 = 11.0
+FONT_META = 8.0
+FONT_PILL = 8.0
+LEADING_BODY = 12.0
+LEADING_TITLE = 20.0
+LEADING_H1 = 16.0
+LEADING_H2 = 14.0
+LEADING_META = 10.5
+LEADING_PILL = 11.0
+
+CHARS_BODY = max(40, int(CONTENT_W / (FONT_BODY * 0.50)))
+CHARS_TITLE = max(28, int(CONTENT_W / (FONT_TITLE * 0.48)))
+
+
+def pdf_escape(s: str) -> str:
+    return (
+        str(s)
+        .replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+        .replace("\r", "")
+        .replace("\t", " ")
+    )
+
+
+def ascii_safe(s: str) -> str:
+    repl = {
+        "\u2014": "-",
+        "\u2013": "-",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u00b7": "*",
+        "\u2022": "*",
+        "\u2192": "->",
+        "\u00a0": " ",
+    }
+    out: list[str] = []
+    for ch in str(s):
+        if ch in repl:
+            out.append(repl[ch])
+        elif ord(ch) < 128:
+            out.append(ch)
+        else:
+            try:
+                ch.encode("latin-1")
+                out.append(ch)
+            except UnicodeEncodeError:
+                out.append("?")
+    return "".join(out)
+
+
+def wrap_text(text: str, width: int | None = None) -> list[str]:
+    width = width or CHARS_BODY
+    lines: list[str] = []
+
+    def hard(tok: str) -> list[str]:
+        if len(tok) <= width:
+            return [tok]
+        return [tok[i : i + width] for i in range(0, len(tok), width)]
+
+    for para in str(text).splitlines() or [""]:
+        para = para.rstrip()
+        if not para:
+            lines.append("")
+            continue
+        indent = ""
+        if para.startswith(" "):
+            stripped = para.lstrip(" ")
+            indent = " " * min(len(para) - len(stripped), 6)
+            para = stripped
+        words = para.split()
+        if not words:
+            lines.append(indent)
+            continue
+        parts0 = hard(words[0])
+        cur = indent + parts0[0]
+        for part in parts0[1:]:
+            lines.append(cur)
+            cur = indent + part
+        for w in words[1:]:
+            for pi, part in enumerate(hard(w)):
+                if pi == 0 and cur and len(cur) + 1 + len(part) <= width:
+                    cur = f"{cur} {part}"
+                else:
+                    if cur:
+                        lines.append(cur)
+                    cur = indent + part
+        if cur:
+            lines.append(cur)
+    return lines
+
+
+# Block styles used by the template:
+# title, h1, h2, body, meta, bullet, rule, blank, pill, table_header, table_row, cover_mark
+
+Block = tuple[str, str]
+
+
+def paginate(blocks: list[Block]) -> list[list[tuple[str, str, float]]]:
+    metrics = {
+        "title": (FONT_TITLE, LEADING_TITLE, CHARS_TITLE),
+        "h1": (FONT_H1, LEADING_H1, CHARS_BODY),
+        "h2": (FONT_H2, LEADING_H2, CHARS_BODY),
+        "body": (FONT_BODY, LEADING_BODY, CHARS_BODY),
+        "meta": (FONT_META, LEADING_META, CHARS_BODY + 8),
+        "bullet": (FONT_BODY, LEADING_BODY, CHARS_BODY - 2),
+        "pill": (FONT_PILL, LEADING_PILL, CHARS_BODY + 4),
+        "table_header": (FONT_META, LEADING_META + 1, CHARS_BODY + 6),
+        "table_row": (FONT_BODY, LEADING_BODY, CHARS_BODY + 4),
+        "cover_mark": (FONT_META, LEADING_META, CHARS_BODY),
+    }
+    pages: list[list[tuple[str, str, float]]] = []
+    page: list[tuple[str, str, float]] = []
+    y = BODY_TOP
+
+    def flush() -> None:
+        nonlocal page, y
+        if page:
+            pages.append(page)
+        page = []
+        y = BODY_TOP
+
+    for style, text in blocks:
+        if style == "page_break":
+            flush()
+            continue
+        if style == "blank":
+            need = LEADING_BODY * 0.45
+            if y - need < BODY_BOTTOM:
+                flush()
+            y -= need
+            page.append(("blank", "", FONT_BODY))
+            continue
+        if style == "rule":
+            need = 10.0
+            if y - need < BODY_BOTTOM:
+                flush()
+            y -= need
+            page.append(("rule", "", FONT_BODY))
+            continue
+
+        font, lead, width = metrics.get(style, metrics["body"])
+        prefix = ""
+        raw = text
+        if style == "bullet":
+            prefix = "* "
+            width = max(30, width - 2)
+        lines = wrap_text(raw, width)
+        if style in ("title", "h1") and y < BODY_TOP - 24 and (y - lead * max(1, len(lines))) < BODY_BOTTOM + 36:
+            flush()
+        for i, line in enumerate(lines or [""]):
+            draw = (prefix + line) if (style == "bullet" and i == 0) else (("  " + line) if style == "bullet" and i else line)
+            use_style = style if i == 0 else ("body" if style in ("h1", "h2", "title") else style)
+            use_font, use_lead, _ = metrics.get(use_style, metrics["body"])
+            if y - use_lead < BODY_BOTTOM:
+                flush()
+            page.append((use_style if i == 0 else use_style, draw, use_font))
+            y -= use_lead
+
+    if page:
+        pages.append(page)
+    if not pages:
+        pages.append([("body", "(empty)", FONT_BODY)])
+    return pages
+
+
+def page_stream(
+    items: list[tuple[str, str, float]],
+    doc_title: str,
+    page_no: int,
+    page_count: int,
+) -> str:
+    cmds: list[str] = []
+    # warm paper
+    cmds.append("0.99 0.98 0.96 rg 0 0 612 792 re f")
+    # coral/ink header band
+    cmds.append("0.12 0.16 0.22 rg 0 758 612 34 re f")
+    cmds.append("0.95 0.45 0.28 rg 0 756 612 2.5 re f")
+    cmds.append("1 1 1 rg")
+    cmds.append("BT")
+    cmds.append(f"/F1 {FONT_META:.1f} Tf")
+    cmds.append(f"{MARGIN_L:.1f} 770 Td ({pdf_escape(ascii_safe(doc_title)[:70])}) Tj")
+    cmds.append("ET")
+
+    y = BODY_TOP
+    for style, text, font in items:
+        if style == "blank":
+            y -= LEADING_BODY * 0.45
+            continue
+        if style == "rule":
+            cmds.append("0.85 0.78 0.72 RG 0.8 w")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} m {PAGE_W - MARGIN_R:.1f} {y:.1f} l S")
+            y -= 10.0
+            continue
+        safe = ascii_safe(text)
+        if style == "title":
+            cmds.append("0.95 0.45 0.28 rg")
+            cmds.append(f"{MARGIN_L - 4:.1f} {y - 2:.1f} 4 14 re f")
+            cmds.append("0.10 0.12 0.16 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L + 6:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_TITLE
+        elif style == "h1":
+            cmds.append("0.15 0.22 0.32 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_H1
+        elif style == "h2":
+            cmds.append("0.25 0.35 0.48 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_H2
+        elif style == "pill":
+            # chip bar
+            chip_w = min(CONTENT_W, 8 + len(safe) * (FONT_PILL * 0.48))
+            cmds.append("0.93 0.95 0.98 rg")
+            cmds.append(f"{MARGIN_L:.1f} {y - 2:.1f} {chip_w:.1f} 12 re f")
+            cmds.append("0.55 0.62 0.72 RG 0.6 w")
+            cmds.append(
+                f"{MARGIN_L:.1f} {y - 2:.1f} {chip_w:.1f} 12 re S"
+            )
+            cmds.append("0.22 0.28 0.38 rg")
+            cmds.append("BT")
+            cmds.append(f"/F1 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L + 4:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_PILL + 2
+        elif style == "table_header":
+            cmds.append("0.18 0.24 0.34 rg")
+            cmds.append(f"{MARGIN_L:.1f} {y - 3:.1f} {CONTENT_W:.1f} 13 re f")
+            cmds.append("1 1 1 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L + 6:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_META + 4
+        elif style == "table_row":
+            cmds.append("0.97 0.96 0.94 rg")
+            cmds.append(f"{MARGIN_L:.1f} {y - 2:.1f} {CONTENT_W:.1f} 12 re f")
+            cmds.append("0.12 0.14 0.18 rg")
+            cmds.append("BT")
+            cmds.append(f"/F1 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L + 6:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_BODY + 1
+        elif style == "meta" or style == "cover_mark":
+            cmds.append("0.45 0.48 0.52 rg")
+            cmds.append("BT")
+            cmds.append(f"/F1 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_META
+        else:
+            cmds.append("0.10 0.12 0.16 rg")
+            cmds.append("BT")
+            cmds.append(f"/F1 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_BODY
+        if y < BODY_BOTTOM:
+            break
+
+    cmds.append("0.85 0.80 0.76 RG 0.6 w")
+    cmds.append(f"{MARGIN_L:.1f} {MARGIN_B - 2:.1f} m {PAGE_W - MARGIN_R:.1f} {MARGIN_B - 2:.1f} l S")
+    cmds.append("0.45 0.48 0.52 rg")
+    cmds.append("BT")
+    cmds.append(f"/F1 {FONT_META:.1f} Tf")
+    footer = f"{ascii_safe(doc_title)[:40]}   ·   {page_no} / {page_count}"
+    cmds.append(f"{MARGIN_L:.1f} {MARGIN_B - 14:.1f} Td ({pdf_escape(footer)}) Tj")
+    cmds.append("ET")
+    return "\n".join(cmds)
+
+
+def write_pdf(path: Any, doc_title: str, blocks: list[Block]) -> None:
+    from pathlib import Path
+
+    path = Path(path)
+    pages = paginate(blocks)
+    page_count = len(pages)
+    streams = [
+        page_stream(items, doc_title, i + 1, page_count) for i, items in enumerate(pages)
+    ]
+
+    objs: list[str] = []
+    font_reg, font_bold = 3, 4
+    content_start = 5
+    page_obj_start = content_start + len(streams)
+    kids = " ".join(f"{page_obj_start + i} 0 R" for i in range(len(streams)))
+    objs.append("<< /Type /Catalog /Pages 2 0 R >>")
+    objs.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(streams)} >>")
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    for stream in streams:
+        data = stream.encode("latin-1", errors="replace")
+        objs.append(f"<< /Length {len(data)} >>\nstream\n{data.decode('latin-1')}\nendstream")
+    for i in range(len(streams)):
+        objs.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PAGE_W:.0f} {PAGE_H:.0f}] "
+            f"/Resources << /Font << /F1 {font_reg} 0 R /F2 {font_bold} 0 R >> >> "
+            f"/Contents {content_start + i} 0 R >>"
+        )
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode("latin-1", errors="replace")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF"
+    ).encode()
+    path.write_bytes(bytes(out))

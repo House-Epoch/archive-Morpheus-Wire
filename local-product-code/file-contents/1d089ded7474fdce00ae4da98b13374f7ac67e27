@@ -1,0 +1,3 @@
+// Compatibility alias (PLAN-022 layout move): the code now lives in src/application/assembly/recipe-compiler.mjs.
+// Kept so existing deep imports keep working; new code imports the new path.
+export * from '../../application/assembly/recipe-compiler.mjs';

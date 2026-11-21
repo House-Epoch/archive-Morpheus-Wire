@@ -1,0 +1,46 @@
+-- 0013: owner-scoped keys for the four owner domain write fences (the 0011 treatment, applied to the fences of 0001).
+--
+-- Each fence table was keyed by (project_id, boundary_id). Under RLS another owner's fence is invisible but still
+-- occupies that key, so a second owner using the same project id could not get a fence at all (enrollment answered
+-- fence_unavailable) and the first owner to arrive squatted the ids. The key now begins with owner_auth_id.
+--
+-- The writer-epoch checks read the session owner's row only. Without an owner in the session (a superuser or
+-- maintenance connection, where RLS does not apply) the check refuses when two owners hold the same ids instead of
+-- picking one of them.
+--
+-- Compatibility: an upsert that names the old conflict target ON CONFLICT (project_id, boundary_id) no longer has a
+-- matching unique index. Owner code must name (owner_auth_id, project_id, boundary_id).
+
+DO $$
+DECLARE s text;
+BEGIN
+  FOREACH s IN ARRAY ARRAY['story_private','spatial_private','media_private','studio_private'] LOOP
+    EXECUTE format('ALTER TABLE %I.domain_write_fences DROP CONSTRAINT IF EXISTS domain_write_fences_pkey', s);
+    EXECUTE format('ALTER TABLE %I.domain_write_fences ADD PRIMARY KEY (owner_auth_id, project_id, boundary_id)', s);
+    EXECUTE format($f$
+      CREATE OR REPLACE FUNCTION %1$I.assert_domain_writer_epoch(
+        p_project_id text, p_boundary_id text, p_caller_impl text, p_expected_epoch bigint
+      ) RETURNS void LANGUAGE plpgsql AS $body$
+      DECLARE
+        v_row %1$I.domain_write_fences%%ROWTYPE;
+        v_owner uuid := NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid;
+        v_count integer;
+      BEGIN
+        IF v_owner IS NULL THEN
+          SELECT count(*) INTO v_count FROM %1$I.domain_write_fences
+          WHERE project_id = p_project_id AND boundary_id = p_boundary_id;
+          IF v_count > 1 THEN RAISE EXCEPTION 'fence_owner_ambiguous' USING ERRCODE = 'P0001'; END IF;
+        END IF;
+        SELECT * INTO v_row FROM %1$I.domain_write_fences
+        WHERE project_id = p_project_id AND boundary_id = p_boundary_id
+          AND (v_owner IS NULL OR owner_auth_id = v_owner)
+        FOR SHARE;
+        IF NOT FOUND THEN RAISE EXCEPTION 'fence_missing' USING ERRCODE = 'P0001'; END IF;
+        IF v_row.lifecycle_state <> 'active' THEN RAISE EXCEPTION 'fence_lifecycle_blocked:%%', v_row.lifecycle_state USING ERRCODE = 'P0001'; END IF;
+        IF v_row.active_implementation <> p_caller_impl OR v_row.epoch <> p_expected_epoch THEN
+          RAISE EXCEPTION 'stale_authority_epoch' USING ERRCODE = '40001';
+        END IF;
+      END $body$;
+    $f$, s);
+  END LOOP;
+END $$;

@@ -1,0 +1,28 @@
+import {readFile} from 'node:fs/promises';
+import postgres from 'postgres';
+const envText=await readFile(new URL('../.env',import.meta.url),'utf8');
+const env=Object.fromEntries(envText.split(/\r?\n/).filter(l=>l&&!l.startsWith('#')&&l.includes('=')).map(l=>{const i=l.indexOf('=');return [l.slice(0,i),l.slice(i+1)];}));
+if(!env.DATABASE_URL)throw new Error('DATABASE_URL missing');
+const sql=postgres(env.DATABASE_URL,{max:1,ssl:'require',prepare:false});
+const version='20260921021500';
+const file='20260921021500_spend_gate_credit_authority.sql';
+try{
+ const existing=await sql`select version from supabase_migrations.schema_migrations where version=${version}`;
+ let applied=false;
+ if(!existing.length){
+  const body=await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8');
+  await sql.unsafe(body);
+  const sample=await sql`select * from supabase_migrations.schema_migrations order by version desc limit 1`;
+  const row=sample[0]||{};
+  const insert={version};
+  if('name' in row)insert.name=file.replace(/\.sql$/,'');
+  if('statements' in row)insert.statements=['-- applied via scripts/apply-spend-gate-migration.mjs'];
+  await sql`insert into supabase_migrations.schema_migrations ${sql(insert)}`;
+  applied=true;
+ }
+ const checks=await sql`select
+  exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='mw2_private' and p.proname='hold_provider_circuit_breaker') as hold_fn,
+  exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='mw2_private' and p.proname='release_credit') as release_fn,
+  exists(select 1 from information_schema.columns where table_schema='mw2_private' and table_name='provider_budgets' and column_name='authorized_usd' and is_nullable='YES') as ceiling_nullable`;
+ console.log(JSON.stringify({event:'spend_gate_migration',already:existing.length>0,applied,checks:checks[0]}));
+}finally{await sql.end();}

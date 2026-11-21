@@ -1,0 +1,104 @@
+// V-04: the vault master key in OS custody (Windows DPAPI, CurrentUser) behind the custody port; the AES-256-GCM DB
+// vault keeps encrypting secrets with whatever keyring the custody adapter returns.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import postgres from 'postgres';
+
+import { createEnvKeyCustody, createOsKeychainCustody, selectKeyCustody } from '../src/security/key-custody.mjs';
+import { upsertUserConnection, withDecryptedConnectionSecret, rotateUserConnectionKeys } from '../src/security/byo-vault.mjs';
+
+const onWindows = process.platform === 'win32';
+const SECRET = `hf_${crypto.randomBytes(12).toString('hex')}`;
+
+describe('vault master-key custody port', () => {
+  const dirs = [];
+  const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'custody-')); dirs.push(d); return d; };
+  after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+  it('the env adapter reads MORPHEUS_VAULT_MASTER_KEY as version 1 and never creates keys; unknown kinds are refused', async () => {
+    const hex = crypto.randomBytes(32).toString('hex');
+    const ring = await createEnvKeyCustody({ env: { MORPHEUS_VAULT_MASTER_KEY: hex } }).loadKeyring();
+    assert.equal(ring.currentVersion, 1);
+    assert.equal(ring.keys[1].toString('hex'), hex);
+    await assert.rejects(createEnvKeyCustody({ env: {} }).loadKeyring(), (e) => e.code === 'vault_key_missing');
+    await assert.rejects(createEnvKeyCustody({ env: { MORPHEUS_VAULT_MASTER_KEY: hex } }).createKey(), (e) => e.code === 'vault_key_read_only');
+    assert.throws(() => selectKeyCustody({ kind: 'plaintext-file' }), (e) => e.code === 'unknown_key_custody');
+  });
+
+  it('a platform without an adapter refuses explicitly instead of falling back', async () => {
+    const custody = createOsKeychainCustody({ dir: tmp(), platform: 'linux' });
+    assert.equal(custody.available, false);
+    await assert.rejects(custody.loadKeyring(), (e) => e.code === 'os_keychain_unavailable');
+  });
+
+  it('Windows DPAPI: only a protected blob is on disk; it round-trips for this user and entropy; tampering or other entropy fails closed', { skip: !onWindows && 'Windows DPAPI adapter (this host is not Windows)' }, async () => {
+    const dir = tmp();
+    const custody = createOsKeychainCustody({ dir, entropy: 'install-a' });
+    await assert.rejects(custody.loadKeyring(), (e) => e.code === 'vault_key_missing');
+    assert.deepEqual(await custody.createKey(), { version: 1 });
+    const ring = await custody.loadKeyring();
+    assert.equal(ring.currentVersion, 1);
+    assert.equal(ring.keys[1].length, 32);
+    const blob = fs.readFileSync(path.join(dir, 'vault-master-v1.dpapi'));
+    assert.ok(blob.length > 100, 'a DPAPI blob, not 32 raw bytes');
+    assert.equal(blob.includes(ring.keys[1]), false, 'the raw key is not in the blob');
+    assert.equal(blob.toString('latin1').includes(ring.keys[1].toString('hex')), false);
+    assert.equal(blob.toString('latin1').includes(ring.keys[1].toString('base64')), false);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['vault-custody.json', 'vault-master-v1.dpapi']);
+    assert.equal(fs.readFileSync(path.join(dir, 'vault-custody.json'), 'utf8').includes(ring.keys[1].toString('hex')), false);
+
+    // Same blob, wrong entropy: refused. Tampered blob: refused.
+    await assert.rejects(createOsKeychainCustody({ dir, entropy: 'install-b' }).loadKeyring(), (e) => e.code === 'vault_key_unprotect_failed');
+    const copy = tmp();
+    fs.cpSync(dir, copy, { recursive: true });
+    const tampered = fs.readFileSync(path.join(copy, 'vault-master-v1.dpapi'));
+    tampered[tampered.length - 5] ^= 0xff;
+    fs.writeFileSync(path.join(copy, 'vault-master-v1.dpapi'), tampered);
+    await assert.rejects(createOsKeychainCustody({ dir: copy, entropy: 'install-a' }).loadKeyring(), (e) => e.code === 'vault_key_unprotect_failed');
+
+    // A fresh process sees the same key (persistence is the OS's, not this process's memory).
+    const again = await createOsKeychainCustody({ dir, entropy: 'install-a' }).loadKeyring();
+    assert.equal(again.keys[1].equals(ring.keys[1]), true);
+  });
+
+  const skipDb = !onWindows ? 'Windows DPAPI adapter (this host is not Windows)' : (!process.env.MORPHEUS_PG_PORT && 'needs a private local Postgres (MORPHEUS_PG_PORT)');
+  describe('the AES-256-GCM DB vault with an OS-held keyring', { skip: skipDb }, () => {
+    let sql;
+    const owner = crypto.randomUUID();
+    const asStudio = (fn) => sql.begin(async (tx) => {
+      await tx.unsafe('SET LOCAL ROLE role_studio_app');
+      await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+      return fn(tx);
+    });
+    before(() => { sql = postgres({ host: process.env.MORPHEUS_PG_HOST || '127.0.0.1', port: Number(process.env.MORPHEUS_PG_PORT), database: 'postgres', username: 'postgres', password: process.env.PGPASSWORD || 'postgres', connect_timeout: 5 }); });
+    after(async () => { await sql`DELETE FROM studio_private.user_connections WHERE owner_auth_id = ${owner}::uuid`; await sql.end(); });
+
+    it('stores, opens and rotates a BYO secret with keys that only the OS custody holds', async () => {
+      const dir = tmp();
+      const custody = createOsKeychainCustody({ dir, entropy: 'install-db' });
+      await custody.createKey();
+      const ring1 = await custody.loadKeyring();
+      await asStudio((tx) => upsertUserConnection(tx, { ownerAuthId: owner, provider: 'higgsfield_api_key', authMode: 'api_key', plaintextSecret: SECRET, masterKey: ring1 }));
+      const [row] = await sql`SELECT ciphertext_b64, key_version FROM studio_private.user_connections WHERE owner_auth_id = ${owner}::uuid`;
+      assert.equal(Number(row.key_version), 1);
+      assert.equal(row.ciphertext_b64.includes(SECRET), false);
+      const open = (ring) => asStudio((tx) => withDecryptedConnectionSecret(tx, { ownerAuthId: owner, provider: 'higgsfield_api_key', masterKey: ring }, ({ secret }) => secret));
+      assert.equal(await open(await createOsKeychainCustody({ dir, entropy: 'install-db' }).loadKeyring()), SECRET);
+
+      // Rotation: a new OS-held version becomes current; rows move to it; the old version can then be retired.
+      await custody.createKey();
+      const ring2 = await custody.loadKeyring();
+      assert.equal(ring2.currentVersion, 2);
+      await asStudio((tx) => rotateUserConnectionKeys(tx, { ownerAuthId: owner, keyring: ring2 }));
+      custody.retireVersion(1);
+      const ring2only = await custody.loadKeyring();
+      assert.deepEqual(Object.keys(ring2only.keys), ['2']);
+      assert.equal(await open(ring2only), SECRET);
+      assert.throws(() => custody.retireVersion(2), (e) => e.code === 'vault_key_current');
+    });
+  });
+});

@@ -1,0 +1,151 @@
+// Owner routing (F-06.11, F-06.12, F-20.2): the desired-route and observed-owner-epoch projections and the
+// enrollment command that creates a project's fence, route and projection together. The live gateways read their
+// authority (desired route, admission, provider grants, contracts pin, observed epoch) from here, never from literals.
+import { validateContract } from '@morpheus/contracts';
+import { loadReleaseLock } from '../ci/boundary-lint.mjs';
+
+export const OWNER_DOMAINS = Object.freeze({
+  story: { schema: 'story_private', role: 'role_story_app' },
+  spatial: { schema: 'spatial_private', role: 'role_spatial_app' },
+  media: { schema: 'media_private', role: 'role_media_app' },
+  studio: { schema: 'studio_private', role: 'role_studio_app' },
+});
+const ROLES = new Set(['role_runtime_app', ...Object.values(OWNER_DOMAINS).map((d) => d.role)]);
+const IMPLEMENTATIONS = Object.freeze(['v2_primary', 'candidate']);
+const ADMISSION = Object.freeze(['open', 'held', 'stopped']);
+
+export async function withOwnerRoleTx(sql, role, ownerAuthId, fn) {
+  if (!ROLES.has(role)) throw new Error(`Disallowed role: ${role}`);
+  return sql.begin(async (tx) => {
+    await tx.unsafe(`SET LOCAL ROLE ${role}`);
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: ownerAuthId, role: 'authenticated' })}, true)`;
+    return fn(tx);
+  });
+}
+
+export function domainFor(domain) {
+  const d = OWNER_DOMAINS[domain];
+  if (!d) throw Object.assign(new Error(`Unknown owner domain "${domain}"`), { code: 'unknown_owner_domain' });
+  return d;
+}
+
+/** The contracts pin of the running release; a route enrolled under another pin is not compatible. */
+export function currentContractsPin(lockPath) {
+  const lock = loadReleaseLock(lockPath);
+  return lock?.contracts?.pinnedSha ?? null;
+}
+
+export function routeContract({ projectId, boundaryId, targetImplementation, epoch }) {
+  const route = { contract: 'runtime.route/1', projectId, boundaryId, targetImplementation, epoch: Number(epoch) };
+  const check = validateContract('runtime.route/1', route);
+  if (!check.valid) throw Object.assign(new Error(`Invalid runtime.route/1: ${JSON.stringify(check.errors)}`), { code: 'invalid_route_contract' });
+  return route;
+}
+
+/** Projection writes, in the runtime's own schema. Observed epochs only move forward (migration 0010 trigger). */
+export async function writeRouteProjection(sql, { projectId, ownerAuthId, boundaryId, desiredImpl = null, observedImpl, observedEpoch,
+  admissionState = null, providerGrants = null, contractsPin = undefined, cutoverId = null }) {
+  return withOwnerRoleTx(sql, 'role_runtime_app', ownerAuthId, async (tx) => {
+    let route = null;
+    if (desiredImpl) {
+      [route] = await tx`
+        INSERT INTO runtime_private.desired_routes AS r (project_id, owner_auth_id, boundary_id, desired_impl, admission_state, provider_grants, contracts_pin, last_cutover_id)
+        VALUES (${projectId}, ${ownerAuthId}::uuid, ${boundaryId}, ${desiredImpl}, ${admissionState ?? 'open'}, ${providerGrants ?? []}, ${contractsPin ?? null}, ${cutoverId})
+        ON CONFLICT (owner_auth_id, project_id, boundary_id) DO UPDATE SET
+          desired_impl = EXCLUDED.desired_impl,
+          admission_state = COALESCE(${admissionState}, r.admission_state),
+          provider_grants = COALESCE(${providerGrants}, r.provider_grants),
+          contracts_pin = CASE WHEN ${contractsPin === undefined} THEN r.contracts_pin ELSE EXCLUDED.contracts_pin END,
+          last_cutover_id = COALESCE(EXCLUDED.last_cutover_id, r.last_cutover_id),
+          route_revision = r.route_revision + 1,
+          updated_at = now()
+        RETURNING *`;
+    }
+    const [observed] = await tx`
+      INSERT INTO runtime_private.observed_owner_epochs AS o (project_id, owner_auth_id, boundary_id, observed_impl, observed_epoch)
+      VALUES (${projectId}, ${ownerAuthId}::uuid, ${boundaryId}, ${observedImpl}, ${observedEpoch})
+      ON CONFLICT (owner_auth_id, project_id, boundary_id) DO UPDATE SET observed_impl = EXCLUDED.observed_impl, observed_epoch = EXCLUDED.observed_epoch, observed_at = now()
+      RETURNING *`;
+    return { route, observed };
+  });
+}
+
+/**
+ * Enrollment command: creates the owner domain's write fence (if absent), the desired route and the observed epoch,
+ * all for one project boundary. This is how a project joins a cohort; no fixture writes these rows by hand.
+ */
+export async function enrollOwnerRoute(sql, { projectId, ownerAuthId, domain = 'media', boundaryId, implementation = 'candidate',
+  epoch = 1, storeGeneration = 1, providerGrants = [], contractsPin = currentContractsPin(), admissionState = 'open', domainSql = sql }) {
+  if (!IMPLEMENTATIONS.includes(implementation)) throw Object.assign(new Error('invalid implementation'), { code: 'invalid_implementation' });
+  const { schema, role } = domainFor(domain);
+  const fence = await withOwnerRoleTx(domainSql, role, ownerAuthId, async (tx) => {
+    await tx.unsafe(
+      `INSERT INTO ${schema}.domain_write_fences (project_id, owner_auth_id, boundary_id, active_implementation, store_generation, epoch, lifecycle_state)
+       VALUES ($1, $2::uuid, $3, $4, $5, $6, 'active') ON CONFLICT (project_id, boundary_id) DO NOTHING`,
+      [projectId, ownerAuthId, boundaryId, implementation, storeGeneration, epoch],
+    );
+    const [row] = await tx.unsafe(`SELECT active_implementation, epoch, store_generation FROM ${schema}.domain_write_fences WHERE project_id = $1 AND boundary_id = $2`, [projectId, boundaryId]);
+    // Domain fences are keyed by (project, boundary) since 0001; a row held by another owner is invisible here and
+    // enrollment is refused with the same answer as any unavailable fence.
+    if (!row) throw Object.assign(new Error('Owner fence unavailable for this project boundary'), { code: 'fence_unavailable' });
+    return row;
+  });
+  const { route } = await writeRouteProjection(sql, { projectId, ownerAuthId, boundaryId, desiredImpl: implementation,
+    observedImpl: fence.active_implementation, observedEpoch: Number(fence.epoch), admissionState, providerGrants, contractsPin });
+  return {
+    route: routeContract({ projectId, boundaryId, targetImplementation: route.desired_impl, epoch: Number(fence.epoch) }),
+    fence: { activeImplementation: fence.active_implementation, epoch: Number(fence.epoch), storeGeneration: Number(fence.store_generation) },
+    routeRevision: Number(route.route_revision),
+  };
+}
+
+/** Holds, stops or reopens admission on a route; a held or stopped route denies every live effect at the gateway. */
+export async function setRouteAdmission(sql, { projectId, ownerAuthId, boundaryId, admissionState }) {
+  if (!ADMISSION.includes(admissionState)) throw Object.assign(new Error('invalid admission state'), { code: 'invalid_admission_state' });
+  return withOwnerRoleTx(sql, 'role_runtime_app', ownerAuthId, async (tx) => {
+    const [row] = await tx`UPDATE runtime_private.desired_routes SET admission_state = ${admissionState}, route_revision = route_revision + 1, updated_at = now()
+      WHERE owner_auth_id = ${ownerAuthId}::uuid AND project_id = ${projectId} AND boundary_id = ${boundaryId} RETURNING *`;
+    return row ?? null;
+  });
+}
+
+/** One read of everything a live gateway needs to decide authority for (project, boundary). */
+export async function readRouteAuthority(sql, { projectId, ownerAuthId, boundaryId }) {
+  return withOwnerRoleTx(sql, 'role_runtime_app', ownerAuthId, async (tx) => {
+    const [route] = await tx`SELECT desired_impl, admission_state, provider_grants, contracts_pin, route_revision
+      FROM runtime_private.desired_routes WHERE owner_auth_id = ${ownerAuthId}::uuid AND project_id = ${projectId} AND boundary_id = ${boundaryId}`;
+    const [observed] = await tx`SELECT observed_impl, observed_epoch FROM runtime_private.observed_owner_epochs
+      WHERE owner_auth_id = ${ownerAuthId}::uuid AND project_id = ${projectId} AND boundary_id = ${boundaryId}`;
+    if (!route) return null;
+    return {
+      desiredRoute: route.desired_impl,
+      admissionState: route.admission_state,
+      providerGrants: route.provider_grants ?? [],
+      contractsPin: route.contracts_pin ?? null,
+      routeRevision: Number(route.route_revision),
+      observedImpl: observed?.observed_impl ?? null,
+      observedEpoch: observed ? Number(observed.observed_epoch) : null,
+    };
+  });
+}
+
+/**
+ * Turns route authority into the evaluator context fields. Each denial reason comes from stored state:
+ *   desiredRoute <- desired_routes.desired_impl
+ *   actorAuthorized <- the route exists for this owner (RLS) and its admission is 'open'
+ *   providerAuthorized <- the route grants this provider
+ *   contractsCompatible <- the route was enrolled under the running release's contracts pin
+ *   pinnedAuthorityEpoch <- observed_owner_epochs (the projection), compared by the evaluator to the fence epoch
+ */
+export function authorityContext(authority, { provider, contractsPin = currentContractsPin() } = {}) {
+  if (!authority) {
+    return { desiredRoute: null, actorAuthorized: false, providerAuthorized: false, contractsCompatible: false, pinnedAuthorityEpoch: null };
+  }
+  return {
+    desiredRoute: authority.desiredRoute,
+    actorAuthorized: authority.admissionState === 'open',
+    providerAuthorized: Boolean(provider) && authority.providerGrants.includes(provider),
+    contractsCompatible: Boolean(contractsPin) && authority.contractsPin === contractsPin,
+    pinnedAuthorityEpoch: authority.observedEpoch,
+  };
+}

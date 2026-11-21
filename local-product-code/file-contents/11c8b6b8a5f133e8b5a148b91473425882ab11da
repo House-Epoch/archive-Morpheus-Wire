@@ -1,0 +1,22 @@
+package com.storyatom.api
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class HtmlEscapingTest {
+    @Test
+    fun `html text escapes all markup-significant characters`() {
+        assertEquals(
+            "&amp;&lt;&gt;&quot;&#39; plain",
+            escapeHtmlText("&<>\"' plain"),
+        )
+    }
+
+    @Test
+    fun `script-shaped job data is rendered as text`() {
+        assertEquals(
+            "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;",
+            escapeHtmlText("<script>alert(\"x\")</script>"),
+        )
+    }
+}

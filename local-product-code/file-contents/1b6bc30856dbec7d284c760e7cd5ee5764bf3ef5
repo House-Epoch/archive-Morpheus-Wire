@@ -1,0 +1,744 @@
+package com.storyatom.agents
+
+import com.storyatom.db.AgentRunStore
+import com.storyatom.db.RepairScope
+import com.storyatom.db.RepairStatus
+import com.storyatom.db.RepairStore
+import com.storyatom.domain.CreativeFreedom
+import com.storyatom.llm.CallTokenUsage
+import com.storyatom.llm.LlmHttpException
+import com.storyatom.llm.LlmResult
+import com.storyatom.llm.StructuredLlmClient
+import com.storyatom.llm.TokenCalculator
+import com.storyatom.recovery.JsonPath
+import com.storyatom.recovery.JsonPathSegment
+import com.storyatom.recovery.PartialJsonSalvager
+import com.storyatom.recovery.extractSourceGridSlice
+import com.storyatom.recovery.extractUpstreamGraphContext
+import com.storyatom.recovery.findOwningNode
+import com.storyatom.recovery.getAt
+import com.storyatom.recovery.normalizeValidatorJsonPath
+import com.storyatom.recovery.parseKotlinxJsonPath
+import com.storyatom.recovery.removeAt
+import com.storyatom.recovery.setAt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.slf4j.LoggerFactory
+import java.util.UUID
+
+data class AppliedRepair(
+    val repairId: UUID?,
+    val scope: RepairScope,
+    val nodeKey: String?,
+    val fieldPath: String,
+    val agentRunId: UUID?,
+)
+
+data class AgentOutcome<T>(
+    val value: T,
+    val usage: CallTokenUsage,
+    val repairs: List<AppliedRepair> = emptyList(),
+    /** True when complete nodes were salvaged from a truncated envelope. */
+    val partial: Boolean = false,
+    val acceptedNodeKeys: List<String> = emptyList(),
+    val pendingRepairIds: List<UUID> = emptyList(),
+)
+
+/**
+ * Executes one phase response, then repairs only the smallest invalid JSON path.
+ *
+ * Valid sibling fields and nodes are never regenerated. A syntactically
+ * truncated envelope is reduced to fully closed nodes and returned as partial;
+ * the orchestrator can persist those nodes before requesting a continuation.
+ */
+class AgentRunner(
+    private val grok: StructuredLlmClient,
+    private val runs: AgentRunStore,
+    private val json: Json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true },
+    private val maxAttempts: Int = 12,
+    private val retryDelayMs: Long = 500,
+    private val repairRepository: RepairStore? = null,
+    /** Optional role routing; roles absent here continue to use the primary client. */
+    private val clientsByRole: Map<String, StructuredLlmClient> = emptyMap(),
+) {
+    private val log = LoggerFactory.getLogger(AgentRunner::class.java)
+
+    init {
+        require(maxAttempts in 1..50) { "maxAttempts must be between 1 and 50" }
+        require(retryDelayMs >= 0) { "retryDelayMs must be non-negative" }
+    }
+
+    suspend fun <T> run(
+        jobId: UUID,
+        role: String,
+        wave: String,
+        rolePrompt: String,
+        sourceGrid: String,
+        deserializer: DeserializationStrategy<T>,
+        contextBlock: String = "",
+        maxTokens: Int? = null,
+        temperature: Double? = null,
+        freedom: CreativeFreedom = CreativeFreedom.STRICT,
+        validator: (T) -> List<String> = { emptyList() },
+    ): AgentOutcome<T> {
+        val system = buildString {
+            appendLine(AgentPrompts.systemPreamble(freedom))
+            appendLine()
+            PromptCatalog.load(role)?.let {
+                appendLine("## EXTERNAL ROLE CONTRACT")
+                appendLine(it.trim())
+                appendLine()
+            }
+            appendLine(rolePrompt.trimIndent())
+        }
+        val user = buildString {
+            if (contextBlock.isNotBlank()) {
+                appendLine("## GRAPH / AGENT CONTEXT")
+                appendLine(contextBlock)
+                appendLine()
+            }
+            appendLine("## SOURCE GRID")
+            appendLine(sourceGrid)
+            appendLine()
+            appendLine("Return the JSON object now.")
+        }
+        val effectiveTemp = temperature ?: CreativeFreedom.TEMPERATURE
+        val provider = clientFor(role)
+        val effectiveMaxTokens = maxTokens ?: provider.defaultMaxTokens
+        val primary = invokePrimary(
+            jobId = jobId,
+            role = role,
+            wave = wave,
+            system = system,
+            user = user,
+            temperature = effectiveTemp,
+            maxTokens = effectiveMaxTokens,
+            freedom = freedom,
+        )
+
+        var partial = primary.result.finishReason.equals("length", ignoreCase = true)
+        var acceptedNodeKeys = emptyList<String>()
+        var working: JsonElement = try {
+            json.parseToJsonElement(primary.result.content)
+        } catch (parseFailure: Exception) {
+            val salvage = PartialJsonSalvager.salvage(role, primary.result.content)
+            if (salvage == null) {
+                val error = conciseError(parseFailure)
+                runs.rejectOutput(primary.runId, null, primary.usage, error)
+                throw OutputContractException(
+                    "$role output could not be isolated into valid nodes; no phase rerun was attempted: $error",
+                    parseFailure,
+                )
+            }
+            partial = true
+            acceptedNodeKeys = salvage.acceptedNodeKeys
+            log.warn(
+                "structured.output.salvaged role={} wave={} accepted_nodes={} collections={}",
+                role, wave, acceptedNodeKeys.size, salvage.collectionKeys,
+            )
+            salvage.envelope
+        }
+
+        val applied = mutableListOf<AppliedRepair>()
+        val pendingRepairIds = mutableListOf<UUID>()
+        val provisionalRepairs = mutableListOf<RepairResult>()
+        var decoded: T? = null
+        var repairCount = 0
+        var contractValidated = false
+        try {
+            while (decoded == null) {
+                val candidate = try {
+                    json.decodeFromJsonElement(deserializer, working)
+                } catch (decodeFailure: Exception) {
+                    val parsedPath = runCatching { parseKotlinxJsonPath(decodeFailure.message.orEmpty()) }
+                        .getOrElse {
+                            rejectPrimary(
+                                primary,
+                                "$role decode failure did not identify a repairable field path",
+                                decodeFailure,
+                            )
+                        }
+                    val issue = conciseError(decodeFailure)
+                    val targetPath = chooseSmallestTarget(working, parsedPath, issue)
+                    rejectInvalidRepairs(provisionalRepairs, targetPath, issue)
+                    if (repairCount >= maxAttempts) {
+                        rejectPrimary(primary, "$role exceeded $maxAttempts targeted repairs", decodeFailure)
+                    }
+                    val repaired = try {
+                        repairTarget(
+                            jobId = jobId,
+                            role = role,
+                            wave = wave,
+                            rolePrompt = rolePrompt,
+                            sourceGrid = sourceGrid,
+                            graphContext = contextBlock,
+                            tree = working,
+                            path = targetPath,
+                            validationError = issue,
+                            maxTokens = effectiveMaxTokens,
+                        )
+                    } catch (repairFailure: TargetedRepairException) {
+                        val degraded = degradeSmallestTarget(working, targetPath)
+                        val accepted = runCatching { json.decodeFromJsonElement(deserializer, degraded) }.getOrNull()
+                        if (accepted == null) {
+                            rejectPrimary(primary, repairFailure.message.orEmpty(), repairFailure)
+                        }
+                        working = degraded
+                        decoded = accepted
+                        partial = true
+                        repairFailure.repairId?.let(pendingRepairIds::add)
+                        log.warn(
+                            "structured.output.degraded role={} wave={} path={} pending_repair={}",
+                            role, wave, targetPath, repairFailure.repairId,
+                        )
+                        continue
+                    }
+                    working = working.setAt(targetPath, repaired.replacement)
+                    provisionalRepairs += repaired
+                    repairCount++
+                    continue
+                }
+
+                val violations = validator(candidate).map(String::trim).filter(String::isNotBlank)
+                if (violations.isEmpty()) {
+                    decoded = candidate
+                    contractValidated = true
+                    break
+                }
+                val violation = violations.first()
+                val parsedPath = runCatching { normalizeValidatorJsonPath(violation) }
+                    .getOrElse {
+                        rejectPrimary(
+                            primary,
+                            "$role semantic violation did not identify a repairable path: $violation",
+                            it,
+                        )
+                    }
+                val targetPath = chooseSmallestTarget(working, parsedPath, violation)
+                rejectInvalidRepairs(provisionalRepairs, targetPath, violation)
+                if (repairCount >= maxAttempts) {
+                    rejectPrimary(
+                        primary,
+                        "$role exceeded $maxAttempts targeted repairs; next=$violation",
+                        OutputContractException(violation),
+                    )
+                }
+                val repaired = try {
+                    repairTarget(
+                        jobId = jobId,
+                        role = role,
+                        wave = wave,
+                        rolePrompt = rolePrompt,
+                        sourceGrid = sourceGrid,
+                        graphContext = contextBlock,
+                        tree = working,
+                        path = targetPath,
+                        validationError = violation,
+                        maxTokens = effectiveMaxTokens,
+                    )
+                } catch (repairFailure: TargetedRepairException) {
+                    val degraded = degradeSmallestTarget(working, targetPath)
+                    val accepted = runCatching { json.decodeFromJsonElement(deserializer, degraded) }.getOrNull()
+                    if (accepted == null) {
+                        rejectPrimary(primary, repairFailure.message.orEmpty(), repairFailure)
+                    }
+                    working = degraded
+                    decoded = accepted
+                    partial = true
+                    repairFailure.repairId?.let(pendingRepairIds::add)
+                    log.warn(
+                        "structured.output.degraded role={} wave={} path={} pending_repair={}",
+                        role, wave, targetPath, repairFailure.repairId,
+                    )
+                    continue
+                }
+                working = working.setAt(targetPath, repaired.replacement)
+                provisionalRepairs += repaired
+                repairCount++
+            }
+
+            val acceptedValue = requireNotNull(decoded)
+            val acceptedObject = working as? JsonObject
+                ?: rejectPrimary(
+                    primary,
+                    "$role top-level output must remain a JSON object",
+                    OutputContractException("top-level output was ${working::class.simpleName}"),
+                )
+
+            if (contractValidated) {
+                while (provisionalRepairs.isNotEmpty()) {
+                    val repair = provisionalRepairs.first()
+                    commitRepair(repair)
+                    applied += repair.applied
+                    provisionalRepairs.removeAt(0)
+                }
+            } else {
+                provisionalRepairs.forEach { repair ->
+                    repair.applied.repairId?.let(pendingRepairIds::add)
+                    discardRepair(repair, "Phase ended before the patched candidate passed full validation")
+                }
+                provisionalRepairs.clear()
+            }
+
+            runs.succeed(primary.runId, acceptedObject, primary.usage, nodesWritten = 0)
+            log.info(primary.usage.logLine())
+            return AgentOutcome(
+                value = acceptedValue,
+                usage = primary.usage,
+                repairs = applied,
+                partial = partial,
+                acceptedNodeKeys = acceptedNodeKeys.ifEmpty { collectNodeKeys(working) },
+                pendingRepairIds = pendingRepairIds.distinct(),
+            )
+        } catch (cancelled: CancellationException) {
+            discardOutstandingRepairs(provisionalRepairs, "cancelled")
+            runs.fail(primary.runId, "cancelled")
+            throw cancelled
+        } catch (failure: Exception) {
+            discardOutstandingRepairs(
+                provisionalRepairs,
+                "Phase did not reach a contract-valid result: ${conciseError(failure)}",
+            )
+            if (failure !is PrimaryOutputRejectedException) {
+                runs.rejectOutput(
+                    primary.runId,
+                    runCatching { json.parseToJsonElement(primary.result.content) as? JsonObject }.getOrNull(),
+                    primary.usage,
+                    conciseError(failure),
+                )
+            }
+            throw failure
+        }
+    }
+
+    fun markNodesWritten(usage: CallTokenUsage, count: Int) {
+        runs.setNodesWritten(usage.agentRunId, count)
+    }
+
+    private suspend fun invokePrimary(
+        jobId: UUID,
+        role: String,
+        wave: String,
+        system: String,
+        user: String,
+        temperature: Double,
+        maxTokens: Int,
+        freedom: CreativeFreedom,
+    ): PrimaryCall {
+        val inputEst = TokenCalculator.countMessages(system, user)
+        var lastFailure: Exception? = null
+        for (transportAttempt in 1..2) {
+            val attemptWave = if (transportAttempt == 1) wave else "$wave:transport_retry_$transportAttempt"
+            val runId = runs.start(
+                jobId = jobId,
+                role = role,
+                wave = attemptWave,
+                model = clientFor(role).model,
+                request = buildJsonObject {
+                    put("role", role)
+                    put("wave", attemptWave)
+                    put("operation", "phase_generation")
+                    put("transport_attempt", transportAttempt)
+                    put("user_chars", user.length)
+                    put("input_tokens_est", inputEst)
+                    put("calculator", TokenCalculator.NAME)
+                    put("creative_freedom", freedom.db())
+                    put("temperature", temperature)
+                    put("max_tokens", maxTokens)
+                },
+            )
+            try {
+                val result = clientFor(role).chatJson(system, user, temperature = temperature, maxTokens = maxTokens)
+                return PrimaryCall(runId, result, usageFor(result, role, attemptWave, runId, inputEst))
+            } catch (e: CancellationException) {
+                runs.fail(runId, "cancelled")
+                throw e
+            } catch (e: Exception) {
+                lastFailure = e
+                runs.fail(runId, conciseError(e))
+                val retryable = e !is LlmHttpException || e.statusCode == 408 || e.statusCode == 429 ||
+                    e.statusCode >= 500
+                if (!retryable || transportAttempt == 2) throw e
+                if (retryDelayMs > 0) delay(retryDelayMs * transportAttempt)
+            }
+        }
+        throw requireNotNull(lastFailure)
+    }
+
+    private suspend fun repairTarget(
+        jobId: UUID,
+        role: String,
+        wave: String,
+        rolePrompt: String,
+        sourceGrid: String,
+        graphContext: String,
+        tree: JsonElement,
+        path: JsonPath,
+        validationError: String,
+        maxTokens: Int,
+    ): RepairResult {
+        val owningNode = tree.findOwningNode(path)
+        val targetValue = tree.getAt(path)
+        val nodeKey = owningNode?.id
+        val leafIsProperty = path.segments.lastOrNull() is JsonPathSegment.Property
+        val scope = if (
+            leafIsProperty && path != owningNode?.path && targetValue !is JsonObject && targetValue !is JsonArray
+        ) {
+            RepairScope.FIELD
+        } else {
+            RepairScope.NODE
+        }
+        val record = repairRepository?.enqueue(
+            jobId = jobId,
+            phase = wave,
+            scope = scope,
+            validationError = validationError,
+            originalJson = targetValue ?: owningNode?.value,
+            nodeKey = nodeKey,
+            fieldPath = path.toString(),
+        )
+        if (record?.status == RepairStatus.COMPLETED && record.replacementJson != null) {
+            return RepairResult(
+                replacement = record.replacementJson,
+                applied = AppliedRepair(record.id, scope, nodeKey, path.toString(), record.agentRunId),
+                path = path,
+                response = null,
+                usage = null,
+                cached = true,
+            )
+        }
+
+        val sourceSlice = extractSourceGridSlice(sourceGrid, owningNode?.value, targetValue)
+        val graphSlice = extractUpstreamGraphContext(
+            graphContext,
+            owningNode?.value,
+            targetValue,
+            additionalNodeIds = roleRootContextIds(role),
+        )
+        val repairSystem = buildString {
+            appendLine("You are a surgical Story Atom repair agent for $role.")
+            appendLine("Repair exactly ONE ${scope.db()} target. Do not regenerate its phase or any sibling node.")
+            appendLine("Return JSON only as {\"value\": <replacement for the exact target path>}.")
+            appendLine("Preserve every established id and all facts outside the target.")
+        }
+        val repairUser = buildString {
+            appendLine("## TARGET")
+            appendLine("phase=$wave scope=${scope.db()} node=${nodeKey ?: "(root)"} path=$path")
+            appendLine("validation_error=$validationError")
+            appendLine()
+            appendLine("## CURRENT TARGET VALUE")
+            appendLine(targetValue?.toString() ?: "(missing)")
+            owningNode?.let {
+                appendLine()
+                appendLine("## OWNING NODE (only this node may be edited)")
+                appendLine(abbreviate(it.value.toString(), 80_000))
+            }
+            if (graphSlice.text.isNotBlank()) {
+                appendLine()
+                appendLine("## UPSTREAM GRAPH TREE SLICE")
+                appendLine(graphSlice.text)
+            }
+            sourceSlice?.let {
+                appendLine()
+                appendLine("## REFERENCED SOURCE SLICE")
+                appendLine(it.text)
+            }
+            appendLine()
+            appendLine("## FIELD/NODE CONTRACT EXCERPT")
+            appendLine(rolePrompt.take(24_000))
+            appendLine()
+            appendLine("Return {\"value\": ...} for $path only.")
+        }
+        val inputEst = TokenCalculator.countMessages(repairSystem, repairUser)
+        val repairWave = "$wave:targeted:${scope.db()}:${pathSlug(path)}"
+        val repairRunId = runs.start(
+            jobId = jobId,
+            role = "${role}_REPAIR",
+            wave = repairWave,
+            model = clientFor(role).model,
+            request = buildJsonObject {
+                put("role", role)
+                put("wave", repairWave)
+                put("operation", "targeted_repair")
+                put("scope", scope.db())
+                put("node_key", nodeKey ?: "")
+                put("field_path", path.toString())
+                put("input_tokens_est", inputEst)
+            },
+        )
+        if (record != null && repairRepository?.markRunning(record.id, repairRunId) == null) {
+            runs.fail(repairRunId, "repair record is not claimable")
+            throw TargetedRepairException(
+                record.id,
+                "Repair ${record.id} is already running and cannot be duplicated",
+            )
+        }
+
+        var providerResult: LlmResult? = null
+        try {
+            val result = clientFor(role).chatJson(
+                repairSystem,
+                repairUser,
+                temperature = 0.1,
+                maxTokens = maxTokens.coerceAtMost(if (scope == RepairScope.FIELD) 8_192 else 32_768),
+            )
+            providerResult = result
+            if (result.finishReason.equals("length", ignoreCase = true)) {
+                throw OutputContractException("Targeted repair was truncated")
+            }
+            val response = json.parseToJsonElement(result.content).jsonObject
+            val replacement = response["value"]
+                ?: throw OutputContractException("Targeted repair response is missing 'value'")
+            if (scope == RepairScope.NODE && owningNode != null) {
+                val replacementId = (replacement as? JsonObject)?.get("id")
+                    ?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+                require(replacementId == owningNode.id) {
+                    "Node repair must preserve id '${owningNode.id}', got '$replacementId'"
+                }
+            }
+            val usage = usageFor(result, "${role}_REPAIR", repairWave, repairRunId, inputEst)
+            return RepairResult(
+                replacement = replacement,
+                applied = AppliedRepair(record?.id, scope, nodeKey, path.toString(), repairRunId),
+                path = path,
+                response = response,
+                usage = usage,
+                cached = false,
+            )
+        } catch (e: CancellationException) {
+            runs.fail(repairRunId, "cancelled")
+            record?.let { repairRepository?.fail(it.id, "cancelled", repairRunId) }
+            throw e
+        } catch (e: Exception) {
+            val concise = conciseError(e)
+            val completedResult = providerResult
+            if (completedResult == null) {
+                runs.fail(repairRunId, concise)
+            } else {
+                val usage = usageFor(completedResult, "${role}_REPAIR", repairWave, repairRunId, inputEst)
+                val response = runCatching {
+                    json.parseToJsonElement(completedResult.content) as? JsonObject
+                }.getOrNull()
+                runs.rejectOutput(repairRunId, response, usage, concise)
+            }
+            record?.let { repairRepository?.fail(it.id, concise, repairRunId) }
+            throw TargetedRepairException(
+                repairId = record?.id,
+                message =
+                "Targeted ${scope.db()} repair failed for ${nodeKey ?: "root"} at $path: $concise",
+                cause = e,
+            )
+        }
+    }
+
+    private fun clientFor(role: String): StructuredLlmClient =
+        clientsByRole[role.uppercase()] ?: clientsByRole[role] ?: grok
+
+    /** Reject only candidates that could have caused the next failure; unrelated surgical patches stay provisional. */
+    private fun rejectInvalidRepairs(
+        provisional: MutableList<RepairResult>,
+        failingPath: JsonPath,
+        validationError: String,
+    ) {
+        val invalid = provisional.filter { pathsOverlap(it.path, failingPath) }
+        invalid.forEach { repair ->
+            discardRepair(
+                repair,
+                "Patched candidate at ${repair.path} failed validation at $failingPath: $validationError",
+            )
+            provisional.remove(repair)
+        }
+    }
+
+    /** The full patched phase is the commit boundary for both the run and durable cached replacement. */
+    private fun commitRepair(repair: RepairResult) {
+        if (repair.cached) return
+        val runId = requireNotNull(repair.applied.agentRunId) { "Generated repair is missing its agent run id" }
+        val response = requireNotNull(repair.response) { "Generated repair is missing its provider response" }
+        val usage = requireNotNull(repair.usage) { "Generated repair is missing its token usage" }
+        val repairId = repair.applied.repairId
+        if (repairRepository != null && repairId != null) {
+            val completed = repairRepository.complete(repairId, repair.replacement, runId)
+            if (completed == null) {
+                throw OutputContractException("Repair $repairId could not be committed after validation")
+            }
+        }
+        runs.succeed(runId, response, usage, nodesWritten = 0)
+    }
+
+    /**
+     * A generated candidate is failed while it is RUNNING. A cached candidate is explicitly invalidated,
+     * ensuring the same bad replacement cannot be returned forever by the completed-record shortcut.
+     */
+    private fun discardRepair(repair: RepairResult, reason: String) {
+        val concise = reason.take(8_000)
+        val repairId = repair.applied.repairId
+        if (repair.cached) {
+            if (repairRepository != null && repairId != null && repairRepository.invalidate(repairId, concise) == null) {
+                throw OutputContractException("Cached repair $repairId could not be invalidated")
+            }
+            return
+        }
+
+        val runId = requireNotNull(repair.applied.agentRunId) { "Generated repair is missing its agent run id" }
+        val response = requireNotNull(repair.response) { "Generated repair is missing its provider response" }
+        val usage = requireNotNull(repair.usage) { "Generated repair is missing its token usage" }
+        runs.rejectOutput(runId, response, usage, concise)
+        if (repairRepository != null && repairId != null && repairRepository.fail(repairId, concise, runId) == null) {
+            throw OutputContractException("Repair $repairId could not transition to failed")
+        }
+    }
+
+    private fun discardOutstandingRepairs(provisional: MutableList<RepairResult>, reason: String) {
+        provisional.toList().forEach { repair ->
+            runCatching { discardRepair(repair, reason) }
+                .onFailure { failure ->
+                    log.error(
+                        "repair.cleanup.failed repair={} path={} error={}",
+                        repair.applied.repairId, repair.path, conciseError(failure),
+                    )
+                }
+            provisional.remove(repair)
+        }
+    }
+
+    private fun pathsOverlap(first: JsonPath, second: JsonPath): Boolean {
+        val commonSize = minOf(first.segments.size, second.segments.size)
+        return first.segments.take(commonSize) == second.segments.take(commonSize)
+    }
+
+    private fun roleRootContextIds(role: String): Set<String> = when (role.trim().uppercase()) {
+        "CAST", "PROP", "LOCATION", "STORY" -> setOf("world_main")
+        "SCENE", "BEAT" -> setOf("world_main", "story_main")
+        else -> emptySet()
+    }
+
+    private fun degradeSmallestTarget(tree: JsonElement, path: JsonPath): JsonElement {
+        val owner = tree.findOwningNode(path)
+        val targetExists = tree.getAt(path) != null
+        if (targetExists && !path.isRoot) {
+            runCatching { tree.removeAt(path) }.getOrNull()?.let { return it }
+        }
+        if (owner != null) return tree.removeAt(owner.path)
+        throw OutputContractException("Cannot preserve siblings because failed target $path is not isolatable")
+    }
+
+    private fun chooseSmallestTarget(tree: JsonElement, path: JsonPath, error: String): JsonPath {
+        val current = tree.getAt(path)
+        if (current !is JsonArray) return path
+        val referencedId = Regex("'([^']+)'").find(error)?.groupValues?.getOrNull(1)
+        val matchingIndex = referencedId?.let { id ->
+            current.indexOfLast { element ->
+                (element as? JsonObject)?.get("id")?.let {
+                    runCatching { it.jsonPrimitive.content == id }.getOrDefault(false)
+                } ?: false
+            }
+        } ?: -1
+        val index = matchingIndex.takeIf { it >= 0 } ?: current.lastIndex
+        return if (index >= 0) JsonPath(path.segments + JsonPathSegment.Index(index)) else path
+    }
+
+    private fun collectNodeKeys(tree: JsonElement): List<String> {
+        val out = linkedSetOf<String>()
+        fun visit(element: JsonElement) {
+            when (element) {
+                is JsonObject -> {
+                    element["id"]?.let {
+                        runCatching { it.jsonPrimitive.content }.getOrNull()?.takeIf(String::isNotBlank)?.let(out::add)
+                    }
+                    element.values.forEach(::visit)
+                }
+                is JsonArray -> element.forEach(::visit)
+                else -> Unit
+            }
+        }
+        visit(tree)
+        return out.toList()
+    }
+
+    private fun rejectPrimary(primary: PrimaryCall, message: String, cause: Throwable): Nothing {
+        runs.rejectOutput(
+            primary.runId,
+            runCatching { json.parseToJsonElement(primary.result.content) as? JsonObject }.getOrNull(),
+            primary.usage,
+            message.take(8_000),
+        )
+        throw PrimaryOutputRejectedException(message, cause)
+    }
+
+    private fun usageFor(
+        result: LlmResult,
+        role: String,
+        wave: String,
+        runId: UUID,
+        inputEst: Int,
+    ): CallTokenUsage = CallTokenUsage(
+        model = result.model,
+        agentRole = role,
+        wave = wave,
+        agentRunId = runId,
+        inputTokensApi = result.inputTokens,
+        outputTokensApi = result.outputTokens,
+        inputTokensEst = result.inputTokensEst ?: inputEst,
+        outputTokensEst = result.outputTokensEst ?: TokenCalculator.count(result.content),
+        calculator = TokenCalculator.NAME,
+    )
+
+    private fun conciseError(error: Throwable): String =
+        error.message.orEmpty()
+            .substringBefore("\nJSON input:")
+            .substringBefore("JSON input:")
+            .ifBlank { error::class.simpleName ?: "structured output failure" }
+            .take(2_000)
+
+    private fun pathSlug(path: JsonPath): String = path.toString()
+        .removePrefix("$.")
+        .replace(Regex("[^A-Za-z0-9]+"), "_")
+        .trim('_')
+        .take(120)
+        .ifBlank { "root" }
+
+    private fun abbreviate(value: String, maxChars: Int): String {
+        if (value.length <= maxChars) return value
+        val head = maxChars * 2 / 3
+        val tail = maxChars - head
+        return value.take(head) + "\n... [middle omitted] ...\n" + value.takeLast(tail)
+    }
+
+    private data class PrimaryCall(
+        val runId: UUID,
+        val result: LlmResult,
+        val usage: CallTokenUsage,
+    )
+
+    private data class RepairResult(
+        val replacement: JsonElement,
+        val applied: AppliedRepair,
+        val path: JsonPath,
+        val response: JsonObject?,
+        val usage: CallTokenUsage?,
+        val cached: Boolean,
+    )
+}
+
+open class OutputContractException(message: String, cause: Throwable? = null) :
+    IllegalStateException(message, cause)
+
+private class PrimaryOutputRejectedException(message: String, cause: Throwable? = null) :
+    OutputContractException(message, cause)
+
+class TargetedRepairException(
+    val repairId: UUID?,
+    message: String,
+    cause: Throwable? = null,
+) : OutputContractException(message, cause)

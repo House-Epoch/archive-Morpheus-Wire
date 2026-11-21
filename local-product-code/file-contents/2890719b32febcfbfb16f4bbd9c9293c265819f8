@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// Refresh vendor/morpheus-contracts-<version>.tgz from a committed morpheus-contracts revision,
+// so @morpheus/contracts installs in a clean clone and in the Docker build (no sibling checkout).
+//   node scripts/vendor-contracts.mjs [repoPath=../morpheus-contracts] [rev=HEAD]
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const src = path.resolve(process.argv[2] || path.join(REPO, '..', 'morpheus-contracts'));
+const rev = process.argv[3] || 'HEAD';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'contracts-'));
+try {
+  const tar = execFileSync('git', ['-C', src, 'archive', '--format=tar', rev], { maxBuffer: 1 << 28 });
+  execFileSync('tar', ['-x', '-C', tmp], { input: tar });
+  const out = path.join(REPO, 'vendor');
+  fs.mkdirSync(out, { recursive: true });
+  const name = execFileSync('npm', ['pack', '--pack-destination', out], { cwd: tmp, shell: process.platform === 'win32' }).toString().trim().split('\n').pop();
+  const sha = execFileSync('git', ['-C', src, 'rev-parse', rev]).toString().trim();
+  fs.writeFileSync(path.join(out, 'morpheus-contracts.SOURCE'), `${sha}\n`);
+  console.log(`vendored ${name} from ${src}@${sha}`);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

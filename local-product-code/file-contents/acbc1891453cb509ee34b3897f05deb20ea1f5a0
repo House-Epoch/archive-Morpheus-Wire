@@ -1,0 +1,410 @@
+package com.storyatom.contracts
+
+import com.storyatom.domain.BeatSchema
+import com.storyatom.domain.CastSchema
+import com.storyatom.domain.ExcerptCoord
+import com.storyatom.domain.LocationNode
+import com.storyatom.domain.LocationSchema
+import com.storyatom.domain.PropSchema
+import com.storyatom.domain.SceneSchema
+import com.storyatom.domain.StorySchema
+import com.storyatom.domain.WorldSchema
+
+/**
+ * Pure semantic checks for agent phase output.
+ *
+ * Serialization proves only that a model returned the right JSON shape. These
+ * checks cover the small set of invariants required before an output can be
+ * merged into the graph. Optional known-id sets let callers choose when to
+ * enforce cross-phase references (for example, strict mode versus creative
+ * mode). The validator performs no I/O and returns every violation it finds.
+ */
+object SemanticContractValidator {
+    private val canonicalId = Regex("^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
+    private val locationClassifications = setOf("named", "implied", "cast_contacted")
+
+    fun validateWorld(
+        output: WorldSchema,
+        sourceLineCount: Int? = null,
+    ): List<String> = collect(sourceLineCount) {
+        required("world.world.era", output.world.era)
+        required("world.world.advancements", output.world.advancements)
+
+        uniqueIds("world.world.principles", output.world.principles.map { it.tag })
+        output.world.principles.forEachIndexed { index, principle ->
+            val path = "world.world.principles[$index]"
+            id("$path.tag", principle.tag, "principle_")
+            required("$path.description", principle.description)
+        }
+
+        uniqueIds("world.species", output.species.map { it.id })
+        output.species.forEachIndexed { index, species ->
+            val path = "world.species[$index]"
+            id("$path.id", species.id, "species_")
+            required("$path.name", species.name.ifBlank { species.enum })
+            required("$path.description", species.description)
+            required("$path.anatomy", species.anatomy)
+            excerpt("$path.source_excerpt", species.source_excerpt, sourceLineCount)
+        }
+        uniqueIds("world.factions", output.factions.map { it.id })
+        output.factions.forEachIndexed { index, faction ->
+            val path = "world.factions[$index]"
+            id("$path.id", faction.id, "faction_")
+            required("$path.name", faction.name)
+            required("$path.description", faction.description)
+            excerpt("$path.source_excerpt", faction.source_excerpt, sourceLineCount)
+        }
+
+        validateLocations("world.locations", output.locations, sourceLineCount, requireAny = false)
+        nonBlankItems("world.assumptions", output.assumptions)
+    }
+
+    /** Empty cast is valid for stories without an on-screen character. */
+    fun validateCast(
+        output: CastSchema,
+        sourceLineCount: Int? = null,
+    ): List<String> = collect(sourceLineCount) {
+        uniqueIds("cast.cast", output.cast.map { it.id })
+        output.cast.forEachIndexed { index, member ->
+            val path = "cast.cast[$index]"
+            id("$path.id", member.id, "cast_")
+            required("$path.name", member.name)
+            required("$path.tier", member.tier)
+            required("$path.genotype.gender", member.genotype.gender)
+            required("$path.genotype.hair_color", member.genotype.hair_color)
+            required("$path.genotype.eye_color", member.genotype.eye_color)
+            required("$path.genotype.species.type", member.genotype.species.type)
+            required("$path.genotype.species.description", member.genotype.species.description)
+            required("$path.age", member.age)
+            required("$path.phenotype.hair_length", member.phenotype.hair_length)
+            required("$path.phenotype.height", member.phenotype.height)
+            required("$path.phenotype.stature", member.phenotype.stature)
+            required("$path.psychology", member.psychology)
+            required("$path.voice", member.voice)
+            nonBlankItems("$path.relationships", member.relationships)
+            excerpt("$path.source_excerpt", member.source_excerpt, sourceLineCount)
+
+            if (member.states.isEmpty()) violation("$path.states: must contain at least one state")
+            uniqueIds("$path.states", member.states.map { it.tag })
+            member.states.forEachIndexed { stateIndex, state ->
+                val statePath = "$path.states[$stateIndex]"
+                id("$statePath.tag", state.tag, "state_")
+                required("$statePath.trigger", state.trigger)
+                required("$statePath.wardrobe.top", state.wardrobe.top)
+                required("$statePath.wardrobe.bottom", state.wardrobe.bottom)
+                required("$statePath.wardrobe.footwear", state.wardrobe.footwear)
+                required("$statePath.wardrobe.hair_style", state.wardrobe.hair_style)
+                nonBlankItems("$statePath.wardrobe.accessories", state.wardrobe.accessories)
+            }
+        }
+        nonBlankItems("cast.assumptions", output.assumptions)
+    }
+
+    /** Empty props are valid when nothing functions as a story prop. */
+    fun validateProp(
+        output: PropSchema,
+        sourceLineCount: Int? = null,
+    ): List<String> = collect(sourceLineCount) {
+        uniqueIds("prop.props", output.props.map { it.id })
+        output.props.forEachIndexed { index, prop ->
+            val path = "prop.props[$index]"
+            id("$path.id", prop.id, "prop_")
+            required("$path.name", prop.name)
+            required("$path.appearance", prop.appearance)
+            required("$path.function", prop.function)
+            excerpt("$path.source_excerpt", prop.source_excerpt, sourceLineCount)
+
+            uniqueIds("$path.states", prop.states.map { it.tag })
+            prop.states.forEachIndexed { stateIndex, state ->
+                val statePath = "$path.states[$stateIndex]"
+                id("$statePath.tag", state.tag, "state_")
+                required("$statePath.appearance_delta", state.appearance_delta)
+                required("$statePath.trigger", state.trigger)
+            }
+        }
+        nonBlankItems("prop.assumptions", output.assumptions)
+    }
+
+    fun validateLocation(
+        output: LocationSchema,
+        sourceLineCount: Int? = null,
+    ): List<String> = collect(sourceLineCount) {
+        validateLocations("location.locations", output.locations, sourceLineCount, requireAny = true)
+        nonBlankItems("location.assumptions", output.assumptions)
+    }
+
+    fun validateStory(
+        output: StorySchema,
+        sourceLineCount: Int? = null,
+    ): List<String> = collect(sourceLineCount) {
+        required("story.synopsis_or_logline", output.synopsis.ifBlank { output.logline })
+        if (output.key_events.isEmpty()) violation("story.key_events: must contain at least one event")
+        uniqueIds("story.key_events", output.key_events.map { it.id })
+        output.key_events.forEachIndexed { index, event ->
+            val path = "story.key_events[$index]"
+            id("$path.id", event.id, "evt_")
+            required("$path.summary", event.summary)
+            excerpt("$path.source_excerpt", event.source_excerpt, sourceLineCount)
+        }
+
+        val eventIds = output.key_events.map { it.id }.filter { it.isNotBlank() }.toSet()
+        uniqueIds("story.narratives", output.narratives.map { it.id })
+        output.narratives.forEachIndexed { index, narrative ->
+            val path = "story.narratives[$index]"
+            id("$path.id", narrative.id, "nar_")
+            required("$path.description", narrative.description)
+            if (narrative.events.isEmpty()) violation("$path.events: must contain at least one event id")
+            references("$path.events", narrative.events, "evt_", eventIds)
+            nonBlankItems("$path.cast", narrative.cast)
+            nonBlankItems("$path.props", narrative.props)
+            nonBlankItems("$path.locations", narrative.locations)
+            nonBlankItems("$path.factions", narrative.factions)
+        }
+        output.dialogue.forEachIndexed { index, line ->
+            val path = "story.dialogue[$index]"
+            id("$path.speaker", line.speaker, "cast_")
+            required("$path.text", line.text)
+            excerpt("$path.excerpt", line.excerpt, sourceLineCount)
+        }
+        nonBlankItems("story.assumptions", output.assumptions)
+    }
+
+    fun validateScene(
+        output: SceneSchema,
+        sourceLineCount: Int? = null,
+        knownCastIds: Set<String> = emptySet(),
+        knownLocationIds: Set<String> = emptySet(),
+        knownPropIds: Set<String> = emptySet(),
+        knownNarrativeIds: Set<String> = emptySet(),
+    ): List<String> = collect(sourceLineCount) {
+        if (output.scenes.isEmpty()) violation("scene.scenes: must contain at least one scene")
+        uniqueIds("scene.scenes", output.scenes.map { it.id })
+        uniqueNumbers("scene.scenes.number", output.scenes.map { it.number })
+
+        output.scenes.forEachIndexed { index, scene ->
+            val path = "scene.scenes[$index]"
+            id("$path.id", scene.id, "scene_")
+            expectedOrder("$path.number", scene.number, index + 1)
+            required("$path.title", scene.title)
+            required("$path.start", scene.start)
+            if (scene.event_points.isEmpty()) violation("$path.event_points: must contain at least one event")
+            nonBlankItems("$path.event_points", scene.event_points)
+            required("$path.end_fulfillment", scene.end_fulfillment)
+
+            references("$path.cast_present", scene.cast_present, "cast_", knownCastIds)
+            if (scene.locations.isEmpty()) violation("$path.locations: must contain at least one location id")
+            references("$path.locations", scene.locations, "loc_", knownLocationIds)
+            references("$path.props_present", scene.props_present, "prop_", knownPropIds)
+
+            scene.narrative?.let { narrativeId ->
+                id("$path.narrative", narrativeId, "nar_")
+                if (narrativeId.isNotBlank() && narrativeId !in knownNarrativeIds) {
+                    violation("$path.narrative: unknown id '$narrativeId'")
+                }
+            }
+
+            scene.dialogue.forEachIndexed { dialogueIndex, dialogue ->
+                val dialoguePath = "$path.dialogue[$dialogueIndex]"
+                id("$dialoguePath.speaker", dialogue.speaker, "cast_")
+                if (dialogue.speaker.isNotBlank() && dialogue.speaker !in knownCastIds) {
+                    violation("$dialoguePath.speaker: unknown id '${dialogue.speaker}'")
+                }
+                excerpt("$dialoguePath.excerpt", dialogue.excerpt, sourceLineCount)
+            }
+        }
+        nonBlankItems("scene.assumptions", output.assumptions)
+    }
+
+    fun validateBeat(
+        output: BeatSchema,
+        sourceLineCount: Int? = null,
+        expectedParentSceneId: String? = null,
+        knownSceneIds: Set<String> = emptySet(),
+        knownCastIds: Set<String> = emptySet(),
+        knownLocationIds: Set<String> = emptySet(),
+    ): List<String> = collect(sourceLineCount) {
+        if (output.beats.isEmpty()) violation("beat.beats: must contain at least one beat")
+        uniqueIds("beat.beats", output.beats.map { it.id })
+        uniqueNumbers("beat.beats.order", output.beats.map { it.order })
+
+        val parents = output.beats.map { it.parent_scene_id.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (expectedParentSceneId == null && parents.size > 1) {
+            violation("beat.beats.parent_scene_id: expected one shared parent, found ${parents.sorted().joinToString()}")
+        }
+
+        output.beats.forEachIndexed { index, beat ->
+            val path = "beat.beats[$index]"
+            id("$path.id", beat.id, "beat_")
+            id("$path.parent_scene_id", beat.parent_scene_id, "scene_")
+            expectedParentSceneId?.let { expected ->
+                if (beat.parent_scene_id != expected) {
+                    violation("$path.parent_scene_id: expected '$expected', got '${beat.parent_scene_id}'")
+                }
+            }
+            if (beat.parent_scene_id.isNotBlank() && beat.parent_scene_id !in knownSceneIds) {
+                violation("$path.parent_scene_id: unknown id '${beat.parent_scene_id}'")
+            }
+            if (beat.parent_scene_id.isNotBlank() && !beat.id.startsWith("beat_${beat.parent_scene_id}_")) {
+                violation("$path.id: must be namespaced as 'beat_${beat.parent_scene_id}_*'")
+            }
+
+            expectedOrder("$path.order", beat.order, index + 1)
+            id("$path.location_3d", beat.location_3d, "loc_")
+            if (beat.location_3d.isNotBlank() && beat.location_3d !in knownLocationIds) {
+                violation("$path.location_3d: unknown id '${beat.location_3d}'")
+            }
+            required("$path.initial_setting", beat.initial_setting)
+            required("$path.resolving_action", beat.resolving_action)
+            if (beat.act_lines.isEmpty()) violation("$path.act_lines: must contain at least one staging line")
+            nonBlankItems("$path.act_lines", beat.act_lines)
+
+            uniqueIds("$path.performances", beat.performances.map { it.cast_id })
+            beat.performances.forEachIndexed { performanceIndex, performance ->
+                val performancePath = "$path.performances[$performanceIndex]"
+                id("$performancePath.cast_id", performance.cast_id, "cast_")
+                if (performance.cast_id.isNotBlank() && performance.cast_id !in knownCastIds) {
+                    violation("$performancePath.cast_id: unknown id '${performance.cast_id}'")
+                }
+                required("$performancePath.expression", performance.expression)
+                required("$performancePath.demeanor", performance.demeanor)
+            }
+
+            beat.dialogue.forEachIndexed { dialogueIndex, dialogue ->
+                val dialoguePath = "$path.dialogue[$dialogueIndex]"
+                id("$dialoguePath.speaker", dialogue.speaker, "cast_")
+                if (dialogue.speaker.isNotBlank() && dialogue.speaker !in knownCastIds) {
+                    violation("$dialoguePath.speaker: unknown id '${dialogue.speaker}'")
+                }
+                excerpt("$dialoguePath.excerpt", dialogue.excerpt, sourceLineCount)
+            }
+        }
+        nonBlankItems("beat.assumptions", output.assumptions)
+    }
+
+    private inline fun collect(
+        sourceLineCount: Int?,
+        block: Violations.() -> Unit,
+    ): List<String> {
+        val violations = Violations(canonicalId, locationClassifications)
+        if (sourceLineCount != null && sourceLineCount <= 0) {
+            violations.violation("source_line_count: must be positive when supplied")
+        }
+        violations.block()
+        return violations.items
+    }
+
+    private class Violations(
+        private val canonicalId: Regex,
+        private val locationClassifications: Set<String>,
+    ) {
+        val items = mutableListOf<String>()
+
+        fun violation(message: String) {
+            items += message
+        }
+
+        fun required(path: String, value: String) {
+            if (value.isBlank()) violation("$path: must not be blank")
+        }
+
+        fun id(path: String, value: String, prefix: String) {
+            if (value.isBlank()) {
+                violation("$path: must not be blank")
+                return
+            }
+            if (!canonicalId.matches(value)) violation("$path: invalid canonical id '$value'")
+            if (!value.startsWith(prefix)) violation("$path: expected prefix '$prefix'")
+        }
+
+        fun expectedOrder(path: String, actual: Int, expected: Int) {
+            if (actual != expected) violation("$path: expected $expected, got $actual")
+        }
+
+        fun uniqueIds(path: String, ids: List<String>) {
+            ids.asSequence()
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .groupingBy { it }
+                .eachCount()
+                .filterValues { it > 1 }
+                .keys
+                .sorted()
+                .forEach { violation("$path: duplicate id '$it'") }
+        }
+
+        fun uniqueNumbers(path: String, values: List<Int>) {
+            values.groupingBy { it }
+                .eachCount()
+                .filterValues { it > 1 }
+                .keys
+                .sorted()
+                .forEach { violation("$path: duplicate value $it") }
+        }
+
+        fun nonBlankItems(path: String, values: List<String>) {
+            values.forEachIndexed { index, value ->
+                if (value.isBlank()) violation("$path[$index]: must not be blank")
+            }
+        }
+
+        fun references(
+            path: String,
+            values: List<String>,
+            prefix: String,
+            knownIds: Set<String>,
+        ) {
+            uniqueIds(path, values)
+            values.forEachIndexed { index, value ->
+                id("$path[$index]", value, prefix)
+                if (value.isNotBlank() && value !in knownIds) {
+                    violation("$path[$index]: unknown id '$value'")
+                }
+            }
+        }
+
+        fun validateLocations(
+            path: String,
+            locations: List<LocationNode>,
+            sourceLineCount: Int?,
+            requireAny: Boolean,
+        ) {
+            if (requireAny && locations.isEmpty()) violation("$path: must contain at least one location")
+            uniqueIds(path, locations.map { it.id })
+            locations.forEachIndexed { index, location ->
+                val itemPath = "$path[$index]"
+                id("$itemPath.id", location.id, "loc_")
+                required("$itemPath.name", location.name)
+                required("$itemPath.classification", location.classification)
+                if (location.classification.isNotBlank() && location.classification !in locationClassifications) {
+                    violation("$itemPath.classification: unsupported value '${location.classification}'")
+                }
+                required("$itemPath.description", location.description)
+                excerpt("$itemPath.source_excerpt", location.source_excerpt, sourceLineCount)
+            }
+        }
+
+        fun excerpt(path: String, coord: ExcerptCoord, sourceLineCount: Int?) {
+            val start = coord.`in`
+            val end = coord.out
+            if (start.size != 2) violation("$path.in: expected [line, indent]")
+            if (end.size != 2) violation("$path.out: expected [line, indent]")
+            if (start.size != 2 || end.size != 2) return
+
+            val (startLine, startIndent) = start
+            val (endLine, endIndent) = end
+            if (startLine < 0 || startIndent < 0) violation("$path.in: values must be non-negative")
+            if (endLine < 0 || endIndent < 0) violation("$path.out: values must be non-negative")
+            if (startLine > endLine || (startLine == endLine && startIndent > endIndent)) {
+                violation("$path: out must not precede in")
+            }
+            if (sourceLineCount != null && sourceLineCount > 0) {
+                if (startLine >= sourceLineCount) {
+                    violation("$path.in: line $startLine outside source bounds 0..${sourceLineCount - 1}")
+                }
+                if (endLine >= sourceLineCount) {
+                    violation("$path.out: line $endLine outside source bounds 0..${sourceLineCount - 1}")
+                }
+            }
+        }
+    }
+}

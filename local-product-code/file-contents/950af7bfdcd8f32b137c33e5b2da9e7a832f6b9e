@@ -1,0 +1,103 @@
+import {PGlite} from '@electric-sql/pglite';
+import {readFile,readdir} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import type postgres from 'postgres';
+import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {DomainError} from './core.js';
+import {closeOperationSpend,reserveProviderSpend} from './spend.js';
+
+const embedded=new PGlite();
+function adapter(client:any):postgres.Sql{
+ const sql:any=(parts:string|TemplateStringsArray|unknown[],...values:any[])=>{
+  if(typeof parts==='string')return {identifier:`"${parts}"`};if(!('raw'in (parts as object)))return {list:parts};
+ const params:any[]=[];let query=String(parts[0]??'');
+  values.forEach((value,index)=>{if(value&&typeof value==='object'&&'identifier'in value)query+=value.identifier;else if(value&&typeof value==='object'&&'list'in value){query+='('+value.list.map((v:unknown)=>{params.push(v);return '$'+params.length;}).join(',')+')';}else{params.push(value);query+='$'+params.length;}query+=parts[index+1]??'';});return client.query(query,params.length?params:undefined).then((r:any)=>r.rows);
+ };sql.json=JSON.stringify;sql.begin=(run:any)=>client.transaction((tx:any)=>run(adapter(tx)));return sql;
+}
+const db=adapter(embedded);
+const user='60000000-0000-4000-8000-000000000001';
+let accountId:string;
+async function one(query:string,params:unknown[]=[]){return (await embedded.query<Record<string,any>>(query,params)).rows[0]!;}
+
+beforeAll(async()=>{
+ await embedded.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);
+ create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+ grant usage on schema auth to authenticated;grant execute on function auth.uid() to authenticated;`);
+ const directory=new URL('../../../supabase/migrations/',import.meta.url);
+ for(const name of(await readdir(directory)).filter(n=>n.endsWith('.sql')).sort())await embedded.exec(await readFile(new URL(name,directory),'utf8'));
+ await embedded.query('insert into auth.users values($1)',[user]);
+ accountId=(await one("insert into accounts(user_id,display_name) values($1,'Spend gate fixture') returning id",[user])).id;
+});
+afterAll(async()=>{await embedded.close();});
+
+async function operation(){
+ const id=randomUUID();
+ await embedded.query("insert into operations(id,account_id,operation_type,idempotency_key,request_hash,status,request_id,input_snapshot) values($1,$2,'spend.unit',$3,repeat('a',64),'queued',gen_random_uuid(),'{}')",[id,accountId,id]);
+ return id;
+}
+
+describe('credit ledger spend gate',()=>{
+ it('holds credit_reservations before any provider call and names credits when the wallet is short',async()=>{
+  const op=await operation();
+  await expect(db.begin(tx=>reserveProviderSpend(tx,accountId,0.5,op,0.5))).rejects.toBeInstanceOf(DomainError);
+  try{await db.begin(tx=>reserveProviderSpend(tx,accountId,0.5,op,0.5));}catch(error){expect((error as DomainError).code).toBe('insufficient_credits');}
+  expect((await one("select count(*)::int as n from mw2_private.provider_calls")).n).toBe(0);
+  expect((await one("select count(*)::int as n from public.credit_reservations where operation_id=$1",[op])).n).toBe(0);
+ });
+ it('reserves credits then the dollar breaker, settles measured actual, and releases on zero-cost failure',async()=>{
+  await embedded.query("insert into ledger_entries(account_id,amount_millicredits,basis,business_event_id) values($1,50000000,'promotion','isolated-spend-gate-credits')",[accountId]);
+  await embedded.query("insert into mw2_private.provider_budgets(account_id,authorized_usd,authorization_note) values($1,0.01,'breaker below job')",[accountId]);
+  const blocked=await operation();
+  try{await db.begin(tx=>reserveProviderSpend(tx,accountId,1,blocked,1));}catch(error){expect((error as DomainError).code).toBe('provider_circuit_breaker');}
+  await embedded.query("update mw2_private.provider_budgets set authorized_usd=25 where account_id=$1",[accountId]);
+  const op=await operation();
+  await db.begin(async tx=>{
+   const priced=await reserveProviderSpend(tx,accountId,1,op,1);
+   expect(priced.customer_millicredits).toBe(120_000);
+   await tx`insert into mw2_private.provider_reservations(operation_id,account_id,held_usd,execution_multiplier) values(${op},${accountId},1,${priced.multiplier})`;
+  });
+  const held=await one("select status,amount_millicredits::text as amount from public.credit_reservations where operation_id=$1",[op]);
+  expect(held.status).toBe('held');
+  expect(held.amount).toBe('120000');
+  expect((await one("select count(*)::int as n from mw2_private.provider_calls where operation_id=$1",[op])).n).toBe(0);
+  await embedded.query("insert into mw2_private.provider_calls(account_id,operation_id,stage,provider,model,request_hash,status,estimated_cost_usd,actual_cost_usd) values($1,$2,'unit','openai','gpt-5.4',repeat('c',64),'completed',0.4,0.4)",[accountId,op]);
+  await embedded.query("update operations set status='succeeded' where id=$1",[op]);
+  const settled=await closeOperationSpend(db,op);
+  expect(settled.state).not.toBe('awaiting_provider_evidence');
+  expect((await one("select status from public.credit_reservations where operation_id=$1",[op])).status).toBe('settled');
+  expect(Number((await one("select sum(amount_millicredits)::text as n from ledger_entries where account_id=$1",[accountId])).n)).toBeLessThan(50_000_000);
+  const failOp=await operation();
+  await db.begin(async tx=>{
+   await reserveProviderSpend(tx,accountId,0.2,failOp,0.2);
+   await tx`insert into mw2_private.provider_reservations(operation_id,account_id,held_usd) values(${failOp},${accountId},0.2)`;
+  });
+  await embedded.query("update operations set status='failed' where id=$1",[failOp]);
+  await closeOperationSpend(db,failOp);
+  expect((await one("select status from public.credit_reservations where operation_id=$1",[failOp])).status).toBe('released');
+ });
+ it('keeps unknown submissions held and never silently releases them',async()=>{
+  const op=await operation();
+  await db.begin(async tx=>{
+   await reserveProviderSpend(tx,accountId,0.3,op,0.3);
+   await tx`insert into mw2_private.provider_reservations(operation_id,account_id,held_usd) values(${op},${accountId},0.3)`;
+  });
+  await embedded.query("insert into mw2_private.provider_calls(account_id,operation_id,stage,provider,model,request_hash,status) values($1,$2,'unknown','openai','gpt-5.4',repeat('d',64),'submission_unknown')",[accountId,op]);
+  const result=await closeOperationSpend(db,op);
+  expect(result.state).toBe('awaiting_provider_evidence');
+  expect((await one("select status from public.credit_reservations where operation_id=$1",[op])).status).toBe('held');
+ });
+ it('treats a null authorized_usd ceiling as unlimited',async()=>{
+  await embedded.query("update mw2_private.provider_budgets set authorized_usd=null where account_id=$1",[accountId]);
+  const op=await operation();
+  await db.begin(tx=>reserveProviderSpend(tx,accountId,8,op,8));
+  expect((await one("select status from public.credit_reservations where operation_id=$1",[op])).status).toBe('held');
+ });
+ it('records admin ceiling changes as audit operations',async()=>{
+  const [row]=await db`insert into mw2_private.provider_budgets(account_id,authorized_usd,authorization_note) values(${accountId},1,'replace') on conflict(account_id) do update set authorized_usd=1,authorization_note='admin fixture',updated_at=now() returning authorized_usd`;
+  expect(Number(row!.authorized_usd)).toBe(1);
+ });
+ it('rejects non-finite provider cost records at the database boundary',async()=>{
+  const op=await operation();
+  await expect(embedded.query("insert into mw2_private.provider_calls(account_id,operation_id,stage,provider,model,request_hash,status,estimated_cost_usd,actual_cost_usd) values($1,$2,'nan-check','openai','gpt-5.4',repeat('n',64),'completed',0.1,'NaN'::numeric)",[accountId,op])).rejects.toThrow();
+ });
+});

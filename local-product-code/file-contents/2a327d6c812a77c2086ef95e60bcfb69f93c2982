@@ -1,0 +1,172 @@
+// Local speech recognition port (no network, no paid service).
+//
+// `createLocalWhisperAsr` runs faster-whisper in a local Python process with a
+// model already in the local cache (HF_HUB_OFFLINE=1, so it never downloads).
+// `createRecordedAsr` replays recorded word timings for offline tests.
+// Both return { engine, model, text, words: [{ word, start, end }] }.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+const WHISPER_SCRIPT = `
+import json, sys
+import numpy as np
+from faster_whisper import WhisperModel
+path, model_name, language = sys.argv[1], sys.argv[2], sys.argv[3]
+audio = np.fromfile(path, dtype=np.float32)
+model = WhisperModel(model_name, device="cpu", compute_type="int8")
+segments, info = model.transcribe(audio, language=language or None, word_timestamps=True, vad_filter=False, beam_size=5)
+words = []
+text = []
+for seg in segments:
+    text.append(seg.text.strip())
+    for w in (seg.words or []):
+        words.append({"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3), "probability": round(w.probability, 3)})
+print(json.dumps({"text": " ".join(text).strip(), "words": words, "language": info.language}))
+`;
+
+function makeError(code, message, status = 500) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  return err;
+}
+
+function run(bin, args, { timeoutMs, env }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL', env });
+    let out = '';
+    let err = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { if (err.length < 64 * 1024) err += d; });
+    child.on('error', (e) => reject(makeError('asr_unavailable', e.message, 503)));
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(makeError('asr_failed', err.slice(-2000) || `exit ${code}`, 502))));
+  });
+}
+
+function childEnv() {
+  // Explicit environment: only what Python needs to find its install and the
+  // local model cache. Offline flags guarantee no model download.
+  const keep = ['PATH', 'Path', 'SYSTEMROOT', 'SystemRoot', 'TEMP', 'TMP', 'USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA', 'HF_HOME', 'XDG_CACHE_HOME'];
+  const env = {};
+  for (const k of keep) if (process.env[k] !== undefined) env[k] = process.env[k];
+  env.HF_HUB_OFFLINE = '1';
+  env.TRANSFORMERS_OFFLINE = '1';
+  env.PYTHONIOENCODING = 'utf-8';
+  return env;
+}
+
+export function createLocalWhisperAsr({
+  python = process.env.MORPHEUS_ASR_PYTHON || 'python',
+  model = process.env.MORPHEUS_ASR_MODEL || 'base',
+  language = 'en',
+  timeoutMs = 180_000,
+  ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg',
+} = {}) {
+  return {
+    engine: 'faster-whisper',
+    model,
+    async availability() {
+      try {
+        await run(python, ['-I', '-c', `from faster_whisper import WhisperModel; WhisperModel(${JSON.stringify(model)}, device="cpu", compute_type="int8")`], { timeoutMs: 120_000, env: childEnv() });
+        return { available: true };
+      } catch (e) {
+        return { available: false, reason: e.code === 'asr_unavailable' ? 'python_missing' : 'faster_whisper_or_model_missing', detail: String(e.message).slice(-400) };
+      }
+    },
+    async transcribe(filePath) {
+      // Decode with local ffmpeg to 16 kHz mono float32 so timings are on the
+      // file's own clock (Whisper's expected input), independent of PyAV.
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'morpheus-asr-'));
+      try {
+        const pcm = path.join(dir, 'audio.f32');
+        await run(ffmpeg, ['-v', 'error', '-y', '-i', filePath, '-vn', '-ac', '1', '-ar', '16000', '-f', 'f32le', pcm], { timeoutMs, env: childEnv() });
+        const raw = await run(python, ['-I', '-c', WHISPER_SCRIPT, pcm, model, language], { timeoutMs, env: childEnv() });
+        const parsed = JSON.parse(raw.trim().split(/\r?\n/).at(-1));
+        // Whisper stretches the first word after silence back into the
+        // silence (measured: true onset 1.88s reported as 1.36s). Snap word
+        // starts that fall in measured silence to where the sound begins.
+        const silences = await detectSilences(ffmpeg, filePath, { timeoutMs });
+        return { engine: 'faster-whisper', model, ...parsed, words: refineWordOnsets(parsed.words, silences), silences };
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+export function createRecordedAsr(recordings) {
+  return {
+    engine: 'recorded',
+    model: 'fixture',
+    async availability() { return { available: true }; },
+    async transcribe(key) {
+      const rec = recordings instanceof Map ? recordings.get(key) : recordings?.[key];
+      if (!rec) throw makeError('asr_recording_missing', `No recorded transcript for ${key}`, 404);
+      return { engine: 'recorded', ...rec };
+    },
+  };
+}
+
+/**
+ * Groups ASR words of an anchor track into one measured segment per authored
+ * line (strict in-order token match). A line that cannot be found is left out
+ * and reported in `unmatched`; nothing is estimated.
+ */
+export function measureSpeechSegments(words = [], lines = [], { source = 'asr_word_timestamps' } = {}) {
+  const norm = (w) => String(w ?? '').toLowerCase().replace(/[^a-z0-9']+/g, '');
+  const obs = words.map((w) => ({ ...w, token: norm(w.word) })).filter((w) => w.token);
+  const segments = [];
+  const unmatched = [];
+  let cursor = 0;
+  for (const line of lines) {
+    const tokens = String(line).split(/\s+/).map(norm).filter(Boolean);
+    let at = -1;
+    for (let i = cursor; tokens.length && i + tokens.length <= obs.length; i += 1) {
+      if (tokens.every((t, k) => obs[i + k].token === t)) { at = i; break; }
+    }
+    if (at < 0) { unmatched.push(line); continue; }
+    const last = obs[at + tokens.length - 1];
+    segments.push({ start: obs[at].start, end: last.end, text: String(line).trim(), source });
+    cursor = at + tokens.length;
+  }
+  return { segments, unmatched };
+}
+
+function runCapture(bin, args, { timeoutMs, env }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL', env });
+    let err = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => reject(makeError('ffmpeg_unavailable', e.message, 503)));
+    child.on('close', (code) => (code === 0 ? resolve(err) : reject(makeError('ffmpeg_failed', err.slice(-2000), 502))));
+  });
+}
+
+/** Silent spans of a local audio/video file via ffmpeg silencedetect. */
+export async function detectSilences(ffmpeg, filePath, { noiseDb = -40, minSeconds = 0.1, timeoutMs = 60_000 } = {}) {
+  const log = await runCapture(ffmpeg, ['-hide_banner', '-nostats', '-i', filePath, '-vn', '-af', `silencedetect=n=${noiseDb}dB:d=${minSeconds}`, '-f', 'null', '-'], { timeoutMs, env: childEnv() });
+  const spans = [];
+  let open = null;
+  for (const line of log.split(/\r?\n/)) {
+    const s = line.match(/silence_start:\s*(-?[\d.]+)/);
+    const e = line.match(/silence_end:\s*([\d.]+)/);
+    if (s) open = Math.max(0, Number(s[1]));
+    if (e && open !== null) { spans.push({ start: open, end: Number(e[1]) }); open = null; }
+  }
+  if (open !== null) spans.push({ start: open, end: Infinity });
+  return spans;
+}
+
+/** Moves a word start out of measured silence to where the sound begins. */
+export function refineWordOnsets(words = [], silences = []) {
+  return words.map((w) => {
+    const span = silences.find((s) => w.start >= s.start - 1e-6 && w.start < s.end && s.end < w.end);
+    if (!span) return w;
+    return { ...w, start: Math.round(span.end * 1000) / 1000, asrStart: w.start, onsetSource: 'silence_boundary' };
+  });
+}

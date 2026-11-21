@@ -1,0 +1,92 @@
+// T-18 / T34 fault class "dropped DB connection" on real Postgres: the server
+// kills Runtime's backend connections (pg_terminate_backend) at the worst moments.
+// Committed state must be all-or-nothing, a repeated request must never apply
+// twice, the pool must recover, and no provider send may start without a permit.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+import { createRuntimeDispatcher } from '../src/hosts/index.mjs';
+import { withRuntimeTx, insertOutboxEventInTx, listPendingOutboxEvents } from '../src/application/runs/index.mjs';
+import { createProjectProviderGateway, insertPolicySnapshot } from '../src/policy/index.mjs';
+
+const BASE = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+};
+const LIVE = {
+  CANDIDATE_ENGINE_ENABLED: true, DARK_LAUNCH: false, STORY_ATOM_TWO_STEP_ENABLED: true,
+  CALLMESH_ENGINE_ENABLED: true, AGENT_SESSION_EXECUTION_ENABLED: true, CANDIDATE_PREVIEW_ENABLED: true,
+  SHADOW_REPLAY_ENABLED: true, CANDIDATE_EMERGENCY_STOP: false,
+};
+const PREFIX = `chaosdrop_${crypto.randomUUID().slice(0, 8)}`;
+const OWNER = crypto.randomUUID();
+const APP = `morpheus_chaos_victim_${crypto.randomUUID().slice(0, 8)}`;
+
+describe('T34 dropped DB connection', () => {
+  let admin, sql;
+  const killVictims = () => admin`SELECT count(pg_terminate_backend(pid))::int AS n FROM pg_stat_activity WHERE application_name = ${APP} AND pid <> pg_backend_pid()`;
+
+  before(async () => {
+    admin = postgres({ ...BASE, max: 1 });
+    sql = postgres({ ...BASE, max: 4, connection: { application_name: APP } });
+    await sql`SELECT 1`;
+  });
+  after(async () => {
+    await admin`DELETE FROM runtime_private.steps WHERE run_id IN (SELECT run_id FROM runtime_private.runs WHERE project_id LIKE ${PREFIX + '%'})`.catch(() => {});
+    await admin`DELETE FROM runtime_private.runs WHERE project_id LIKE ${PREFIX + '%'}`.catch(() => {});
+    await admin`DELETE FROM runtime_private.policy_snapshots WHERE project_id LIKE ${PREFIX + '%'}`.catch(() => {});
+    await sql?.end({ timeout: 2 }).catch(() => {});
+    await admin?.end({ timeout: 2 }).catch(() => {});
+  });
+
+  it('a connection killed inside a transaction commits nothing, and the pool recovers', async () => {
+    const projectId = `${PREFIX}_tx`;
+    await assert.rejects(withRuntimeTx(sql, OWNER, async (tx) => {
+      await insertOutboxEventInTx(tx, { projectId, ownerAuthId: OWNER, aggregateId: 'drop', eventType: 'fixture.dropped', payload: { runId: 'drop' } });
+      const [{ pid }] = await tx`SELECT pg_backend_pid() AS pid`;
+      await admin`SELECT pg_terminate_backend(${pid})`;
+      await tx`SELECT 1`;
+    }));
+    assert.equal((await listPendingOutboxEvents(sql, { projectId, ownerAuthId: OWNER })).length, 0, 'no partial commit');
+    const { event } = await withRuntimeTx(sql, OWNER, (tx) => insertOutboxEventInTx(tx, { projectId, ownerAuthId: OWNER, aggregateId: 'after', eventType: 'fixture.after', payload: { runId: 'after' } }));
+    assert.deepEqual((await listPendingOutboxEvents(sql, { projectId, ownerAuthId: OWNER })).map((e) => e.eventId), [event.eventId]);
+  });
+
+  it('a public command repeated after its connections were dropped applies exactly once', async () => {
+    const projectId = `${PREFIX}_cmd`;
+    const dispatcher = createRuntimeDispatcher({ sql });
+    const auth = { ownerAuthId: OWNER, principalId: OWNER, projectId };
+    const command = { contract: 'runtime.command/1', contractVersion: '1.0.0', projectId, requestId: 'start-once', operation: 'run.start', payload: { objective: 'survive a dropped connection', mode: 'offline', steps: [] } };
+    const first = await dispatcher.dispatch(command, auth);
+    assert.equal(first.outcome, 'applied', JSON.stringify(first));
+    assert.ok((await killVictims())[0].n >= 1, 'fixture must actually kill live Runtime connections');
+    const results = [];
+    for (let i = 0; i < 3; i += 1) results.push(await dispatcher.dispatch(command, auth).catch((e) => ({ outcome: 'error', code: e.code })));
+    assert.ok(results.some((r) => r.outcome === 'unchanged' || r.outcome === 'applied'), JSON.stringify(results));
+    for (const r of results) if (r.outcome === 'applied' || r.outcome === 'unchanged') assert.equal(r.data.run.runId, first.data.run.runId, 'a repeat must return the original run');
+    const [{ n }] = await admin`SELECT count(*)::int AS n FROM runtime_private.runs WHERE project_id = ${projectId}`;
+    assert.equal(n, 1, 'exactly one run row');
+  });
+
+  it('a provider effect whose admission reads lose their connection never sends', async () => {
+    const projectId = `${PREFIX}_effect`;
+    await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 1, flags: LIVE, executionMode: 'authoritative' });
+    let sends = 0;
+    const gateway = createProjectProviderGateway({
+      sql,
+      readGrant: async () => { await killVictims(); throw Object.assign(new Error('connection terminated'), { code: '57P01' }); },
+    });
+    const res = await gateway({ projectId, ownerAuthId: OWNER, requestId: 'req_drop', preparedRequest: { requestDigestSha256: 'a'.repeat(64) }, send: async () => { sends += 1; return { status: 200, data: {} }; } });
+    assert.equal(res.allowed, false);
+    assert.equal(res.denialCode, 'provider_dispatch_admission_unavailable');
+    assert.equal(sends, 0);
+    const [{ n }] = await admin`SELECT count(*)::int AS n FROM media_private.domain_effect_permits WHERE project_id = ${projectId}`;
+    assert.equal(n, 0);
+  });
+});

@@ -1,0 +1,20 @@
+begin;
+
+-- PostgreSQL numeric accepts NaN and numeric comparisons treat it as greater than
+-- ordinary values. Provider accounting must reject it at the storage boundary.
+alter table mw2_private.provider_calls
+  add constraint provider_calls_costs_finite
+  check ((actual_cost_usd is null or actual_cost_usd <> 'NaN'::numeric)
+     and (estimated_cost_usd is null or estimated_cost_usd <> 'NaN'::numeric));
+
+alter table mw2_private.provider_budgets
+  add constraint provider_budgets_costs_finite
+  check ((authorized_usd is null or authorized_usd <> 'NaN'::numeric)
+     and spent_usd <> 'NaN'::numeric
+     and held_usd <> 'NaN'::numeric);
+
+alter table mw2_private.provider_reservations
+  add constraint provider_reservations_costs_finite
+  check (held_usd <> 'NaN'::numeric and accounted_estimate_usd <> 'NaN'::numeric);
+
+commit;

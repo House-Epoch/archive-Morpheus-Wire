@@ -1,0 +1,144 @@
+// T-20 / flags-and-rollout "promotion 4-5": the owner switch is a command, not a
+// hand-written UPDATE. It closes permit issuance for the dispatcher generation,
+// holds while any permit is mid-send, then atomically changes the implementation
+// and advances the epoch and store generation (E -> E+1), returning a validated
+// runtime.cutover/1 receipt. Rollback is forward-preserving (E+1 -> E+2), and
+// the database refuses any epoch or generation that moves backwards.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+import { validateContract } from '@morpheus/contracts';
+
+import { createEffectGateway, insertPolicySnapshot, fetchLatestPolicySnapshot } from '../src/policy/index.mjs';
+
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+};
+const LIVE = {
+  CANDIDATE_ENGINE_ENABLED: true, DARK_LAUNCH: false, STORY_ATOM_TWO_STEP_ENABLED: true,
+  CALLMESH_ENGINE_ENABLED: true, AGENT_SESSION_EXECUTION_ENABLED: true, CANDIDATE_PREVIEW_ENABLED: true,
+  SHADOW_REPLAY_ENABLED: true, CANDIDATE_EMERGENCY_STOP: false,
+};
+const PREFIX = `cutover_${crypto.randomUUID().slice(0, 8)}`;
+const OWNER = crypto.randomUUID();
+const BOUNDARY = 'media.primary';
+
+function context(epoch, gen) {
+  const worker = `${BOUNDARY}/${gen}`;
+  return {
+    lane: 'candidate', mode: 'authoritative', contractsCompatible: true, desiredRoute: 'candidate',
+    domainActiveImplementation: 'candidate', pinnedAuthorityEpoch: epoch, domainActiveEpoch: epoch,
+    claimedWorkerFence: gen, currentWorkerFence: gen, claimedWorker: worker, currentWorker: worker,
+    actorAuthorized: true, providerAuthorized: true, storeClass: 'authoritative', providerTransport: 'gateway',
+  };
+}
+
+describe('domain cutover command (quiesce -> fence -> switch, forward rollback)', () => {
+  let sql;
+  const fence = async (projectId) => (await sql`SELECT active_implementation, epoch, store_generation, lifecycle_state FROM media_private.domain_write_fences WHERE project_id = ${projectId} AND boundary_id = ${BOUNDARY}`)[0];
+
+  async function provision(projectId) {
+    await sql.begin(async (tx) => {
+      await tx.unsafe('SET LOCAL ROLE role_media_app');
+      await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: OWNER, role: 'authenticated' })}, true)`;
+      await tx`INSERT INTO media_private.domain_write_fences (project_id, owner_auth_id, boundary_id, active_implementation, epoch, store_generation, lifecycle_state)
+               VALUES (${projectId}, ${OWNER}::uuid, ${BOUNDARY}, 'candidate', 1, 1, 'active')`;
+    });
+    await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 1, flags: LIVE, executionMode: 'authoritative' });
+    return fetchLatestPolicySnapshot(sql, { projectId, ownerAuthId: OWNER });
+  }
+
+  before(() => { sql = postgres(DB); });
+  after(async () => {
+    await sql`DELETE FROM media_private.domain_effect_permits WHERE project_id LIKE ${PREFIX + '%'}`;
+    await sql`DELETE FROM media_private.domain_write_fences WHERE project_id LIKE ${PREFIX + '%'}`;
+    await sql`DELETE FROM runtime_private.policy_snapshots WHERE project_id LIKE ${PREFIX + '%'}`;
+    await sql.end();
+  });
+
+  it('holds while a permit is mid-send, then switches E->E+1 with a valid receipt; the old generation can never send again', async () => {
+    const projectId = `${PREFIX}_main`;
+    const snapshot = await provision(projectId);
+    const gateway = createEffectGateway({ sql });
+    let releaseSend;
+    const paused = new Promise((r) => { releaseSend = r; });
+    let sends = 0;
+    const inFlight = gateway.authorizeAndStartEffect({
+      projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, jobId: 'job_inflight', requestId: 'req_inflight',
+      callerImpl: 'candidate', expectedEpoch: 1, dispatcherGen: 1, pinnedSnapshot: snapshot, context: context(1, 1),
+      executeOutboundEffect: async () => { sends += 1; await paused; return { providerRequestId: 'hf_inflight' }; },
+    });
+    while (sends === 0) await new Promise((r) => setTimeout(r, 10));
+
+    const held = await gateway.cutoverImplementation({ projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, expectedEpoch: 1, dispatcherGen: 1, nextImplementation: 'candidate' });
+    assert.equal(held.status, 'barrier_pending', JSON.stringify(held));
+    assert.equal(held.receipt.phase, 'quiescing');
+    assert.equal(validateContract('runtime.cutover/1', held.receipt).valid, true);
+    assert.deepEqual(await fence(projectId), { active_implementation: 'candidate', epoch: '1', store_generation: 1, lifecycle_state: 'active' });
+
+    releaseSend();
+    assert.equal((await inFlight).status, 'submitted');
+
+    const switched = await gateway.cutoverImplementation({ projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, expectedEpoch: 1, dispatcherGen: 1, nextImplementation: 'candidate' });
+    assert.equal(switched.status, 'switched', JSON.stringify(switched));
+    assert.deepEqual({ fromEpoch: switched.receipt.fromEpoch, toEpoch: switched.receipt.toEpoch, phase: switched.receipt.phase }, { fromEpoch: 1, toEpoch: 2, phase: 'switched' });
+    assert.equal(validateContract('runtime.cutover/1', switched.receipt).valid, true);
+    assert.equal(validateContract('domain.write_fence_receipt/1', switched.fenceReceipt).valid, true);
+    assert.deepEqual(await fence(projectId), { active_implementation: 'candidate', epoch: '2', store_generation: 2, lifecycle_state: 'active' });
+
+    const before = sends;
+    const stale = await gateway.authorizeAndStartEffect({
+      projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, jobId: 'job_stale', requestId: 'req_stale',
+      callerImpl: 'candidate', expectedEpoch: 1, dispatcherGen: 1, pinnedSnapshot: await fetchLatestPolicySnapshot(sql, { projectId, ownerAuthId: OWNER }), context: context(1, 1),
+      executeOutboundEffect: async () => { sends += 1; return {}; },
+    });
+    assert.equal(stale.allowed, false);
+    assert.equal(sends, before, 'old epoch/generation must not send');
+
+    const fresh = createEffectGateway({ sql });
+    const next = await fresh.authorizeAndStartEffect({
+      projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, jobId: 'job_new', requestId: 'req_new',
+      callerImpl: 'candidate', expectedEpoch: 2, dispatcherGen: 2, pinnedSnapshot: await fetchLatestPolicySnapshot(sql, { projectId, ownerAuthId: OWNER }), context: context(2, 2),
+      executeOutboundEffect: async () => { sends += 1; return { providerRequestId: 'hf_new' }; },
+    });
+    assert.equal(next.status, 'submitted', JSON.stringify(next.denialCode));
+  });
+
+  it('refuses a stale expected epoch without touching the fence', async () => {
+    const projectId = `${PREFIX}_stale`;
+    await provision(projectId);
+    const res = await createEffectGateway({ sql }).cutoverImplementation({ projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, expectedEpoch: 7, dispatcherGen: 1, nextImplementation: 'v2_primary' });
+    assert.equal(res.status, 'rejected');
+    assert.equal(res.code, 'stale_authority_epoch');
+    assert.equal((await fence(projectId)).epoch, '1');
+  });
+
+  it('rollback is forward-preserving: E+1 -> E+2 back to the prior implementation', async () => {
+    const projectId = `${PREFIX}_rollback`;
+    await provision(projectId);
+    const gw = createEffectGateway({ sql });
+    const forward = await gw.cutoverImplementation({ projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, expectedEpoch: 1, dispatcherGen: 1, nextImplementation: 'v2_primary' });
+    assert.equal(forward.status, 'switched');
+    const back = await gw.cutoverImplementation({ projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, expectedEpoch: 2, dispatcherGen: 2, nextImplementation: 'candidate', rollback: true });
+    assert.equal(back.status, 'switched');
+    assert.deepEqual({ from: back.receipt.fromEpoch, to: back.receipt.toEpoch, phase: back.receipt.phase }, { from: 2, to: 3, phase: 'rolled_back' });
+    assert.deepEqual(await fence(projectId), { active_implementation: 'candidate', epoch: '3', store_generation: 3, lifecycle_state: 'active' });
+  });
+
+  it('the database refuses an epoch or store generation that moves backwards on every domain fence table', async () => {
+    const projectId = `${PREFIX}_mono`;
+    await provision(projectId);
+    await createEffectGateway({ sql }).cutoverImplementation({ projectId, ownerAuthId: OWNER, boundaryId: BOUNDARY, expectedEpoch: 1, dispatcherGen: 1, nextImplementation: 'candidate' });
+    await assert.rejects(sql`UPDATE media_private.domain_write_fences SET epoch = 1 WHERE project_id = ${projectId}`, /epoch/i);
+    await assert.rejects(sql`UPDATE media_private.domain_write_fences SET store_generation = 1 WHERE project_id = ${projectId}`, /generation/i);
+    const tables = await sql`SELECT c.relnamespace::regnamespace::text AS schema FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+      WHERE t.tgname = 'domain_write_fence_monotonic' AND c.relname = 'domain_write_fences' ORDER BY 1`;
+    assert.deepEqual(tables.map((r) => r.schema), ['media_private', 'spatial_private', 'story_private', 'studio_private']);
+  });
+});

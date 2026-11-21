@@ -1,0 +1,30 @@
+import {readFile} from 'node:fs/promises';
+import postgres from 'postgres';
+
+const envText=await readFile(new URL('../.env',import.meta.url),'utf8');
+const env=Object.fromEntries(envText.split(/\r?\n/).filter(l=>l&&!l.startsWith('#')&&l.includes('=')).map(l=>{const i=l.indexOf('=');return [l.slice(0,i),l.slice(i+1)];}));
+if(!env.DATABASE_URL)throw new Error('DATABASE_URL missing');
+const sql=postgres(env.DATABASE_URL,{max:1,ssl:'require',prepare:false});
+const version='20260920234000';
+const file='20260920234000_notification_email_copies.sql';
+try{
+  const hist=await sql`select to_regclass('supabase_migrations.schema_migrations') is not null as present`;
+  if(!hist[0]?.present)throw new Error('schema_migrations missing');
+  const existing=await sql`select version from supabase_migrations.schema_migrations where version=${version}`;
+  let applied=false;
+  if(!existing.length){
+    const body=await readFile(new URL('../supabase/migrations/'+file,import.meta.url),'utf8');
+    await sql.unsafe(body);
+    const sample=await sql`select * from supabase_migrations.schema_migrations order by version desc limit 1`;
+    const row=sample[0]||{};
+    const insert={version};
+    if('name' in row)insert.name=file.replace(/\.sql$/,'');
+    if('statements' in row)insert.statements=['-- applied via scripts/apply-mail-migration.mjs'];
+    await sql`insert into supabase_migrations.schema_migrations ${sql(insert)}`;
+    applied=true;
+  }
+  const checks=await sql`select
+    exists(select 1 from information_schema.columns where table_schema='public' and table_name='notifications' and column_name='email_error') as email_error,
+    exists(select 1 from information_schema.columns where table_schema='public' and table_name='notifications' and column_name='email_provider_id') as email_provider_id`;
+  console.log(JSON.stringify({event:'mail_migration',already:existing.length>0,applied,checks:checks[0]}));
+}finally{await sql.end();}

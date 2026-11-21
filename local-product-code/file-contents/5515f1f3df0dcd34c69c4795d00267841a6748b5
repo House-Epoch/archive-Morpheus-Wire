@@ -1,0 +1,663 @@
+package com.storyatom.agents
+
+import com.storyatom.db.AgentRunStore
+import com.storyatom.db.RepairRecord
+import com.storyatom.db.RepairScope
+import com.storyatom.db.RepairStatus
+import com.storyatom.db.RepairStore
+import com.storyatom.llm.CallTokenUsage
+import com.storyatom.llm.LlmResult
+import com.storyatom.llm.StructuredLlmClient
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+import java.time.OffsetDateTime
+import java.util.UUID
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class AgentRunnerTest {
+    @Test
+    fun `type-invalid count receives one surgical replacement and preserves title and primary usage`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult(
+                    """{"title":"Stable title","count":"many"}""",
+                    inputTokens = 101,
+                    outputTokens = 31,
+                    inputTokensEst = 120,
+                    outputTokensEst = 35,
+                ),
+                llmResult(
+                    """{"value":2}""",
+                    inputTokens = 9,
+                    outputTokens = 3,
+                    inputTokensEst = 14,
+                    outputTokensEst = 4,
+                ),
+            ),
+        )
+        val store = FakeAgentRunStore()
+
+        val outcome = runAgent(
+            runner = AgentRunner(client, store, maxAttempts = 3, retryDelayMs = 0),
+            deserializer = RetryPayload.serializer(),
+        )
+
+        assertEquals(RetryPayload("Stable title", 2), outcome.value)
+        assertEquals(2, client.calls.size)
+        assertEquals("outline", outcome.usage.wave)
+        assertEquals(store.started.first().id, outcome.usage.agentRunId)
+        assertEquals(101, outcome.usage.inputTokens)
+        assertEquals(31, outcome.usage.outputTokens)
+
+        val repairCall = client.calls[1]
+        assertTrue(repairCall.system.contains("Do not regenerate its phase"))
+        assertTrue(repairCall.user.contains("path=$.count"))
+        assertTrue(repairCall.user.contains("## CURRENT TARGET VALUE\n\"many\""))
+        assertTrue(repairCall.user.contains("for $.count only"))
+        assertFalse(repairCall.user.contains("Stable title"))
+        assertFalse(repairCall.user.contains("$.title"))
+    }
+
+    @Test
+    fun `semantic validator path receives a surgical string replacement`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult("""{"test":{"title":"pending"}}"""),
+                llmResult("""{"value":"approved"}"""),
+            ),
+        )
+        val store = FakeAgentRunStore()
+
+        val outcome = runAgent(
+            runner = AgentRunner(client, store, maxAttempts = 3, retryDelayMs = 0),
+            deserializer = SemanticEnvelope.serializer(),
+            validator = { value ->
+                if (value.test.title == "approved") emptyList()
+                else listOf("test.title: must equal approved")
+            },
+        )
+
+        assertEquals("approved", outcome.value.test.title)
+        assertEquals(2, client.calls.size)
+        assertTrue(client.calls[1].user.contains("path=$.test.title"))
+        assertTrue(client.calls[1].user.contains("validation_error=test.title: must equal approved"))
+        assertTrue(client.calls[1].user.contains("## CURRENT TARGET VALUE\n\"pending\""))
+        assertFalse(client.calls[1].user.contains("regenerate the phase", ignoreCase = true))
+    }
+
+    @Test
+    fun `field repair includes minimal role-root ancestors without an explicit id reference`() {
+        val graphContext = """
+            [world] key=world_main label=World
+            {"id":"world_main","era":"present"}
+            ---
+            [story] key=story_main label=Story
+            {"id":"story_main","logline":"A stable spine"}
+            ---
+            [cast] key=cast_unrelated label=Unrelated
+            {"id":"cast_unrelated","name":"Do not include"}
+        """.trimIndent()
+        val expectedRoots = mapOf(
+            "CAST" to setOf("world_main"),
+            "PROP" to setOf("world_main"),
+            "LOCATION" to setOf("world_main"),
+            "STORY" to setOf("world_main"),
+            "SCENE" to setOf("world_main", "story_main"),
+            "BEAT" to setOf("world_main", "story_main"),
+        )
+
+        expectedRoots.forEach { (role, expected) ->
+            val client = FakeStructuredLlmClient(
+                listOf(
+                    llmResult("""{"title":"Stable title","count":"many"}"""),
+                    llmResult("""{"value":2}"""),
+                ),
+            )
+            runAgent(
+                runner = AgentRunner(client, FakeAgentRunStore(), maxAttempts = 2, retryDelayMs = 0),
+                deserializer = RetryPayload.serializer(),
+                role = role,
+                contextBlock = graphContext,
+            )
+
+            val repairPrompt = client.calls[1].user
+            assertEquals("world_main" in expected, "key=world_main" in repairPrompt, role)
+            assertEquals("story_main" in expected, "key=story_main" in repairPrompt, role)
+            assertFalse("key=cast_unrelated" in repairPrompt, role)
+        }
+    }
+
+    @Test
+    fun `malformed output without a salvageable node fails after one provider response`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult(
+                    """
+                    {"scenes":[{"id":"scene_unfinished","title":"The title never closes
+                    """.trimIndent(),
+                ),
+            ),
+        )
+        val store = FakeAgentRunStore()
+
+        val error = assertFailsWith<OutputContractException> {
+            runAgent(
+                runner = AgentRunner(client, store, maxAttempts = 5, retryDelayMs = 0),
+                deserializer = RetryPayload.serializer(),
+                role = "SCENE",
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("no phase rerun was attempted"))
+        assertEquals(1, client.calls.size)
+        assertEquals(1, store.started.size)
+        assertEquals(1, store.rejected.size)
+        assertEquals(store.started.single().id, store.rejected.single().id)
+        assertTrue(store.succeeded.isEmpty())
+        assertTrue(store.failed.isEmpty())
+    }
+
+    @Test
+    fun `repeated invalid targeted replacements exhaust the repair budget`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult("""{"title":"Stable title","count":"many"}"""),
+                llmResult("""{"value":"still invalid"}"""),
+                llmResult("""{"value":"invalid again"}"""),
+            ),
+        )
+        val store = FakeAgentRunStore()
+
+        val error = assertFailsWith<OutputContractException> {
+            runAgent(
+                runner = AgentRunner(client, store, maxAttempts = 2, retryDelayMs = 0),
+                deserializer = RetryPayload.serializer(),
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("exceeded 2 targeted repairs"))
+        assertEquals(3, client.calls.size)
+        assertEquals(3, store.started.size)
+        assertTrue(store.succeeded.isEmpty())
+        assertEquals(3, store.rejected.size)
+        assertTrue(store.rejected.any { it.id == store.started.first().id })
+        assertEquals(store.started.drop(1).map { it.id }.toSet(), store.rejected.map { it.id }.toSet() - store.started.first().id)
+        assertTrue(store.failed.isEmpty())
+    }
+
+    @Test
+    fun `durable repair is failed and retried until a semantically valid candidate can be committed`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult("""{"test":{"title":"pending"}}"""),
+                llmResult("""{"value":"still-pending"}"""),
+                llmResult("""{"value":"approved"}"""),
+            ),
+        )
+        val runs = FakeAgentRunStore()
+        val repairs = FakeRepairStore()
+
+        val outcome = runAgent(
+            runner = AgentRunner(
+                client,
+                runs,
+                maxAttempts = 3,
+                retryDelayMs = 0,
+                repairRepository = repairs,
+            ),
+            deserializer = SemanticEnvelope.serializer(),
+            validator = { value ->
+                if (value.test.title == "approved") emptyList()
+                else listOf("test.title: must equal approved")
+            },
+        )
+
+        val record = repairs.records.single()
+        assertEquals(RepairStatus.COMPLETED, record.status)
+        assertEquals(2, record.attempts)
+        assertEquals("approved", assertNotNull(record.replacementJson).jsonPrimitive.content)
+        assertEquals(1, repairs.failedTransitions.size)
+        assertEquals(1, repairs.completedTransitions.size)
+        assertEquals(3, client.calls.size)
+        assertEquals("approved", outcome.value.test.title)
+        assertEquals(record.id, outcome.repairs.single().repairId)
+        assertEquals(1, runs.rejected.count { it.id != runs.started.first().id })
+        assertEquals(2, runs.succeeded.size)
+    }
+
+    @Test
+    fun `invalid completed cache is demoted before a fresh targeted attempt`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult("""{"test":{"title":"pending"}}"""),
+                llmResult("""{"value":"approved"}"""),
+            ),
+        )
+        val runs = FakeAgentRunStore()
+        val repairs = FakeRepairStore(cachedReplacementOnFirstEnqueue = JsonPrimitive("still-pending"))
+
+        val outcome = runAgent(
+            runner = AgentRunner(
+                client,
+                runs,
+                maxAttempts = 3,
+                retryDelayMs = 0,
+                repairRepository = repairs,
+            ),
+            deserializer = SemanticEnvelope.serializer(),
+            validator = { value ->
+                if (value.test.title == "approved") emptyList()
+                else listOf("test.title: must equal approved")
+            },
+        )
+
+        val record = repairs.records.single()
+        assertEquals(1, repairs.invalidatedTransitions.size)
+        assertEquals(RepairStatus.COMPLETED, record.status)
+        assertEquals("approved", assertNotNull(record.replacementJson).jsonPrimitive.content)
+        assertEquals(2, client.calls.size, "the cached candidate is applied once, then one fresh repair is requested")
+        assertEquals(2, runs.started.size, "a cached repair does not start a duplicate agent run")
+        assertEquals("approved", outcome.value.test.title)
+    }
+
+    @Test
+    fun `bounded invalid durable candidates finish failed instead of caching a bad replacement`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult("""{"test":{"title":"pending"}}"""),
+                llmResult("""{"value":"still-pending"}"""),
+                llmResult("""{"value":"also-pending"}"""),
+            ),
+        )
+        val runs = FakeAgentRunStore()
+        val repairs = FakeRepairStore()
+
+        val error = assertFailsWith<OutputContractException> {
+            runAgent(
+                runner = AgentRunner(
+                    client,
+                    runs,
+                    maxAttempts = 2,
+                    retryDelayMs = 0,
+                    repairRepository = repairs,
+                ),
+                deserializer = SemanticEnvelope.serializer(),
+                validator = { value ->
+                    if (value.test.title == "approved") emptyList()
+                    else listOf("test.title: must equal approved")
+                },
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("exceeded 2 targeted repairs"))
+        val record = repairs.records.single()
+        assertEquals(RepairStatus.FAILED, record.status)
+        assertEquals(2, record.attempts)
+        assertNull(record.replacementJson)
+        assertEquals(2, repairs.failedTransitions.size)
+        assertTrue(repairs.completedTransitions.isEmpty())
+        assertEquals(3, client.calls.size)
+    }
+
+    @Test
+    fun `applied repair metadata uses a targeted wave and records repair and patched primary separately`() {
+        val client = FakeStructuredLlmClient(
+            listOf(
+                llmResult(
+                    """{"title":"Stable title","count":"many"}""",
+                    inputTokens = 30,
+                    outputTokens = 10,
+                ),
+                llmResult(
+                    """{"value":2}""",
+                    inputTokens = 5,
+                    outputTokens = 2,
+                ),
+            ),
+        )
+        val store = FakeAgentRunStore()
+
+        val outcome = runAgent(
+            runner = AgentRunner(client, store, maxAttempts = 3, retryDelayMs = 0),
+            deserializer = RetryPayload.serializer(),
+        )
+
+        assertEquals(2, store.started.size)
+        val primaryStart = store.started[0]
+        val repairStart = store.started[1]
+        assertEquals("outline", primaryStart.wave)
+        assertTrue(repairStart.wave.startsWith("outline:targeted:"))
+        assertTrue(repairStart.wave.endsWith(":count"))
+        assertEquals("test-role_REPAIR", repairStart.role)
+        assertEquals("targeted_repair", repairStart.request?.string("operation"))
+        assertEquals("$.count", repairStart.request?.string("field_path"))
+
+        val applied = outcome.repairs.single()
+        assertNull(applied.repairId)
+        assertEquals("$.count", applied.fieldPath)
+        assertEquals(repairStart.id, applied.agentRunId)
+        assertEquals(applied.scope.db(), repairStart.request?.string("scope"))
+
+        assertEquals(2, store.succeeded.size)
+        val repairSuccess = store.succeeded.single { it.id == repairStart.id }
+        assertEquals("2", assertNotNull(repairSuccess.response).getValue("value").jsonPrimitive.content)
+        assertEquals(repairStart.wave, repairSuccess.usage.wave)
+
+        val primarySuccess = store.succeeded.single { it.id == primaryStart.id }
+        val primaryResponse = assertNotNull(primarySuccess.response)
+        assertEquals("Stable title", primaryResponse.string("title"))
+        assertEquals("2", primaryResponse.getValue("count").jsonPrimitive.content)
+        assertEquals(primaryStart.id, primarySuccess.usage.agentRunId)
+        assertEquals(primaryStart.id, outcome.usage.agentRunId)
+        assertTrue(store.rejected.isEmpty())
+        assertTrue(store.failed.isEmpty())
+    }
+
+    private fun <T> runAgent(
+        runner: AgentRunner,
+        deserializer: DeserializationStrategy<T>,
+        role: String = "test-role",
+        contextBlock: String = "",
+        validator: (T) -> List<String> = { emptyList() },
+    ): AgentOutcome<T> = runBlocking {
+        runner.run(
+            jobId = TEST_JOB_ID,
+            role = role,
+            wave = "outline",
+            rolePrompt = "Return the required schema.",
+            sourceGrid = "L0|i0| A short source line.",
+            deserializer = deserializer,
+            contextBlock = contextBlock,
+            validator = validator,
+        )
+    }
+
+    private fun llmResult(
+        content: String,
+        inputTokens: Int? = 10,
+        outputTokens: Int? = 5,
+        inputTokensEst: Int? = 20,
+        outputTokensEst: Int? = 6,
+    ): LlmResult = LlmResult(
+        content = content,
+        model = "fake-structured-model",
+        finishReason = "stop",
+        inputTokens = inputTokens,
+        outputTokens = outputTokens,
+        inputTokensEst = inputTokensEst,
+        outputTokensEst = outputTokensEst,
+        raw = null,
+    )
+
+    private fun JsonObject.string(key: String): String = getValue(key).jsonPrimitive.content
+
+    private companion object {
+        val TEST_JOB_ID: UUID = UUID.fromString("00000000-0000-0000-0000-000000000123")
+    }
+}
+
+@Serializable
+private data class RetryPayload(
+    val title: String,
+    val count: Int,
+)
+
+@Serializable
+private data class SemanticEnvelope(
+    val test: SemanticPayload,
+)
+
+@Serializable
+private data class SemanticPayload(
+    val title: String,
+)
+
+private class FakeStructuredLlmClient(
+    private val responses: List<LlmResult>,
+) : StructuredLlmClient {
+    data class Call(
+        val system: String,
+        val user: String,
+        val temperature: Double,
+        val maxTokens: Int,
+    )
+
+    override val model: String = "fake-structured-model"
+    override val defaultMaxTokens: Int = 4_096
+    val calls = mutableListOf<Call>()
+
+    override suspend fun chatJson(
+        system: String,
+        user: String,
+        temperature: Double,
+        maxTokens: Int,
+    ): LlmResult {
+        calls += Call(system, user, temperature, maxTokens)
+        return responses.getOrElse(calls.lastIndex) {
+            error("No fake response configured for provider call ${calls.size}")
+        }
+    }
+
+    override fun close() = Unit
+}
+
+private class FakeAgentRunStore : AgentRunStore {
+    data class Started(
+        val id: UUID,
+        val jobId: UUID,
+        val role: String,
+        val wave: String,
+        val model: String,
+        val request: JsonObject?,
+    )
+
+    data class Succeeded(
+        val id: UUID,
+        val response: JsonObject?,
+        val usage: CallTokenUsage,
+        val nodesWritten: Int,
+    )
+
+    data class Rejected(
+        val id: UUID,
+        val response: JsonObject?,
+        val usage: CallTokenUsage,
+        val error: String,
+    )
+
+    data class Failed(val id: UUID, val error: String)
+
+    val started = mutableListOf<Started>()
+    val succeeded = mutableListOf<Succeeded>()
+    val rejected = mutableListOf<Rejected>()
+    val failed = mutableListOf<Failed>()
+    val nodesWritten = mutableMapOf<UUID, Int>()
+    private var sequence = 0L
+
+    override fun start(
+        jobId: UUID,
+        role: String,
+        wave: String,
+        model: String,
+        request: JsonObject?,
+    ): UUID {
+        val id = UUID(0L, ++sequence)
+        started += Started(id, jobId, role, wave, model, request)
+        return id
+    }
+
+    override fun succeed(
+        id: UUID,
+        response: JsonObject?,
+        usage: CallTokenUsage,
+        nodesWritten: Int,
+    ) {
+        succeeded += Succeeded(id, response, usage, nodesWritten)
+    }
+
+    override fun rejectOutput(
+        id: UUID,
+        response: JsonObject?,
+        usage: CallTokenUsage,
+        error: String,
+    ) {
+        rejected += Rejected(id, response, usage, error)
+    }
+
+    override fun setNodesWritten(id: UUID, nodesWritten: Int) {
+        this.nodesWritten[id] = nodesWritten
+    }
+
+    override fun fail(id: UUID, error: String) {
+        failed += Failed(id, error)
+    }
+}
+
+private class FakeRepairStore(
+    private val cachedReplacementOnFirstEnqueue: JsonElement? = null,
+) : RepairStore {
+    private data class Identity(
+        val jobId: UUID,
+        val phase: String,
+        val nodeKey: String?,
+        val fieldPath: String?,
+        val errorFingerprint: String,
+    )
+
+    private val recordsById = linkedMapOf<UUID, RepairRecord>()
+    private val idsByIdentity = mutableMapOf<Identity, UUID>()
+    private var sequence = 10_000L
+    private var cachedSeedAvailable = cachedReplacementOnFirstEnqueue != null
+
+    val records: List<RepairRecord> get() = recordsById.values.toList()
+    val completedTransitions = mutableListOf<RepairRecord>()
+    val failedTransitions = mutableListOf<RepairRecord>()
+    val invalidatedTransitions = mutableListOf<RepairRecord>()
+
+    override fun enqueue(
+        jobId: UUID,
+        phase: String,
+        scope: RepairScope,
+        validationError: String,
+        originalJson: JsonElement?,
+        nodeKey: String?,
+        fieldPath: String?,
+        errorFingerprint: String,
+    ): RepairRecord {
+        val identity = Identity(jobId, phase, nodeKey, fieldPath, errorFingerprint)
+        idsByIdentity[identity]?.let { return requireNotNull(recordsById[it]) }
+
+        val id = UUID(1L, ++sequence)
+        val now = OffsetDateTime.parse("2026-07-18T12:00:00Z")
+        val seededReplacement = cachedReplacementOnFirstEnqueue.takeIf { cachedSeedAvailable }
+        cachedSeedAvailable = false
+        val record = RepairRecord(
+            id = id,
+            jobId = jobId,
+            phase = phase,
+            nodeKey = nodeKey,
+            fieldPath = fieldPath,
+            scope = scope,
+            status = if (seededReplacement == null) RepairStatus.QUEUED else RepairStatus.COMPLETED,
+            validationError = validationError,
+            errorFingerprint = errorFingerprint,
+            originalJson = originalJson,
+            replacementJson = seededReplacement,
+            attempts = if (seededReplacement == null) 0 else 1,
+            agentRunId = if (seededReplacement == null) null else UUID(2L, sequence),
+            failureError = null,
+            createdAt = now,
+            updatedAt = now,
+            startedAt = now.takeIf { seededReplacement != null },
+            completedAt = now.takeIf { seededReplacement != null },
+            failedAt = null,
+        )
+        idsByIdentity[identity] = id
+        recordsById[id] = record
+        return record
+    }
+
+    override fun markRunning(id: UUID, agentRunId: UUID?): RepairRecord? {
+        val existing = recordsById[id] ?: return null
+        if (existing.status !in setOf(RepairStatus.QUEUED, RepairStatus.FAILED)) return null
+        val updated = existing.copy(
+            status = RepairStatus.RUNNING,
+            replacementJson = null,
+            attempts = existing.attempts + 1,
+            agentRunId = agentRunId,
+            failureError = null,
+            startedAt = existing.updatedAt,
+            completedAt = null,
+            failedAt = null,
+        )
+        recordsById[id] = updated
+        return updated
+    }
+
+    override fun complete(id: UUID, replacementJson: JsonElement, agentRunId: UUID?): RepairRecord? {
+        val existing = recordsById[id] ?: return null
+        if (existing.status == RepairStatus.COMPLETED) return existing
+        if (existing.status != RepairStatus.RUNNING) return null
+        val updated = existing.copy(
+            status = RepairStatus.COMPLETED,
+            replacementJson = replacementJson,
+            agentRunId = agentRunId ?: existing.agentRunId,
+            failureError = null,
+            completedAt = existing.updatedAt,
+            failedAt = null,
+        )
+        recordsById[id] = updated
+        completedTransitions += updated
+        return updated
+    }
+
+    override fun fail(id: UUID, failureError: String, agentRunId: UUID?): RepairRecord? {
+        val existing = recordsById[id] ?: return null
+        if (existing.status == RepairStatus.FAILED) return existing
+        if (existing.status != RepairStatus.RUNNING) return null
+        val updated = existing.copy(
+            status = RepairStatus.FAILED,
+            agentRunId = agentRunId ?: existing.agentRunId,
+            failureError = failureError,
+            completedAt = null,
+            failedAt = existing.updatedAt,
+        )
+        recordsById[id] = updated
+        failedTransitions += updated
+        return updated
+    }
+
+    override fun invalidate(id: UUID, failureError: String): RepairRecord? {
+        val existing = recordsById[id] ?: return null
+        if (existing.status == RepairStatus.FAILED) return existing
+        if (existing.status != RepairStatus.COMPLETED) return null
+        val updated = existing.copy(
+            status = RepairStatus.FAILED,
+            failureError = failureError,
+            completedAt = null,
+            failedAt = existing.updatedAt,
+        )
+        recordsById[id] = updated
+        invalidatedTransitions += updated
+        return updated
+    }
+
+    override fun listPending(limit: Int): List<RepairRecord> = records
+        .filter { it.status == RepairStatus.QUEUED }
+        .take(limit)
+
+    override fun listForJob(jobId: UUID, limit: Int): List<RepairRecord> = records
+        .filter { it.jobId == jobId }
+        .take(limit)
+}

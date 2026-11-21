@@ -1,0 +1,23 @@
+-- Token usage accounting: per agent run, per graph node, project report
+
+ALTER TABLE jobs
+    ADD COLUMN IF NOT EXISTS usage_report JSONB;
+
+ALTER TABLE graph_nodes
+    ADD COLUMN IF NOT EXISTS input_tokens_api INT,
+    ADD COLUMN IF NOT EXISTS output_tokens_api INT,
+    ADD COLUMN IF NOT EXISTS input_tokens_est INT,
+    ADD COLUMN IF NOT EXISTS output_tokens_est INT,
+    ADD COLUMN IF NOT EXISTS agent_role TEXT,
+    ADD COLUMN IF NOT EXISTS agent_run_id UUID,
+    ADD COLUMN IF NOT EXISTS usage_meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+ALTER TABLE agent_runs
+    ADD COLUMN IF NOT EXISTS input_tokens_est INT,
+    ADD COLUMN IF NOT EXISTS output_tokens_est INT,
+    ADD COLUMN IF NOT EXISTS calculator TEXT,
+    ADD COLUMN IF NOT EXISTS nodes_written INT,
+    ADD COLUMN IF NOT EXISTS usage_meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+CREATE INDEX IF NOT EXISTS idx_graph_nodes_agent_run ON graph_nodes(agent_run_id);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_job_role ON agent_runs(job_id, agent_role);

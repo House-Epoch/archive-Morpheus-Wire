@@ -1,0 +1,81 @@
+plugins {
+    kotlin("jvm") version "2.1.10"
+    kotlin("plugin.serialization") version "2.1.10"
+    application
+    id("com.github.johnrengelman.shadow") version "8.1.1"
+}
+
+group = "com.storyatom"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
+}
+
+val ktorVersion = "3.1.1"
+val exposedVersion = "0.57.0"
+val flywayVersion = "11.3.1"
+
+dependencies {
+    implementation("io.ktor:ktor-server-core-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-server-netty-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-server-content-negotiation-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-server-cors-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-server-status-pages-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-server-call-logging-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-serialization-kotlinx-json-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-client-core-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-client-cio-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-client-content-negotiation-jvm:$ktorVersion")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.6.2")
+
+    implementation("org.jetbrains.exposed:exposed-core:$exposedVersion")
+    implementation("org.jetbrains.exposed:exposed-dao:$exposedVersion")
+    implementation("org.jetbrains.exposed:exposed-jdbc:$exposedVersion")
+    implementation("org.jetbrains.exposed:exposed-java-time:$exposedVersion")
+    implementation("org.jetbrains.exposed:exposed-json:$exposedVersion")
+
+    implementation("org.postgresql:postgresql:42.7.5")
+    implementation("com.zaxxer:HikariCP:6.2.1")
+    implementation("org.flywaydb:flyway-core:$flywayVersion")
+    implementation("org.flywaydb:flyway-database-postgresql:$flywayVersion")
+
+    implementation("ch.qos.logback:logback-classic:1.5.16")
+    implementation("com.typesafe:config:1.4.3")
+
+    // Minimal DOCX text extraction without full Apache POI surface
+    implementation("org.apache.poi:poi-ooxml:5.3.0")
+    // PDF text extraction
+    implementation("org.apache.pdfbox:pdfbox:3.0.4")
+
+    // LLM token estimator (cl100k_base ≈ Grok/OpenAI-compatible chat tokens)
+    implementation("com.knuddels:jtokkit:1.1.0")
+
+    testImplementation(kotlin("test"))
+    testImplementation("io.ktor:ktor-server-test-host-jvm:$ktorVersion")
+}
+
+application {
+    mainClass.set("com.storyatom.ApplicationKt")
+}
+
+kotlin {
+    jvmToolchain(21)
+}
+
+tasks {
+    shadowJar {
+        archiveBaseName.set("story-atom")
+        archiveClassifier.set("")
+        mergeServiceFiles()
+    }
+    named<Jar>("jar") {
+        enabled = false
+    }
+    build {
+        dependsOn(shadowJar)
+    }
+}

@@ -1,0 +1,148 @@
+// Migration 0014: every caller-choosable runtime_private key is owner- and project-scoped.
+//
+// Before 0014 runtime_private.steps.step_id (and runs, attempts, agent_sessions, checkpoints, handoffs, hook_receipts,
+// handoff_traces, test_credit_guard and policy_snapshots) were global primary keys. Under RLS another owner's row is
+// invisible but still occupies the key, so a second owner choosing the same id collided (23505) or, through an
+// ON CONFLICT ... DO UPDATE on the invisible row, was refused: the squatting class that 0011 and 0013 closed for the
+// barrier, the routes and the fences. Two owners here use the SAME project id and the SAME ids for everything.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+import * as runs from '../src/application/runs/index.mjs';
+import { insertPolicySnapshot } from '../src/policy/index.mjs';
+import { upsertQualificationCreditGuard, getQualificationCreditGuard } from '../src/policy/effect-gateway.mjs';
+import { recordHandoffTrace } from '../src/observability/trace-and-report.mjs';
+
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+};
+const PROJECT = `ownkeys_${crypto.randomUUID().slice(0, 8)}`;
+const A = crypto.randomUUID();
+const B = crypto.randomUUID();
+
+const OWNER_SCOPED = {
+  policy_snapshots: 'snapshot_id', runs: 'run_id', steps: 'step_id', attempts: 'attempt_id', agent_sessions: 'session_id',
+  checkpoints: 'checkpoint_id', handoffs: 'handoff_id', hook_receipts: 'receipt_id', handoff_traces: 'trace_id',
+  test_credit_guard: 'guard_id',
+};
+
+describe('runtime_private keys are owner-scoped (0014)', () => {
+  let sql;
+  before(() => { sql = postgres(DB); });
+  after(async () => {
+    for (const t of ['handoff_traces', 'handoffs', 'checkpoints', 'agent_sessions', 'attempts', 'steps', 'runs', 'hook_receipts',
+      'test_credit_guard', 'policy_snapshots']) {
+      await sql.unsafe(`DELETE FROM runtime_private.${t} WHERE project_id = $1`, [PROJECT]).catch(() => {});
+    }
+    await sql.end();
+  });
+
+  it('every caller-choosable runtime_private primary key begins with (owner_auth_id, project_id)', async () => {
+    const rows = await sql`
+      SELECT c.relname AS table, pg_get_constraintdef(k.oid) AS def
+      FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'runtime_private' AND k.contype = 'p'`;
+    const pk = Object.fromEntries(rows.map((r) => [r.table, r.def]));
+    for (const [table, id] of Object.entries(OWNER_SCOPED)) {
+      assert.equal(pk[table], `PRIMARY KEY (owner_auth_id, project_id, ${id})`, `${table} key`);
+    }
+    // Foreign keys follow the owner-scoped keys: a child can only point at its own owner's parent.
+    const fks = await sql`
+      SELECT c.relname AS table, pg_get_constraintdef(k.oid) AS def
+      FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'runtime_private' AND k.contype = 'f'`;
+    assert.ok(fks.length >= 9, 'runtime_private foreign keys are kept');
+    for (const fk of fks) assert.match(fk.def, /^FOREIGN KEY \(owner_auth_id, project_id, /, `${fk.table}: ${fk.def}`);
+    // Every table with an owner column in runtime_private has an owner-first key (none left global).
+    const global = rows.filter((r) => !/^PRIMARY KEY \(owner_auth_id/.test(r.def) && !/^PRIMARY KEY \(owner_auth_id\)/.test(r.def));
+    assert.deepEqual(global.map((r) => r.table), [], 'no global runtime_private primary key remains');
+  });
+
+  it('two owners with the same project id use the same run, step, attempt, session, checkpoint and receipt ids', async () => {
+    const ids = { runId: 'run_shared', stepId: 'step_shared', attemptId: 'att_shared', sessionId: 'sess_shared', checkpointId: 'chk_shared' };
+    const out = {};
+    for (const [owner, label] of [[A, 'a'], [B, 'b']]) {
+      await insertPolicySnapshot(sql, { snapshotId: 'ps_shared', projectId: PROJECT, ownerAuthId: owner, policyRevision: 1,
+        flags: { CANDIDATE_ENGINE_ENABLED: false, DARK_LAUNCH: true, STORY_ATOM_TWO_STEP_ENABLED: false, CALLMESH_ENGINE_ENABLED: false,
+          AGENT_SESSION_EXECUTION_ENABLED: false, CANDIDATE_PREVIEW_ENABLED: false, SHADOW_REPLAY_ENABLED: false, CANDIDATE_EMERGENCY_STOP: true },
+        executionMode: 'offline' });
+      const started = await runs.startRun({ sql, projectId: PROJECT, ownerAuthId: owner, runId: ids.runId, objective: `run of ${label}`,
+        policySnapshotId: 'ps_shared', steps: [{ stepId: ids.stepId, operation: 'story.patchCard', ordinal: 1 }] });
+      assert.equal(started.run.runId, ids.runId);
+      const attempt = await runs.startStepAttempt({ sql, projectId: PROJECT, ownerAuthId: owner, runId: ids.runId, stepId: ids.stepId, attemptId: ids.attemptId });
+      assert.equal(attempt.attemptId, ids.attemptId);
+      const attached = await runs.attachAgentSession({ sql, projectId: PROJECT, ownerAuthId: owner, runId: ids.runId, sessionId: ids.sessionId, agentName: `agent-${label}` });
+      assert.equal(attached.ok, true, `${label} attaches`);
+      const chk = await runs.saveCheckpoint({ sql, projectId: PROJECT, ownerAuthId: owner, principalId: owner, runId: ids.runId, stepId: ids.stepId,
+        sessionId: ids.sessionId, expectedGeneration: 1, checkpointId: ids.checkpointId, notes: `notes of ${label}` });
+      assert.notEqual(chk.ok, false, `${label} checkpoints: ${JSON.stringify(chk)}`);
+      const guard = await upsertQualificationCreditGuard(sql, { guardId: 'guard_shared', harnessName: `harness-${label}`, projectId: PROJECT, ownerAuthId: owner, maxTestCredits: label === 'a' ? 10 : 20 });
+      assert.equal(guard.harness_name, `harness-${label}`);
+      const eventId = '00000000-0000-4000-8000-00000000c0de';
+      const outbox = await runs.withRuntimeTx(sql, owner, (tx) => runs.insertOutboxEventInTx(tx, { eventId, projectId: PROJECT, ownerAuthId: owner,
+        aggregateId: ids.runId, eventType: 'test.shared', payload: { who: label } }));
+      assert.equal(outbox.event.payload.who, label);
+      const inbox = await runs.applyInboxEvent(sql, { consumerName: 'matrix', eventId, projectId: PROJECT, ownerAuthId: owner, payloadDigest: `d_${label}`, eventPayload: { who: label } });
+      assert.equal(inbox.ok, true, `${label} inbox: ${inbox.code}`);
+      const handoffId = 'hof_shared';
+      await sql.begin(async (tx) => {
+        await tx.unsafe('SET LOCAL ROLE role_runtime_app');
+        await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+        await tx`INSERT INTO runtime_private.handoffs (handoff_id, project_id, owner_auth_id, run_id, from_agent, to_agent, payload, status)
+          VALUES (${handoffId}, ${PROJECT}, ${owner}::uuid, ${ids.runId}, 'w1', 'w2', ${tx.json({ who: label })}, 'completed')`;
+      });
+      const trace = await recordHandoffTrace(sql, { traceId: 'trc_shared', handoffId, projectId: PROJECT, ownerAuthId: owner, eventType: 'agent.handoff.completed', detail: { who: label } });
+      assert.equal(trace.detail.who, label);
+      out[label] = { started, attempt };
+    }
+
+    // Each owner reads only its own rows, with its own content.
+    for (const [owner, label] of [[A, 'a'], [B, 'b']]) {
+      const read = await runs.readRun({ sql, projectId: PROJECT, ownerAuthId: owner, runId: 'run_shared' });
+      assert.equal(read.run?.runId ?? read.runId, 'run_shared');
+      const session = await runs.readAgentSession({ sql, projectId: PROJECT, ownerAuthId: owner, sessionId: 'sess_shared' });
+      assert.equal(session.sessionId, 'sess_shared');
+      const [own] = await runs.withRuntimeTx(sql, owner, (tx) => tx`SELECT agent_name FROM runtime_private.agent_sessions WHERE project_id = ${PROJECT} AND session_id = 'sess_shared'`);
+      assert.equal(own.agent_name, `agent-${label}`, 'RLS shows each owner only its own session');
+      const guard = await getQualificationCreditGuard(sql, { guardId: 'guard_shared', projectId: PROJECT, ownerAuthId: owner });
+      assert.equal(guard.max_test_credits, label === 'a' ? 10 : 20);
+    }
+
+    // One owner's completion moves only its own step and attempt.
+    await runs.completeStepAttempt({ sql, projectId: PROJECT, ownerAuthId: A, runId: 'run_shared', stepId: 'step_shared', attemptId: 'att_shared' });
+    const rows = await sql`SELECT owner_auth_id::text AS owner, status FROM runtime_private.attempts WHERE project_id = ${PROJECT} AND attempt_id = 'att_shared'`;
+    const byOwner = Object.fromEntries(rows.map((r) => [r.owner, r.status]));
+    assert.equal(byOwner[A], 'succeeded');
+    assert.equal(byOwner[B], 'running');
+
+    // Each owner holds exactly one row per shared id in every scoped table.
+    for (const [table, col] of Object.entries(OWNER_SCOPED)) {
+      const counts = await sql.unsafe(`SELECT owner_auth_id::text AS owner, count(*)::int AS n FROM runtime_private.${table}
+        WHERE project_id = $1 AND ${col} LIKE '%shared%' GROUP BY 1`, [PROJECT]);
+      if (table === 'hook_receipts') continue; // receipt ids are derived, checked through the outbox and inbox above
+      assert.deepEqual(Object.fromEntries(counts.map((c) => [c.owner, c.n])), { [A]: 1, [B]: 1 }, table);
+    }
+    const receipts = await sql`SELECT owner_auth_id::text AS owner, receipt_id FROM runtime_private.hook_receipts
+      WHERE project_id = ${PROJECT} AND receipt_id IN ('outbox_00000000-0000-4000-8000-00000000c0de', 'inbox_matrix_runtime_00000000-0000-4000-8000-00000000c0de')`;
+    assert.equal(receipts.filter((r) => r.owner === A).length, 2);
+    assert.equal(receipts.filter((r) => r.owner === B).length, 2);
+  });
+
+  it('a child row cannot point at another owner\'s parent with the same id', async () => {
+    const C = crypto.randomUUID();
+    await assert.rejects(sql.begin(async (tx) => {
+      await tx.unsafe('SET LOCAL ROLE role_runtime_app');
+      await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: C, role: 'authenticated' })}, true)`;
+      // run_shared exists for A and B in this project, not for C: the owner-scoped foreign key refuses it.
+      await tx`INSERT INTO runtime_private.steps (step_id, run_id, project_id, owner_auth_id, step_name, ordinal, status)
+        VALUES ('step_orphan', 'run_shared', ${PROJECT}, ${C}::uuid, 'x', 1, 'ready')`;
+    }), (err) => err.code === '23503');
+  });
+});

@@ -1,0 +1,155 @@
+// Typed GroundingPolicy (spatial-and-media "Geometry/motion grounding and final performance").
+//
+// The ShotPacket states, per element, what the spatial guide PRESERVES, what the accepted look and
+// performance instructions REINTERPRET, and what is IGNORED, plus measured/timed constraints.
+// Strict performance transfer is a deliberately selected preset, never inherited from the mere
+// existence of a reference video. Pure module: no I/O.
+import { GROUNDING_ELEMENT_ENUM, GROUNDING_MODE_ENUM } from '@morpheus/contracts';
+
+export const GROUNDING_POLICY_VERSION = 'grounding-policy/1.0.0';
+export const GROUNDING_ELEMENTS = Object.freeze([...GROUNDING_ELEMENT_ENUM]);
+export const GROUNDING_MODES = Object.freeze([...GROUNDING_MODE_ENUM]);
+
+// Elements a guide can only ever contribute as guide marks: never preserved into final frames.
+const NEVER_PRESERVED = Object.freeze(['callout_text', 'debug_colors']);
+// Elements that need a spatial guide (blocking still or previs video) to be preserved.
+const SPATIAL_ELEMENTS = Object.freeze(['room_topology', 'camera_side', 'camera_scale', 'camera_path', 'relative_positions', 'contact_and_props', 'screen_direction']);
+// Elements that need moving guidance (a previs video) to be preserved.
+const MOTION_ELEMENTS = Object.freeze(['camera_path', 'body_performance', 'gait', 'beat_timing']);
+
+const BLOCKING_ONLY = Object.freeze({
+  room_topology: 'preserve', camera_side: 'preserve', camera_scale: 'preserve', camera_path: 'preserve',
+  actor_identity: 'preserve', contact_and_props: 'preserve', relative_positions: 'preserve', beat_timing: 'preserve',
+  screen_direction: 'preserve',
+  body_performance: 'reinterpret', mannequin_shape: 'reinterpret', gait: 'reinterpret', facial_acting: 'reinterpret',
+  hands: 'reinterpret', wardrobe_materials: 'reinterpret', lighting: 'reinterpret',
+  callout_text: 'ignore', debug_colors: 'ignore',
+});
+
+export const GROUNDING_PRESETS = Object.freeze({
+  blocking_only: BLOCKING_ONLY,
+  strict_transfer: Object.freeze({ ...BLOCKING_ONLY, body_performance: 'preserve', gait: 'preserve' }),
+});
+
+// Plain-words names for prompts (the regex gate bans raw ids and certain words; these are safe).
+const LABELS = Object.freeze({
+  room_topology: 'room layout', camera_side: 'camera side', camera_scale: 'shot scale', camera_path: 'camera path',
+  actor_identity: 'who stands where (by identity)', contact_and_props: 'contact and prop possession',
+  relative_positions: 'relative positions', beat_timing: 'action-beat timing', screen_direction: 'screen direction of travel',
+  body_performance: 'exact body performance', mannequin_shape: 'mannequin body shapes', gait: 'walk cycle and gait',
+  facial_acting: 'facial acting', hands: 'hands', wardrobe_materials: 'wardrobe materials', lighting: 'lighting',
+  callout_text: 'guide callout text and labels', debug_colors: 'flat guide colors',
+});
+
+function policyError(code, message, detail) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = 422;
+  if (detail !== undefined) err.detail = detail;
+  return err;
+}
+
+/**
+ * Normalize a policy input: `{ preset?, elements?: {element: mode}, constraints?: [...] }` or a preset name.
+ * Unknown elements/modes, preserving guide marks and malformed constraints are refused.
+ */
+export function normalizeGroundingPolicy(input) {
+  const raw = typeof input === 'string' ? { preset: input } : (input ?? {});
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw policyError('invalid_grounding_policy', 'Grounding policy must be an object or a preset name');
+  const presetName = raw.preset ?? 'blocking_only';
+  const overrides = raw.elements ?? raw.overrides ?? {};
+  if (presetName !== 'custom' && !GROUNDING_PRESETS[presetName]) {
+    throw policyError('invalid_grounding_policy', `Unknown grounding preset "${presetName}"`, { preset: presetName });
+  }
+  const base = presetName === 'custom' ? BLOCKING_ONLY : GROUNDING_PRESETS[presetName];
+  for (const [el, mode] of Object.entries(overrides)) {
+    if (!GROUNDING_ELEMENTS.includes(el)) throw policyError('invalid_grounding_policy', `Unknown grounding element "${el}"`, { element: el });
+    if (!GROUNDING_MODES.includes(mode)) throw policyError('invalid_grounding_policy', `Grounding mode for ${el} must be preserve, reinterpret or ignore`, { element: el, mode });
+  }
+  const elements = Object.fromEntries(GROUNDING_ELEMENTS.map((el) => [el, overrides[el] ?? base[el]]));
+  for (const el of NEVER_PRESERVED) {
+    if (elements[el] === 'preserve') throw policyError('grounding_guide_marks_cannot_be_preserved', `${LABELS[el]} are guide marks and can never be preserved into the final frames`, { element: el });
+  }
+  const changed = Object.keys(overrides).some((el) => overrides[el] !== base[el]);
+  const preset = presetName === 'custom' || changed ? 'custom' : presetName;
+  const constraints = (raw.constraints ?? []).map((c, i) => {
+    if (!c || !GROUNDING_ELEMENTS.includes(c.element) || !['timed', 'measured'].includes(c.kind)) {
+      throw policyError('invalid_grounding_constraint', `Constraint ${i} needs a known element and kind timed|measured`, { index: i });
+    }
+    const out = { element: c.element, kind: c.kind };
+    if (c.startSeconds !== undefined || c.endSeconds !== undefined) {
+      const s = Number(c.startSeconds);
+      const e = Number(c.endSeconds);
+      if (!Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e <= s) {
+        throw policyError('invalid_grounding_constraint', `Constraint ${i} needs 0 <= startSeconds < endSeconds`, { index: i });
+      }
+      out.startSeconds = Math.round(s * 1000) / 1000;
+      out.endSeconds = Math.round(e * 1000) / 1000;
+    } else if (c.kind === 'timed') {
+      throw policyError('invalid_grounding_constraint', `Timed constraint ${i} needs startSeconds and endSeconds`, { index: i });
+    }
+    if (c.measuredValue !== undefined) out.measuredValue = c.measuredValue;
+    if (c.unit !== undefined) out.unit = String(c.unit);
+    if (c.source !== undefined) out.source = String(c.source);
+    if (elements[c.element] !== 'preserve') {
+      throw policyError('grounding_constraint_not_preserved', `A constraint on ${LABELS[c.element]} needs that element to be preserved`, { element: c.element });
+    }
+    return out;
+  });
+  return { policyVersion: GROUNDING_POLICY_VERSION, preset, elements, constraints };
+}
+
+/**
+ * The default policy for a shot: none without a spatial guide; blocking-only otherwise. A previs video
+ * alone never selects strict transfer.
+ */
+export function defaultGroundingPolicy({ hasBlockingStill = false, hasPrevisVideo = false } = {}) {
+  return hasBlockingStill || hasPrevisVideo ? normalizeGroundingPolicy('blocking_only') : null;
+}
+
+/**
+ * Check a policy against the guides the shot actually has; unsupported combinations fail before submit.
+ */
+export function validateGroundingAgainstGuides(policy, { hasBlockingStill = false, hasPrevisVideo = false, durationSeconds = null } = {}) {
+  if (!policy) return;
+  const preserved = GROUNDING_ELEMENTS.filter((el) => policy.elements[el] === 'preserve');
+  if (!hasBlockingStill && !hasPrevisVideo) {
+    const needsGuide = preserved.filter((el) => SPATIAL_ELEMENTS.includes(el) || MOTION_ELEMENTS.includes(el));
+    if (needsGuide.length) {
+      throw policyError('grounding_guide_missing', `Preserving ${needsGuide.map((e) => LABELS[e]).join(', ')} needs a blocking still or previs video guide`, { elements: needsGuide });
+    }
+  }
+  if (!hasPrevisVideo) {
+    const needsMotion = preserved.filter((el) => MOTION_ELEMENTS.includes(el) && (el !== 'camera_path' && el !== 'beat_timing'));
+    if (needsMotion.length) {
+      throw policyError('strict_transfer_requires_previs_video', `Preserving ${needsMotion.map((e) => LABELS[e]).join(', ')} needs a previs video guide`, { elements: needsMotion });
+    }
+  }
+  if (durationSeconds !== null) {
+    for (const c of policy.constraints) {
+      if (c.endSeconds !== undefined && c.endSeconds > durationSeconds + 1e-6) {
+        throw policyError('grounding_constraint_outside_shot', `Constraint on ${LABELS[c.element]} ends at ${c.endSeconds}s, after the shot (${durationSeconds}s)`, { element: c.element });
+      }
+    }
+  }
+}
+
+/** Deterministic prompt sentences for a policy, naming the guide by its provider ordinal. */
+export function compileGroundingInstructions(policy, { guideOrdinal = null } = {}) {
+  if (!policy) return [];
+  const group = (mode) => GROUNDING_ELEMENTS.filter((el) => policy.elements[el] === mode).map((el) => LABELS[el]);
+  const from = guideOrdinal ? ` from ${guideOrdinal}` : ' from the spatial guide';
+  const lines = [];
+  const keep = group('preserve');
+  const redo = group('reinterpret');
+  const drop = group('ignore');
+  if (keep.length) lines.push(`Grounding (preserve exactly${from}): ${keep.join(', ')}.`);
+  if (redo.length) lines.push(`Grounding (reinterpret through the look and performance references, not the guide): ${redo.join(', ')}.`);
+  if (drop.length) lines.push(`Grounding (ignore entirely, never show): ${drop.join(', ')}.`);
+  for (const c of policy.constraints) {
+    const span = c.startSeconds !== undefined ? ` from ${c.startSeconds}s to ${c.endSeconds}s` : '';
+    const value = c.measuredValue !== undefined ? ` (measured ${c.measuredValue}${c.unit ? ` ${c.unit}` : ''})` : '';
+    lines.push(`Hold ${LABELS[c.element]}${span}${value} exactly as the guide shows.`);
+  }
+  return lines;
+}

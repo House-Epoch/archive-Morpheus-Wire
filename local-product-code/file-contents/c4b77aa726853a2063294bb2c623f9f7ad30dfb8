@@ -1,0 +1,113 @@
+#!/usr/bin/env node
+// One command per approved live qualification run (PLAN-022 Wave 5), through the Higgsfield CLI connector.
+//
+//   node scripts/qualify-live.mjs gate-shot  --dry-run | --live --max-credits 15  [--attempts 1..3] [--kit DIR --make-kit]
+//   node scripts/qualify-live.mjs comic-page --dry-run | --live --max-credits 3   [--speaker-boxes FILE]
+//   node scripts/qualify-live.mjs tts-line   --dry-run | --live --max-credits 5   --voice-id ID [--voice-type preset|element]
+//
+// Exactly one of --dry-run / --live. A dry run opens no network connection and cannot spend: it compiles,
+// stamps, materializes (placeholder ids), prices and gates the exact request, prints what would be sent, then
+// runs the post-collection checks on a local stand-in (evidence scope "fixture"). A live run needs
+// --max-credits (<= 300) and MW_HF_CONNECTOR_TOKEN; the gate prices every generation (recorded price, plus the
+// signed-in `higgsfield generate cost` read unless --no-price-read) and refuses anything unpriced or over the cap.
+// Connector: --connector-url (default http://127.0.0.1:8791/higgsfield-connector/mcp).
+// Exit: 0 dry run completed / live run passed; 2 live checks failed; 3 refused (cap, price, gate, missing
+// connector token); 64 usage. Pricing and the cap are checked before any reference upload, so a refused live
+// run never contacts the connector.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
+
+import { createCreditGate } from '../src/application/qualification/credit-gate.mjs';
+import { createCliPriceRead } from '../src/adapters/qualification/higgsfield-price-read.mjs';
+import {
+  DEFAULT_CONNECTOR_URL,
+  buildGateKit,
+  createQualificationProvider,
+  runComicPage,
+  runGateShot,
+  runTtsLine,
+} from '../src/application/qualification/live-runs.mjs';
+import { createLocalWhisperAsr } from '../src/adapters/asr/asr.mjs';
+import { createWindowsOcr } from '../src/adapters/ocr/ocr.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const RUNS = ['gate-shot', 'comic-page', 'tts-line'];
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    'dry-run': { type: 'boolean', default: false },
+    live: { type: 'boolean', default: false },
+    'max-credits': { type: 'string' },
+    'connector-url': { type: 'string', default: process.env.HIGGSFIELD_CONNECTOR_MCP_URL || DEFAULT_CONNECTOR_URL },
+    out: { type: 'string' },
+    kit: { type: 'string' },
+    'make-kit': { type: 'boolean', default: false },
+    'shot-package': { type: 'string', default: path.join(ROOT, 'tests/fixtures/spatial/walk-east.shot-package.json') },
+    attempts: { type: 'string', default: '1' },
+    'voice-id': { type: 'string' },
+    'voice-type': { type: 'string', default: 'preset' },
+    line: { type: 'string', default: 'The gate is open.' },
+    'speaker-boxes': { type: 'string' },
+    'no-price-read': { type: 'boolean', default: false },
+  },
+});
+
+const run = positionals[0];
+if (!RUNS.includes(run) || values['dry-run'] === values.live) {
+  console.error(`usage: qualify-live.mjs <${RUNS.join('|')}> (--dry-run | --live --max-credits N) [options]`);
+  process.exit(64);
+}
+const dryRun = values['dry-run'];
+const outDir = path.resolve(values.out ?? path.join(ROOT, 'qualification-out', `${run}-${dryRun ? 'dry' : 'live'}-${Date.now()}`));
+
+let gate;
+try {
+  gate = createCreditGate({
+    dryRun,
+    capCredits: values['max-credits'] === undefined ? undefined : Number(values['max-credits']),
+    priceRead: !dryRun && !values['no-price-read'] ? createCliPriceRead() : null,
+  });
+} catch (err) {
+  console.error(JSON.stringify({ refused: err.code, message: err.message }));
+  process.exit(3);
+}
+
+// A missing or malformed connector token is a refusal (exit 3) before anything is built or contacted.
+let provider;
+try {
+  provider = createQualificationProvider({ dryRun, connectorUrl: values['connector-url'], token: process.env.MW_HF_CONNECTOR_TOKEN ?? null, gate });
+} catch (err) {
+  console.error(JSON.stringify({ refused: err.code ?? 'provider_unavailable', message: err.message }));
+  process.exit(3);
+}
+const asr = createLocalWhisperAsr();
+
+let result;
+try {
+  if (run === 'gate-shot') {
+    const kitDir = path.resolve(values.kit ?? path.join(outDir, 'kit'));
+    if (values['make-kit'] || !values.kit) await buildGateKit(kitDir, { shotPackagePath: values['shot-package'], line: values.line });
+    result = await runGateShot({ kitDir, outDir, dryRun, gate, provider, asr, line: values.line, attempts: Number(values.attempts) });
+  } else if (run === 'comic-page') {
+    const speakerBoxes = values['speaker-boxes'] ? JSON.parse(await fs.readFile(values['speaker-boxes'], 'utf8')) : null;
+    result = await runComicPage({ outDir, dryRun, gate, provider, ocr: createWindowsOcr(), speakerBoxes });
+  } else {
+    result = await runTtsLine({ outDir, dryRun, gate, provider, asr, line: values.line, voiceId: values['voice-id'], voiceType: values['voice-type'] });
+  }
+} catch (err) {
+  result = { run, dryRun, error: { code: err.code ?? 'qualification_failed', message: err.message, ...(err.detail !== undefined ? { detail: err.detail } : {}), ...(err.errors ? { errors: err.errors } : {}) } };
+}
+
+const receipt = { ...result, credits: gate.summary(), connectorUrl: values['connector-url'], outDir, finishedAt: new Date().toISOString() };
+await fs.mkdir(outDir, { recursive: true });
+await fs.writeFile(path.join(outDir, 'receipt.json'), JSON.stringify(receipt, null, 2));
+console.log(JSON.stringify(receipt, null, 2));
+
+const refused = receipt.credits.ledger.some((e) => e.decision === 'refused');
+if (receipt.error) process.exit(refused ? 3 : 1);
+if (dryRun) process.exit(0);
+if (refused) process.exit(3);
+process.exit(result.passed ? 0 : 2);

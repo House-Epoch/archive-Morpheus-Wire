@@ -1,0 +1,64 @@
+package com.storyatom.agents
+
+import com.storyatom.domain.ExcerptCoord
+import com.storyatom.domain.KeyEvent
+import com.storyatom.domain.Narrative
+import com.storyatom.domain.NodeType
+import com.storyatom.domain.StorySchema
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class GraphWriterTest {
+    private val json = Json { encodeDefaults = true }
+
+    @Test
+    fun `story graph items contain concrete nodes for every key event`() {
+        val schema = StorySchema(
+            synopsis = "A courier crosses the city.",
+            key_events = listOf(
+                KeyEvent(
+                    id = "evt_departure",
+                    summary = "The courier leaves the depot.",
+                    source_excerpt = ExcerptCoord(`in` = listOf(4, 0), out = listOf(6, 2)),
+                ),
+                KeyEvent(
+                    id = "evt_arrival",
+                    summary = "The courier reaches the tower.",
+                    source_excerpt = ExcerptCoord(`in` = listOf(20, 0), out = listOf(22, 0)),
+                ),
+            ),
+            narratives = listOf(
+                Narrative(
+                    id = "nar_delivery",
+                    description = "The delivery",
+                    events = listOf("evt_departure", "evt_arrival"),
+                ),
+            ),
+        )
+
+        val items = buildStoryGraphItems(schema, json)
+
+        assertEquals(4, items.size)
+        assertEquals(4, GraphWriter.countStoryNodes(schema))
+        assertEquals(NodeType.EVENT, NodeType.fromDb("event"))
+
+        val event = items.single { it.key == "evt_departure" }
+        assertEquals(NodeType.EVENT, event.type)
+        assertEquals("The courier leaves the depot.", event.label)
+        assertEquals("evt_departure", event.payload.getValue("id").jsonPrimitive.content)
+        assertEquals(
+            "The courier leaves the depot.",
+            event.payload.getValue("summary").jsonPrimitive.content,
+        )
+        assertEquals(
+            listOf(4, 0),
+            event.payload.getValue("source_excerpt").jsonObject
+                .getValue("in").jsonArray
+                .map { it.jsonPrimitive.content.toInt() },
+        )
+    }
+}

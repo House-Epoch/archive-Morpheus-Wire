@@ -1,0 +1,85 @@
+// T-03 Storage: the four private Morpheus buckets behave as capability-only
+// against a REAL local Supabase Storage HTTP service (not just bucket rows).
+// Runs only against a loopback stack the operator names:
+//   MORPHEUS_LOCAL_SUPABASE_URL, MORPHEUS_LOCAL_SUPABASE_SERVICE_KEY,
+//   MORPHEUS_LOCAL_SUPABASE_ANON_KEY, optional MORPHEUS_LOCAL_SUPABASE_JWT_SECRET.
+import { describe, it, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+const BASE = process.env.MORPHEUS_LOCAL_SUPABASE_URL;
+const SERVICE = process.env.MORPHEUS_LOCAL_SUPABASE_SERVICE_KEY;
+const ANON = process.env.MORPHEUS_LOCAL_SUPABASE_ANON_KEY;
+const JWT_SECRET = process.env.MORPHEUS_LOCAL_SUPABASE_JWT_SECRET;
+const BUCKETS = ['morpheus-sources', 'morpheus-assets', 'morpheus-deliveries', 'morpheus-shadow'];
+
+function loopback(url) {
+  try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url).hostname); } catch { return false; }
+}
+const skip = !BASE || !SERVICE || !ANON ? 'set MORPHEUS_LOCAL_SUPABASE_URL/_SERVICE_KEY/_ANON_KEY for a local stack'
+  : !loopback(BASE) ? 'refusing a non-loopback Storage URL' : false;
+
+function userJwt(sub) {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, role: 'authenticated', aud: 'authenticated', exp: Math.floor(Date.now() / 1000) + 600 })}`;
+  return `${body}.${crypto.createHmac('sha256', JWT_SECRET).update(body).digest('base64url')}`;
+}
+const as = (key) => ({ apikey: key === SERVICE ? SERVICE : ANON, Authorization: `Bearer ${key}` });
+const storage = (p, init = {}) => fetch(`${BASE}/storage/v1/${p}`, { ...init, signal: AbortSignal.timeout(10_000) });
+
+describe('private Morpheus buckets over the real Storage HTTP API', { skip }, () => {
+  const prefix = `conformance_${crypto.randomUUID()}`;
+  const bytes = crypto.randomBytes(64);
+  const uploaded = [];
+
+  after(async () => {
+    for (const bucket of BUCKETS) {
+      await storage(`object/${bucket}`, { method: 'DELETE', headers: { ...as(SERVICE), 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: uploaded.filter((u) => u.bucket === bucket).map((u) => u.path) }) }).catch(() => {});
+    }
+  });
+
+  it('all four buckets exist and are private', async () => {
+    const res = await storage('bucket', { headers: as(SERVICE) });
+    assert.equal(res.status, 200);
+    const list = await res.json();
+    for (const id of BUCKETS) {
+      const b = list.find((x) => x.id === id);
+      assert.ok(b, `${id} missing`);
+      assert.equal(b.public, false, `${id} must be private`);
+    }
+  });
+
+  for (const bucket of BUCKETS) {
+    it(`${bucket}: only the service writes; anon, users and public URLs are refused; signed URLs expire`, async () => {
+      const path = `${prefix}/${bucket}.bin`;
+      const put = await storage(`object/${bucket}/${path}`, { method: 'POST', headers: { ...as(SERVICE), 'Content-Type': 'application/octet-stream' }, body: bytes });
+      assert.equal(put.status, 200, await put.text());
+      uploaded.push({ bucket, path });
+
+      const pub = await storage(`object/public/${bucket}/${path}`);
+      assert.ok(pub.status >= 400, `public URL must fail, got ${pub.status}`);
+      const anonRead = await storage(`object/authenticated/${bucket}/${path}`, { headers: as(ANON) });
+      assert.ok(anonRead.status >= 400, `anon read must fail, got ${anonRead.status}`);
+      const anonWrite = await storage(`object/${bucket}/${prefix}/anon.bin`, { method: 'POST', headers: { ...as(ANON), 'Content-Type': 'application/octet-stream' }, body: bytes });
+      assert.ok(anonWrite.status >= 400, `anon write must fail, got ${anonWrite.status}`);
+
+      if (JWT_SECRET) {
+        const user = userJwt(crypto.randomUUID());
+        const userRead = await storage(`object/authenticated/${bucket}/${path}`, { headers: { apikey: ANON, Authorization: `Bearer ${user}` } });
+        assert.ok(userRead.status >= 400, `signed-in user direct read must fail, got ${userRead.status}`);
+        const userWrite = await storage(`object/${bucket}/${prefix}/user.bin`, { method: 'POST', headers: { apikey: ANON, Authorization: `Bearer ${user}`, 'Content-Type': 'application/octet-stream' }, body: bytes });
+        assert.ok(userWrite.status >= 400, `signed-in user direct write must fail, got ${userWrite.status}`);
+      }
+
+      const sign = await storage(`object/sign/${bucket}/${path}`, { method: 'POST', headers: { ...as(SERVICE), 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 2 }) });
+      assert.equal(sign.status, 200);
+      const { signedURL } = await sign.json();
+      const ok = await storage(signedURL.replace(/^\//, ''));
+      assert.equal(ok.status, 200);
+      assert.deepEqual(Buffer.from(await ok.arrayBuffer()), bytes);
+      await new Promise((r) => setTimeout(r, 3_200));
+      const expired = await storage(signedURL.replace(/^\//, ''));
+      assert.ok(expired.status >= 400, `expired capability must fail, got ${expired.status}`);
+    });
+  }
+});

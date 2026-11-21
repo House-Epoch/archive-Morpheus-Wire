@@ -1,0 +1,46 @@
+// Exact audio slice for a partial-span anchor: [start, end) of a track as a new PCM WAV, cut by sample
+// with ffmpeg atrim (no keyframe snapping), then measured: the slice's own probed duration must match.
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+
+function sliceError(code, message, status = 422, detail) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  if (detail !== undefined) err.detail = detail;
+  return err;
+}
+
+function run(bin, args, timeoutMs = 60_000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL' });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { if (err.length < 32_768) err += d; });
+    child.on('error', (e) => reject(sliceError('ffmpeg_unavailable', e.message, 503)));
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(sliceError('audio_slice_failed', err.slice(-1500) || `exit ${code}`, 502))));
+  });
+}
+
+export async function sliceAudioSpan({ inputPath, outputPath, start, end, toleranceSeconds = 0.005,
+  ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg', ffprobe = process.env.FFPROBE_PATH || 'ffprobe' }) {
+  const s = Number(start);
+  const e = Number(end);
+  if (!Number.isFinite(s) || !Number.isFinite(e) || s < 0 || e <= s) throw sliceError('invalid_audio_slice', 'Need 0 <= start < end', 400);
+  await run(ffmpeg, ['-v', 'error', '-y', '-i', inputPath, '-vn', '-af', `atrim=start=${s}:end=${e},asetpts=PTS-STARTPTS`, '-c:a', 'pcm_s16le', outputPath]);
+  const probe = JSON.parse(await run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', outputPath]));
+  const durationSeconds = Number(probe?.format?.duration);
+  if (!Number.isFinite(durationSeconds) || Math.abs(durationSeconds - (e - s)) > toleranceSeconds) {
+    throw sliceError('audio_slice_duration_mismatch', `Slice measured ${durationSeconds}s, expected ${e - s}s`, 422, { durationSeconds, expected: e - s });
+  }
+  const bytes = await fs.readFile(outputPath);
+  return {
+    sourceStart: s,
+    sourceEnd: e,
+    durationSeconds: Math.round(durationSeconds * 1000) / 1000,
+    byteLength: bytes.length,
+    sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+  };
+}

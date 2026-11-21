@@ -1,0 +1,310 @@
+package com.storyatom.agents
+
+import com.storyatom.db.GraphRepository
+import com.storyatom.domain.BeatSchema
+import com.storyatom.domain.CastSchema
+import com.storyatom.domain.EdgeKind
+import com.storyatom.domain.FramePlan
+import com.storyatom.domain.LocationSchema
+import com.storyatom.domain.NodeType
+import com.storyatom.domain.PropSchema
+import com.storyatom.domain.SceneSchema
+import com.storyatom.domain.StorySchema
+import com.storyatom.domain.WorldSchema
+import com.storyatom.llm.CallTokenUsage
+import com.storyatom.llm.NodeTokenShare
+import com.storyatom.llm.TokenCalculator
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import java.util.UUID
+
+class GraphWriter(
+    private val graph: GraphRepository,
+    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+) {
+    private fun share(usage: CallTokenUsage?, index: Int, total: Int): NodeTokenShare? {
+        if (usage == null) return null
+        val n = total.coerceAtLeast(1)
+        fun split(v: Int?): Int {
+            val x = v ?: 0
+            if (x <= 0) return 0
+            val base = x / n
+            val rem = x % n
+            return base + if (index < rem) 1 else 0
+        }
+        return NodeTokenShare(
+            inputTokensApi = split(usage.inputTokensApi),
+            outputTokensApi = split(usage.outputTokensApi),
+            inputTokensEst = split(usage.inputTokensEst),
+            outputTokensEst = split(usage.outputTokensEst),
+            agentRole = usage.agentRole,
+            agentRunId = usage.agentRunId,
+            calculator = usage.calculator,
+            shareIndex = index,
+            shareOf = n,
+            mechanical = false,
+        )
+    }
+
+    private fun upsert(
+        jobId: UUID,
+        key: String,
+        type: NodeType,
+        label: String?,
+        payload: JsonObject,
+        inferred: Boolean = false,
+        usage: NodeTokenShare? = null,
+    ) {
+        graph.upsertNode(
+            jobId = jobId,
+            nodeKey = key,
+            type = type,
+            label = label,
+            payload = payload,
+            inferred = inferred,
+            usage = usage,
+        )
+    }
+
+    fun writeStory(jobId: UUID, schema: StorySchema, usage: CallTokenUsage? = null): Int {
+        val nodes = mutableListOf<Pair<String, () -> Unit>>()
+        // Build then write with stable share indices
+        val items = buildList {
+            add(Triple("story_main", NodeType.STORY, "Story") to json.encodeToJsonElement(schema).jsonObject)
+            for (nar in schema.narratives) {
+                add(
+                    Triple(nar.id, NodeType.NARRATIVE, nar.description) to buildJsonObject {
+                        put("description", nar.description)
+                        put("events", json.encodeToJsonElement(nar.events))
+                    },
+                )
+            }
+        }
+        items.forEachIndexed { idx, (meta, payload) ->
+            val (key, type, label) = meta
+            upsert(jobId, key, type, label, payload, usage = share(usage, idx, items.size))
+        }
+        for (nar in schema.narratives) {
+            graph.upsertEdge(jobId, "story_main", nar.id, EdgeKind.CONTAINS)
+        }
+        for (evt in schema.key_events) {
+            graph.upsertEdge(jobId, "story_main", evt.id, EdgeKind.CONTAINS, buildJsonObject {
+                put("kind", "key_event")
+                put("summary", evt.summary)
+            })
+        }
+        return items.size
+    }
+
+    fun writeWorld(jobId: UUID, schema: WorldSchema, usage: CallTokenUsage? = null): Int {
+        val items = buildList {
+            add(Triple("world_main", NodeType.WORLD, "World") to json.encodeToJsonElement(schema.world).jsonObject)
+            for (p in schema.world.principles) {
+                add(
+                    Triple(p.tag, NodeType.PRINCIPLE, p.tag) to buildJsonObject {
+                        put("description", p.description)
+                    },
+                )
+            }
+            for (loc in schema.locations) {
+                add(
+                    Triple(loc.id, NodeType.LOCATION, loc.name) to json.encodeToJsonElement(loc).jsonObject,
+                )
+            }
+        }
+        items.forEachIndexed { idx, (meta, payload) ->
+            val (key, type, label) = meta
+            val inferred = schema.locations.firstOrNull { it.id == key }?.inferred ?: false
+            upsert(jobId, key, type, label, payload, inferred = inferred, usage = share(usage, idx, items.size))
+        }
+        for (p in schema.world.principles) {
+            graph.upsertEdge(jobId, "world_main", p.tag, EdgeKind.CONTAINS)
+        }
+        for (loc in schema.locations) {
+            graph.upsertEdge(jobId, "world_main", loc.id, EdgeKind.CONTAINS)
+        }
+        return items.size
+    }
+
+    fun writeCast(
+        jobId: UUID,
+        schema: CastSchema,
+        usage: CallTokenUsage? = null,
+        worldEra: String = "",
+        worldAdvancements: String = "",
+    ): Int {
+        val filled = InferenceFiller.fillCast(schema, worldEra, worldAdvancements)
+        filled.cast.forEachIndexed { idx, c ->
+            upsert(
+                jobId, c.id, NodeType.CAST, c.name,
+                json.encodeToJsonElement(c).jsonObject,
+                inferred = c.inferred,
+                usage = share(usage, idx, filled.cast.size.coerceAtLeast(1)),
+            )
+            graph.upsertEdge(jobId, "world_main", c.id, EdgeKind.CONTAINS)
+            graph.upsertEdge(jobId, "story_main", c.id, EdgeKind.DERIVED_FROM)
+        }
+        return filled.cast.size
+    }
+
+    fun writeProps(
+        jobId: UUID,
+        schema: PropSchema,
+        usage: CallTokenUsage? = null,
+        worldEra: String = "",
+    ): Int {
+        val filled = InferenceFiller.fillProps(schema, worldEra)
+        filled.props.forEachIndexed { idx, p ->
+            upsert(
+                jobId, p.id, NodeType.PROP, p.name,
+                json.encodeToJsonElement(p).jsonObject,
+                inferred = p.inferred,
+                usage = share(usage, idx, filled.props.size.coerceAtLeast(1)),
+            )
+            graph.upsertEdge(jobId, "world_main", p.id, EdgeKind.CONTAINS)
+            graph.upsertEdge(jobId, "story_main", p.id, EdgeKind.DERIVED_FROM)
+        }
+        return filled.props.size
+    }
+
+    fun writeLocations(
+        jobId: UUID,
+        schema: LocationSchema,
+        usage: CallTokenUsage? = null,
+        worldEra: String = "",
+    ): Int {
+        val filled = InferenceFiller.fillLocations(schema, worldEra)
+        filled.locations.forEachIndexed { idx, loc ->
+            upsert(
+                jobId, loc.id, NodeType.LOCATION, loc.name,
+                json.encodeToJsonElement(loc).jsonObject,
+                inferred = loc.inferred,
+                usage = share(usage, idx, filled.locations.size.coerceAtLeast(1)),
+            )
+            graph.upsertEdge(jobId, "world_main", loc.id, EdgeKind.CONTAINS)
+        }
+        return filled.locations.size
+    }
+
+    fun writeScenes(jobId: UUID, schema: SceneSchema, usage: CallTokenUsage? = null): Int {
+        schema.scenes.forEachIndexed { idx, s ->
+            upsert(
+                jobId, s.id, NodeType.SCENE, s.title.ifBlank { "Scene ${s.number}" },
+                json.encodeToJsonElement(s).jsonObject,
+                usage = share(usage, idx, schema.scenes.size.coerceAtLeast(1)),
+            )
+            graph.upsertEdge(jobId, "story_main", s.id, EdgeKind.CONTAINS)
+            s.cast_present.forEach { graph.upsertEdge(jobId, it, s.id, EdgeKind.PRESENT_IN) }
+            s.locations.forEach { graph.upsertEdge(jobId, s.id, it, EdgeKind.LOCATED_IN) }
+            s.props_present.forEach { graph.upsertEdge(jobId, s.id, it, EdgeKind.USES) }
+            s.narrative?.let { graph.upsertEdge(jobId, it, s.id, EdgeKind.NARRATIVE_OF) }
+        }
+        return schema.scenes.size
+    }
+
+    fun writeBeats(
+        jobId: UUID,
+        schema: BeatSchema,
+        forceSceneId: String? = null,
+        usage: CallTokenUsage? = null,
+    ): Int {
+        var written = 0
+        val total = schema.beats.size.coerceAtLeast(1)
+        schema.beats.forEachIndexed { idx, raw ->
+            val sceneId = forceSceneId?.takeIf { it.isNotBlank() }
+                ?: raw.parent_scene_id.takeIf { it.isNotBlank() }
+                ?: "scene_unknown"
+            val order = if (raw.order > 0) raw.order else idx + 1
+            val uniqueId = uniqueBeatId(raw.id, sceneId, order)
+            val rawBeat = raw.copy(id = uniqueId, parent_scene_id = sceneId, order = order)
+            val b = InferenceFiller.fillBeats(BeatSchema(beats = listOf(rawBeat))).beats.first()
+            upsert(
+                jobId, b.id, NodeType.BEAT, b.id,
+                json.encodeToJsonElement(b).jsonObject,
+                usage = share(usage, idx, total),
+            )
+            graph.upsertEdge(jobId, b.parent_scene_id, b.id, EdgeKind.PARENT_OF)
+            if (b.location_3d.isNotBlank()) {
+                graph.upsertEdge(jobId, b.id, b.location_3d, EdgeKind.LOCATED_IN)
+            }
+            written++
+        }
+        return written
+    }
+
+    private fun uniqueBeatId(rawId: String, sceneId: String, order: Int): String {
+        val padded = order.toString().padStart(3, '0')
+        val preferred = "beat_${sceneId}_$padded"
+        if (rawId.isBlank()) return preferred
+        if (rawId.startsWith("beat_${sceneId}_") || rawId.startsWith("${sceneId}_beat_")) return rawId
+        if (rawId.matches(Regex("""beat_?\d+""", RegexOption.IGNORE_CASE)) ||
+            (rawId.matches(Regex("""beat_[a-z]+_\d+""", RegexOption.IGNORE_CASE)) && !rawId.contains(sceneId))
+        ) {
+            return preferred
+        }
+        return if (rawId.contains(sceneId)) rawId else "${sceneId}_$rawId"
+    }
+
+    fun writeFrames(jobId: UUID, plan: FramePlan): Int {
+        for (f in plan.frames) {
+            val payload = json.encodeToJsonElement(f).jsonObject
+            val est = TokenCalculator.count(payload.toString())
+            graph.upsertNode(
+                jobId = jobId,
+                nodeKey = f.id,
+                type = NodeType.FRAME,
+                label = "Frame ${f.grid_cell}",
+                payload = payload,
+                usage = NodeTokenShare(
+                    inputTokensApi = 0,
+                    outputTokensApi = 0,
+                    inputTokensEst = 0,
+                    outputTokensEst = est,
+                    agentRole = "FRAME_COMPOSER",
+                    agentRunId = null,
+                    mechanical = true,
+                ),
+            )
+            graph.upsertEdge(jobId, f.parent_beat_id, f.id, EdgeKind.PARENT_OF)
+        }
+        return plan.frames.size
+    }
+
+    fun writeProjectNode(jobId: UUID, title: String?, usageReport: JsonObject) {
+        graph.upsertNode(
+            jobId = jobId,
+            nodeKey = "project_main",
+            type = NodeType.PROJECT,
+            label = title ?: "Project",
+            payload = buildJsonObject {
+                put("title", title ?: "")
+                put("usage_report", usageReport)
+            },
+            usage = NodeTokenShare(
+                inputTokensApi = 0,
+                outputTokensApi = 0,
+                inputTokensEst = 0,
+                outputTokensEst = TokenCalculator.count(usageReport.toString()),
+                agentRole = "USAGE_AGGREGATOR",
+                agentRunId = null,
+                mechanical = true,
+            ),
+        )
+        graph.upsertEdge(jobId, "project_main", "story_main", EdgeKind.CONTAINS)
+        graph.upsertEdge(jobId, "project_main", "world_main", EdgeKind.CONTAINS)
+    }
+
+    companion object {
+        fun countStoryNodes(schema: StorySchema) = 1 + schema.narratives.size
+        fun countWorldNodes(schema: WorldSchema) = 1 + schema.world.principles.size + schema.locations.size
+        fun countCastNodes(schema: CastSchema) = schema.cast.size.coerceAtLeast(1)
+        fun countPropNodes(schema: PropSchema) = schema.props.size.coerceAtLeast(1)
+        fun countLocNodes(schema: LocationSchema) = schema.locations.size.coerceAtLeast(1)
+        fun countSceneNodes(schema: SceneSchema) = schema.scenes.size.coerceAtLeast(1)
+        fun countBeatNodes(schema: BeatSchema) = schema.beats.size.coerceAtLeast(1)
+    }
+}

@@ -1,0 +1,27 @@
+FROM eclipse-temurin:21-jdk-alpine AS build
+WORKDIR /app
+
+COPY gradlew settings.gradle.kts build.gradle.kts gradle.properties ./
+COPY gradle ./gradle
+RUN chmod +x gradlew
+
+# Warm dependency cache
+RUN ./gradlew --no-daemon dependencies || true
+
+COPY src ./src
+RUN ./gradlew --no-daemon clean shadowJar
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+
+RUN apk add --no-cache wget \
+    && adduser -D -u 10001 storyatom \
+    && mkdir -p /data/uploads \
+    && chown -R storyatom:storyatom /data /app
+
+COPY --from=build /app/build/libs/story-atom-*.jar /app/story-atom.jar
+
+USER storyatom
+EXPOSE 8080
+ENV STORYATOM_HOST=0.0.0.0 STORYATOM_PORT=8080
+ENTRYPOINT ["java", "-jar", "/app/story-atom.jar"]

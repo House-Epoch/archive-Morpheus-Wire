@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+dist/
+build-data/
+evidence/*.tmp
+# scripts/dev-local.mjs: local PGlite data, stored media, dev sealing key, logs
+.dev-local/
+
+.worktrees/
+qualification-out/

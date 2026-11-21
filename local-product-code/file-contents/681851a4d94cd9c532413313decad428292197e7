@@ -1,0 +1,638 @@
+package com.storyatom.showcase
+
+import com.storyatom.db.GraphRepository
+import com.storyatom.db.JobRepository
+import com.storyatom.domain.GraphNodeView
+import com.storyatom.domain.WikiPage
+import com.storyatom.domain.WikiPageSection
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import java.util.UUID
+
+/**
+ * Builds the **Build Mechanica Report** — the project wiki as a full tour of
+ * pipeline output artifacts (world → entities → story → scenes → beats → frames,
+ * plus showcase, usage, and graph inventory).
+ *
+ * Content is prose/markdown sized for standard US Letter export (≈90-char lines,
+ * short sections that paginate cleanly at 10–11 pt body).
+ */
+object WikiBuilder {
+    private const val LINE_SOFT = 88
+
+    fun build(jobId: UUID, jobs: JobRepository, graph: GraphRepository): WikiPage {
+        val job = jobs.get(jobId)
+        val nodes = graph.allNodes(jobId)
+        val edges = graph.allEdges(jobId)
+        val byType = nodes.groupBy { it.type.lowercase() }
+        val story = byType["story"]?.firstOrNull()
+        val synopsis = text(story?.payload, "synopsis")
+            .ifBlank { job?.showcase?.let { text(it, "one_liner") }.orEmpty() }
+
+        val sections = mutableListOf<WikiPageSection>()
+        sections += coverSection(
+            jobId,
+            job?.title,
+            job?.status?.name,
+            synopsis,
+            nodes.size,
+            edges.size,
+            byType,
+            sourceLines = 0,
+        )
+        sections += artifactInventorySection(byType, edges.size, job?.showcase != null, job?.usageReport != null)
+        sections += cascadeSection(byType)
+        sections += showcaseSection(job?.showcase)
+        sections += worldSection(byType)
+        sections += locationsSection(byType)
+        sections += castSection(byType)
+        sections += propsSection(byType)
+        sections += storySection(byType)
+        sections += scenesSection(byType)
+        sections += beatsSection(byType)
+        sections += framesSection(byType)
+        sections += edgesSection(edges)
+        sections += usageSection(job?.usageReport)
+        sections += appendixSection()
+
+        return WikiPage(
+            job_id = jobId.toString(),
+            title = "Build Mechanica — ${job?.title ?: "Story Atom"}",
+            synopsis = synopsis,
+            sections = sections,
+        )
+    }
+
+    private fun coverSection(
+        jobId: UUID,
+        title: String?,
+        status: String?,
+        synopsis: String,
+        nodeCount: Int,
+        edgeCount: Int,
+        byType: Map<String, List<GraphNodeView>>,
+        sourceLines: Int,
+    ): WikiPageSection {
+        val body = buildString {
+            appendLine("# Build Mechanica Report")
+            appendLine()
+            appendLine("Standard page: **US Letter** (8.5 × 11 in / 612 × 792 pt).")
+            appendLine("This wiki is the full mechanical tour of pipeline output artifacts.")
+            appendLine()
+            appendLine("| Field | Value |")
+            appendLine("|-------|-------|")
+            appendLine("| **Project** | ${title ?: "Untitled"} |")
+            appendLine("| **Job** | `$jobId` |")
+            appendLine("| **Status** | `${status ?: "n/a"}` |")
+            appendLine("| **Nodes** | $nodeCount |")
+            appendLine("| **Edges** | $edgeCount |")
+            appendLine("| **Source lines** | $sourceLines |")
+            appendLine()
+            if (synopsis.isNotBlank()) {
+                appendLine("## Synopsis")
+                appendLine()
+                appendLine(wrap(synopsis))
+                appendLine()
+            }
+            appendLine("## Graph census")
+            appendLine()
+            appendLine("| Type | Count |")
+            appendLine("|------|------:|")
+            for ((t, list) in byType.toSortedMap()) {
+                appendLine("| `$t` | ${list.size} |")
+            }
+        }
+        return WikiPageSection(heading = "01 · Cover & Census", body_markdown = body)
+    }
+
+    private fun artifactInventorySection(
+        byType: Map<String, List<GraphNodeView>>,
+        edgeCount: Int,
+        hasShowcase: Boolean,
+        hasUsage: Boolean,
+    ): WikiPageSection {
+        val body = buildString {
+            appendLine("Handoff package contract (CLI / API export):")
+            appendLine()
+            appendLine("| Artifact | Role |")
+            appendLine("|----------|------|")
+            appendLine("| `graph.json` | Full graph as JSON (nodes + edges + stats) |")
+            appendLine("| `graph_index.json` | Compact graph index as JSON |")
+            appendLine("| `graph.sqlite` | Queryable nodes/edges tables |")
+            appendLine("| `graph.pdf` | Graph index PDF (mirrors graph_index.json) |")
+            appendLine("| `wiki.json` | This Build Mechanica report (structured) |")
+            appendLine("| `wiki.pdf` | US Letter render of this report |")
+            appendLine("| `showcase.json` | Hero entry + wiki outline |")
+            appendLine("| `usage.json` | Token / agent usage |")
+            appendLine("| `status.json` | Job phase + embedded showcase/usage |")
+            appendLine("| `REPORT.md` | Human summary |")
+            appendLine("| `job_id.txt` | Pipeline UUID |")
+            appendLine()
+            appendLine("### Live graph slice")
+            appendLine()
+            appendLine("- Nodes by type: " + byType.entries.sortedBy { it.key }.joinToString(", ") { "${it.key}=${it.value.size}" })
+            appendLine("- Edges: **$edgeCount**")
+            appendLine("- Showcase present: **$hasShowcase**")
+            appendLine("- Usage report present: **$hasUsage**")
+        }
+        return WikiPageSection(heading = "02 · Artifact Inventory", body_markdown = body)
+    }
+
+    private fun cascadeSection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val body = buildString {
+            appendLine("Pipeline cascade (trickle-down + fan-out). Each wave consumes the full source grid plus GRAPH CONTEXT.")
+            appendLine()
+            appendLine("| Wave | Role | Nodes |")
+            appendLine("|------|------|------:|")
+            appendLine("| 1 Ingest | Source → line grid | — |")
+            appendLine("| 2 WORLD | Era, principles, seed | ${count(byType, "world") + count(byType, "principle")} |")
+            appendLine("| 3 CAST ∥ PROPS ∥ LOCS | Parallel entities | ${count(byType, "cast") + count(byType, "prop") + count(byType, "location")} |")
+            appendLine("| 4 STORY | Spine + narratives | ${count(byType, "story") + count(byType, "narrative")} |")
+            appendLine("| 5 SCENES | Segmentation | ${count(byType, "scene")} |")
+            appendLine("| 6 BEATS | Parallel per scene | ${count(byType, "beat")} |")
+            appendLine("| 7 FRAMES | Mechanical previz (6 cams/beat) | ${count(byType, "frame")} |")
+            appendLine("| 8 Showcase + usage | Handoff metadata | ${count(byType, "project")} |")
+            appendLine()
+            appendLine("Frames are **mechanical** (deterministic camera presets; no image-gen required).")
+        }
+        return WikiPageSection(heading = "03 · Pipeline Cascade", body_markdown = body)
+    }
+
+    private fun showcaseSection(showcase: JsonObject?): WikiPageSection {
+        val body = buildString {
+            if (showcase == null || showcase.isEmpty()) {
+                appendLine("_No showcase inference on this job yet._")
+                return@buildString
+            }
+            appendLine("**${text(showcase, "title").ifBlank { "Untitled" }}**")
+            appendLine()
+            val one = text(showcase, "one_liner")
+            if (one.isNotBlank()) {
+                appendLine(wrap(one))
+                appendLine()
+            }
+            appendLine("| Field | Value |")
+            appendLine("|-------|-------|")
+            appendLine("| Entry | `${text(showcase, "recommended_entry")}` |")
+            val heroes = stringList(showcase["hero_nodes"])
+            appendLine("| Heroes | ${heroes.joinToString(", ") { "`$it`" }} |")
+            appendLine()
+            val reasoning = text(showcase, "reasoning")
+            if (reasoning.isNotBlank()) {
+                appendLine("### Reasoning")
+                appendLine()
+                appendLine(wrap(reasoning))
+                appendLine()
+            }
+            val outline = showcase["wiki_outline"] as? JsonArray
+            if (outline != null && outline.isNotEmpty()) {
+                appendLine("### Wiki outline")
+                appendLine()
+                for (el in outline) {
+                    val o = el as? JsonObject ?: continue
+                    val h = text(o, "heading")
+                    val s = text(o, "summary")
+                    val keys = stringList(o["node_keys"])
+                    appendLine("#### $h")
+                    if (s.isNotBlank()) appendLine(wrap(s))
+                    if (keys.isNotEmpty()) appendLine("- Keys: " + keys.joinToString(", ") { "`$it`" })
+                    appendLine()
+                }
+            }
+        }
+        return WikiPageSection(heading = "04 · Showcase", body_markdown = body)
+    }
+
+    private fun worldSection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val worlds = byType["world"].orEmpty()
+        val principles = byType["principle"].orEmpty()
+        val body = buildString {
+            if (worlds.isEmpty() && principles.isEmpty()) {
+                appendLine("_None yet._")
+                return@buildString
+            }
+            for (w in worlds) {
+                appendLine("### ${w.label ?: w.key}")
+                appendLine()
+                appendLine("- **key:** `${w.key}`")
+                val era = text(w.payload, "era")
+                val adv = text(w.payload, "advancements")
+                if (era.isNotBlank()) appendLine("- **era:** ${wrap(era)}")
+                if (adv.isNotBlank()) appendLine("- **advancements:** ${wrap(adv)}")
+                val prins = w.payload["principles"] as? JsonArray
+                if (prins != null && prins.isNotEmpty()) {
+                    appendLine()
+                    appendLine("Principles (embedded):")
+                    for (p in prins) {
+                        val o = p as? JsonObject ?: continue
+                        appendLine("- **${text(o, "tag")}** — ${wrap(text(o, "description"))}")
+                    }
+                }
+                appendLine()
+            }
+            if (principles.isNotEmpty()) {
+                appendLine("### Principle nodes")
+                appendLine()
+                for (p in principles) {
+                    val tag = text(p.payload, "tag").ifBlank { p.label ?: p.key }
+                    val desc = text(p.payload, "description")
+                    appendLine("- **$tag** (`${p.key}`): ${wrap(desc)}")
+                }
+            }
+        }
+        return WikiPageSection(heading = "05 · World & Principles", body_markdown = body)
+    }
+
+    private fun locationsSection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val locs = byType["location"].orEmpty().sortedBy { it.key }
+        val body = buildString {
+            if (locs.isEmpty()) {
+                appendLine("_None yet._")
+                return@buildString
+            }
+            appendLine("| Key | Name | Class | Description |")
+            appendLine("|-----|------|-------|-------------|")
+            for (n in locs) {
+                val name = text(n.payload, "name").ifBlank { n.label ?: n.key }
+                val cls = text(n.payload, "classification").ifBlank { "—" }
+                val desc = truncate(text(n.payload, "description"), 120)
+                appendLine("| `${n.key}` | $name | $cls | ${esc(desc)} |")
+            }
+        }
+        return WikiPageSection(heading = "06 · Locations", body_markdown = body)
+    }
+
+    private fun castSection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val cast = byType["cast"].orEmpty().sortedBy { it.key }
+        val body = buildString {
+            if (cast.isEmpty()) {
+                appendLine("_None yet._")
+                return@buildString
+            }
+            for (n in cast) {
+                val name = text(n.payload, "name").ifBlank { n.label ?: n.key }
+                appendLine("### $name")
+                appendLine()
+                appendLine("- **key:** `${n.key}`")
+                val tier = text(n.payload, "tier")
+                val age = text(n.payload, "age")
+                val psych = text(n.payload, "psychology")
+                val voice = text(n.payload, "voice")
+                if (tier.isNotBlank()) appendLine("- **tier:** $tier")
+                if (age.isNotBlank()) appendLine("- **age:** $age")
+                val geno = n.payload["genotype"] as? JsonObject
+                if (geno != null) {
+                    val g = listOf(
+                        text(geno, "gender"),
+                        text(geno, "hair_color").takeIf { it.isNotBlank() }?.let { "hair=$it" },
+                        text(geno, "eye_color").takeIf { it.isNotBlank() }?.let { "eyes=$it" },
+                    ).filterNotNull().filter { it.isNotBlank() }
+                    if (g.isNotEmpty()) appendLine("- **genotype:** ${g.joinToString(", ")}")
+                }
+                if (psych.isNotBlank()) appendLine("- **psychology:** ${wrap(psych)}")
+                if (voice.isNotBlank()) appendLine("- **voice:** ${wrap(voice)}")
+                val rels = stringList(n.payload["relationships"])
+                if (rels.isNotEmpty()) appendLine("- **relationships:** ${rels.joinToString("; ")}")
+                appendLine()
+            }
+        }
+        return WikiPageSection(heading = "07 · Cast Bible", body_markdown = body)
+    }
+
+    private fun propsSection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val props = byType["prop"].orEmpty().sortedBy { it.key }
+        val body = buildString {
+            if (props.isEmpty()) {
+                appendLine("_None yet._")
+                return@buildString
+            }
+            for (n in props) {
+                val name = text(n.payload, "name").ifBlank { n.label ?: n.key }
+                appendLine("### $name")
+                appendLine()
+                appendLine("- **key:** `${n.key}`")
+                val app = text(n.payload, "appearance")
+                val fn = text(n.payload, "function")
+                if (app.isNotBlank()) appendLine("- **appearance:** ${wrap(app)}")
+                if (fn.isNotBlank()) appendLine("- **function:** ${wrap(fn)}")
+                appendLine()
+            }
+        }
+        return WikiPageSection(heading = "08 · Props", body_markdown = body)
+    }
+
+    private fun storySection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val stories = byType["story"].orEmpty()
+        val narratives = byType["narrative"].orEmpty()
+        val body = buildString {
+            for (n in stories) {
+                appendLine("### ${n.label ?: n.key}")
+                appendLine()
+                appendLine("- **key:** `${n.key}`")
+                val syn = text(n.payload, "synopsis")
+                if (syn.isNotBlank()) {
+                    appendLine()
+                    appendLine(wrap(syn))
+                    appendLine()
+                }
+                val events = n.payload["key_events"] as? JsonArray
+                if (events != null && events.isNotEmpty()) {
+                    appendLine("#### Key events")
+                    for (e in events) {
+                        val o = e as? JsonObject ?: continue
+                        appendLine("- `${text(o, "id")}` — ${wrap(text(o, "summary"))}")
+                    }
+                    appendLine()
+                }
+            }
+            if (narratives.isNotEmpty()) {
+                appendLine("### Narratives")
+                appendLine()
+                for (n in narratives) {
+                    val desc = text(n.payload, "description").ifBlank { n.label ?: n.key }
+                    appendLine("- **${n.key}:** ${wrap(desc)}")
+                }
+            }
+            if (stories.isEmpty() && narratives.isEmpty()) appendLine("_None yet._")
+        }
+        return WikiPageSection(heading = "09 · Story & Narratives", body_markdown = body)
+    }
+
+    private fun scenesSection(
+        byType: Map<String, List<GraphNodeView>>,
+    ): WikiPageSection {
+        val scenes = byType["scene"].orEmpty().sortedWith(
+            compareBy(
+                { text(it.payload, "number").toIntOrNull() ?: Int.MAX_VALUE },
+                { it.key },
+            ),
+        )
+        val beatsByScene = byType["beat"].orEmpty().groupBy { text(it.payload, "parent_scene_id") }
+        val framesByScene = byType["frame"].orEmpty().groupBy { text(it.payload, "parent_scene_id") }
+        val body = buildString {
+            if (scenes.isEmpty()) {
+                appendLine("_None yet._")
+                return@buildString
+            }
+            appendLine("Scene index with mechanical load (beats / frames).")
+            appendLine()
+            for (n in scenes) {
+                val num = text(n.payload, "number").ifBlank { "?" }
+                val title = text(n.payload, "title").ifBlank { n.label ?: n.key }
+                val b = beatsByScene[n.key].orEmpty().size
+                val f = framesByScene[n.key].orEmpty().size
+                appendLine("### Scene $num — $title")
+                appendLine()
+                appendLine("- **key:** `${n.key}` · beats=$b · frames=$f")
+                val start = text(n.payload, "start")
+                val end = text(n.payload, "end_fulfillment")
+                if (start.isNotBlank()) appendLine("- **start:** ${wrap(start)}")
+                val eps = stringList(n.payload["event_points"])
+                if (eps.isNotEmpty()) {
+                    appendLine("- **events:**")
+                    for (ep in eps) appendLine("  - ${wrap(ep)}")
+                }
+                if (end.isNotBlank()) appendLine("- **end:** ${wrap(end)}")
+                val cast = stringList(n.payload["cast_present"])
+                val locs = stringList(n.payload["locations"])
+                val props = stringList(n.payload["props_present"])
+                if (cast.isNotEmpty()) appendLine("- **cast:** ${cast.joinToString(", ") { "`$it`" }}")
+                if (locs.isNotEmpty()) appendLine("- **locations:** ${locs.joinToString(", ") { "`$it`" }}")
+                if (props.isNotEmpty()) appendLine("- **props:** ${props.joinToString(", ") { "`$it`" }}")
+                appendLine()
+            }
+        }
+        return WikiPageSection(heading = "10 · Scenes Tour", body_markdown = body)
+    }
+
+    private fun beatsSection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val beats = byType["beat"].orEmpty().sortedWith(
+            compareBy(
+                { text(it.payload, "parent_scene_id") },
+                { text(it.payload, "order").toIntOrNull() ?: 0 },
+                { it.key },
+            ),
+        )
+        val body = buildString {
+            if (beats.isEmpty()) {
+                appendLine("_None yet._")
+                return@buildString
+            }
+            appendLine("Beat cards (staging). Full list; wrap long lines for Letter width.")
+            appendLine()
+            var lastScene = ""
+            for (n in beats) {
+                val scene = text(n.payload, "parent_scene_id")
+                if (scene != lastScene) {
+                    appendLine("#### Parent scene `$scene`")
+                    appendLine()
+                    lastScene = scene
+                }
+                val order = text(n.payload, "order").ifBlank { "?" }
+                appendLine("**Beat $order** · `${n.key}`")
+                val init = text(n.payload, "initial_setting")
+                val resolve = text(n.payload, "resolving_action")
+                val loc = text(n.payload, "location_3d")
+                if (loc.isNotBlank()) appendLine("- loc: `$loc`")
+                if (init.isNotBlank()) appendLine("- initial: ${wrap(init)}")
+                if (resolve.isNotBlank()) appendLine("- resolve: ${wrap(resolve)}")
+                val acts = stringList(n.payload["act_lines"])
+                for (a in acts.take(4)) appendLine("- act: ${wrap(a)}")
+                appendLine()
+            }
+        }
+        return WikiPageSection(heading = "11 · Beats Tour", body_markdown = body)
+    }
+
+    private fun framesSection(byType: Map<String, List<GraphNodeView>>): WikiPageSection {
+        val frames = byType["frame"].orEmpty().sortedWith(
+            compareBy(
+                { text(it.payload, "timeline_order").toIntOrNull() ?: 0 },
+                { it.key },
+            ),
+        )
+        val body = buildString {
+            if (frames.isEmpty()) {
+                appendLine("_None yet._")
+                return@buildString
+            }
+            appendLine("Mechanical frame plan: **6 camera presets per beat** (wide → high tableau).")
+            appendLine("Active flag marks default selection in the beat rolodex.")
+            appendLine()
+            appendLine("| Timeline | Key | Beat | Cell | Active | Camera |")
+            appendLine("|---------:|-----|------|-----:|:------:|--------|")
+            for (n in frames) {
+                val tl = text(n.payload, "timeline_order").ifBlank { "—" }
+                val beat = text(n.payload, "parent_beat_id")
+                val cell = text(n.payload, "grid_cell")
+                val active = when {
+                    n.payload["active"] is JsonPrimitive &&
+                        (n.payload["active"] as JsonPrimitive).contentOrNull == "true" -> "yes"
+                    n.payload["active"].toString().contains("true") -> "yes"
+                    else -> ""
+                }
+                val cam = truncate(text(n.payload, "camera_annotation"), 40)
+                appendLine("| $tl | `${n.key}` | `$beat` | $cell | $active | ${esc(cam)} |")
+            }
+            appendLine()
+            appendLine("### Annotation samples (first active frame per beat)")
+            appendLine()
+            val seen = mutableSetOf<String>()
+            for (n in frames) {
+                val beat = text(n.payload, "parent_beat_id")
+                val active = n.payload["active"].toString().contains("true")
+                if (!active || beat in seen) continue
+                seen += beat
+                val anns = stringList(n.payload["annotations"])
+                appendLine("**`${n.key}`** (beat `$beat`)")
+                for (a in anns.take(6)) appendLine("- ${wrap(a)}")
+                appendLine()
+                if (seen.size >= 24) {
+                    appendLine("_… annotation samples capped at 24 beats._")
+                    break
+                }
+            }
+        }
+        return WikiPageSection(heading = "12 · Frames (Mechanical)", body_markdown = body)
+    }
+
+    private fun edgesSection(edges: List<com.storyatom.domain.GraphEdgeView>): WikiPageSection {
+        val body = buildString {
+            if (edges.isEmpty()) {
+                appendLine("_No edges._")
+                return@buildString
+            }
+            val byKind = edges.groupBy { it.kind }.toSortedMap()
+            appendLine("| Kind | Count |")
+            appendLine("|------|------:|")
+            for ((k, list) in byKind) appendLine("| `$k` | ${list.size} |")
+            appendLine()
+            appendLine("### Sample edges (first 40)")
+            appendLine()
+            for (e in edges.take(40)) {
+                appendLine("- `${e.from}` —${e.kind}→ `${e.to}`")
+            }
+            if (edges.size > 40) appendLine()
+            if (edges.size > 40) appendLine("_… +${edges.size - 40} more edges in graph.json / graph.sqlite._")
+        }
+        return WikiPageSection(heading = "13 · Edges & Relations", body_markdown = body)
+    }
+
+    private fun usageSection(usage: JsonObject?): WikiPageSection {
+        val body = buildString {
+            if (usage == null || usage.isEmpty()) {
+                appendLine("_No usage report._")
+                return@buildString
+            }
+            val totals = usage["totals"] as? JsonObject
+            if (totals != null) {
+                appendLine("## Totals")
+                appendLine()
+                appendLine("| Metric | Value |")
+                appendLine("|--------|------:|")
+                for ((k, v) in totals) {
+                    appendLine("| `$k` | ${primitive(v)} |")
+                }
+                appendLine()
+            }
+            val notes = usage["notes"] as? JsonArray
+            if (notes != null && notes.isNotEmpty()) {
+                appendLine("### Notes")
+                for (n in notes) appendLine("- ${wrap(primitive(n))}")
+                appendLine()
+            }
+            // Compact dump of remaining top-level keys for completeness
+            val skip = setOf("totals", "notes")
+            for ((k, v) in usage) {
+                if (k in skip) continue
+                appendLine("### `$k`")
+                appendLine()
+                appendLine("```")
+                appendLine(truncate(v.toString(), 1500))
+                appendLine("```")
+                appendLine()
+            }
+        }
+        return WikiPageSection(heading = "14 · Usage & Tokens", body_markdown = body)
+    }
+
+    private fun appendixSection(): WikiPageSection {
+        val body = buildString {
+            appendLine("### SQLite (graph.sqlite)")
+            appendLine()
+            appendLine("```sql")
+            appendLine("SELECT type, COUNT(*) FROM nodes GROUP BY type ORDER BY type;")
+            appendLine("SELECT key, label FROM nodes WHERE type='cast' ORDER BY key;")
+            appendLine("SELECT key, label FROM nodes WHERE type='scene' ORDER BY key;")
+            appendLine("SELECT src, kind, dst FROM edges LIMIT 50;")
+            appendLine("```")
+            appendLine()
+            appendLine("### API")
+            appendLine()
+            appendLine("- `GET /v1/jobs/{id}/wiki` — this report")
+            appendLine("- `GET /v1/jobs/{id}/graph` — full snapshot")
+            appendLine("- `GET /v1/jobs/{id}/showcase` — hero inference")
+            appendLine("- `GET /v1/jobs/{id}/usage` — token report")
+            appendLine()
+            appendLine("### Page geometry (PDF render)")
+            appendLine()
+            appendLine("| Spec | Value |")
+            appendLine("|------|-------|")
+            appendLine("| Page size | US Letter 8.5 × 11 in |")
+            appendLine("| Points | 612 × 792 |")
+            appendLine("| Margins | 0.75 in (54 pt) all sides |")
+            appendLine("| Content width | 504 pt |")
+            appendLine("| Body | Helvetica 10 pt · ~12 pt leading |")
+            appendLine("| Title | Helvetica-Bold 14–16 pt |")
+        }
+        return WikiPageSection(heading = "15 · Appendix", body_markdown = body)
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────
+
+    private fun count(byType: Map<String, List<GraphNodeView>>, type: String) =
+        byType[type]?.size ?: 0
+
+    private fun text(obj: JsonObject?, key: String): String {
+        if (obj == null) return ""
+        val el = obj[key] ?: return ""
+        return primitive(el).trim().trim('"')
+    }
+
+    private fun primitive(el: JsonElement): String = when (el) {
+        is JsonPrimitive -> el.contentOrNull ?: el.toString()
+        else -> el.toString()
+    }
+
+    private fun stringList(el: JsonElement?): List<String> {
+        if (el == null) return emptyList()
+        val arr = el as? JsonArray ?: return emptyList()
+        return arr.map { primitive(it).trim().trim('"') }.filter { it.isNotBlank() }
+    }
+
+    private fun wrap(s: String, width: Int = LINE_SOFT): String {
+        if (s.length <= width) return s
+        val words = s.split(Regex("\\s+"))
+        val lines = mutableListOf<String>()
+        var cur = StringBuilder()
+        for (w in words) {
+            if (cur.isEmpty()) cur.append(w)
+            else if (cur.length + 1 + w.length <= width) cur.append(' ').append(w)
+            else {
+                lines += cur.toString()
+                cur = StringBuilder(w)
+            }
+        }
+        if (cur.isNotEmpty()) lines += cur.toString()
+        return lines.joinToString("\n")
+    }
+
+    private fun truncate(s: String, max: Int): String =
+        if (s.length <= max) s else s.take(max - 1) + "…"
+
+    private fun esc(s: String): String =
+        s.replace("|", "\\|").replace("\n", " ")
+}

@@ -1,0 +1,41 @@
+-- 0011: owner-scoped keys for the barrier and the route projections (security review of 0010).
+--
+-- Under RLS another owner's row is invisible but still occupies a primary key. With keys of (project, boundary, gen)
+-- one tenant could pre-create or close a generation row with another tenant's ids and block (or, through the
+-- invisible-row FOR SHARE check, fail closed) the other's permits; the same squatting applied to desired_routes and
+-- observed_owner_epochs. Every key now begins with owner_auth_id, every conflict target names it, and the barrier
+-- trigger reads and creates only the permit owner's own row.
+
+ALTER TABLE media_private.dispatcher_generations DROP CONSTRAINT dispatcher_generations_pkey;
+ALTER TABLE media_private.dispatcher_generations ADD PRIMARY KEY (owner_auth_id, project_id, boundary_id, dispatcher_gen);
+
+ALTER TABLE runtime_private.desired_routes DROP CONSTRAINT desired_routes_pkey;
+ALTER TABLE runtime_private.desired_routes ADD PRIMARY KEY (owner_auth_id, project_id, boundary_id);
+ALTER TABLE runtime_private.observed_owner_epochs DROP CONSTRAINT observed_owner_epochs_pkey;
+ALTER TABLE runtime_private.observed_owner_epochs ADD PRIMARY KEY (owner_auth_id, project_id, boundary_id);
+
+CREATE OR REPLACE FUNCTION media_private.enforce_dispatcher_generation_open()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE gen_state text;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NOT (NEW.status = 'dispatching' AND OLD.status IS DISTINCT FROM 'dispatching') THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO media_private.dispatcher_generations (owner_auth_id, project_id, boundary_id, dispatcher_gen)
+  VALUES (NEW.owner_auth_id, NEW.project_id, NEW.boundary_id, NEW.dispatcher_gen)
+  ON CONFLICT (owner_auth_id, project_id, boundary_id, dispatcher_gen) DO NOTHING;
+  SELECT state INTO gen_state FROM media_private.dispatcher_generations
+   WHERE owner_auth_id = NEW.owner_auth_id AND project_id = NEW.project_id
+     AND boundary_id = NEW.boundary_id AND dispatcher_gen = NEW.dispatcher_gen
+   FOR SHARE;
+  IF gen_state IS NULL THEN
+    -- The row must be this owner's and visible to this owner; anything else is refused, never treated as open.
+    RAISE EXCEPTION 'dispatcher_generation_unavailable: no generation row of this owner for %/% gen %', NEW.project_id, NEW.boundary_id, NEW.dispatcher_gen
+      USING ERRCODE = 'P0001';
+  END IF;
+  IF gen_state <> 'open' THEN
+    RAISE EXCEPTION 'dispatcher_generation_closed: generation % of %/% is quiesced', NEW.dispatcher_gen, NEW.project_id, NEW.boundary_id
+      USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END $$;

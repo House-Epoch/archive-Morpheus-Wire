@@ -1,0 +1,41 @@
+{
+  "name": "@morpheus/contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Single source of truth for all Morpheus Wire v2 versioned wire contracts, JSON Schema 2020-12 definitions, dual worker_input/stored schema generator, RFC 8785 JCS digest, Higgsfield ModelRegistry, BYO connection projection, and Tier 1/2 validation.",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "main": "./src/index.mjs",
+  "types": "./generated/types.d.ts",
+  "exports": {
+    ".": {
+      "types": "./generated/types.d.ts",
+      "default": "./src/index.mjs"
+    },
+    "./catalog": "./generated/catalog.json",
+    "./types": "./generated/types.d.ts",
+    "./schemas/*": "./generated/schemas/*.json",
+    "./conformance/fixtures": "./conformance/fixtures.mjs",
+    "./synthesize": "./src/conformance/synthesize.mjs",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "generate": "node scripts/generate.mjs",
+    "test": "node --test --test-concurrency=4 \"tests/**/*.test.mjs\"",
+    "conformance": "node conformance/suite.mjs",
+    "pack:tarball": "npm pack --pack-destination dist"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1"
+  },
+  "files": [
+    "src/",
+    "generated/",
+    "schemas/",
+    "catalog.json",
+    "conformance/fixtures.mjs",
+    "README.md"
+  ]
+}

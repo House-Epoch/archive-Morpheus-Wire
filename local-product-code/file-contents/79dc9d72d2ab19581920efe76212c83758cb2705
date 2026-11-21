@@ -1,0 +1,254 @@
+package com.storyatom.contracts
+
+import com.storyatom.domain.GraphEdgeView
+import com.storyatom.domain.GraphNodeView
+import com.storyatom.domain.GraphSnapshot
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class CompletedGraphIntegrityValidatorTest {
+    @Test
+    fun `valid completed graph passes and report serializes`() {
+        val snapshot = graph(
+            nodes = listOf(
+                node("scene_001", "scene", idPayload("scene_001")),
+                node("beat_scene_001_001", "beat", beatPayload("beat_scene_001_001", "scene_001")),
+                node("beat_scene_001_002", "beat", beatPayload("beat_scene_001_002", "scene_001")),
+                node(
+                    "frame_001",
+                    "frame",
+                    framePayload("frame_001", "beat_scene_001_001", "scene_001", active = true, timeline = 1),
+                ),
+                node(
+                    "frame_001_alt",
+                    "frame",
+                    framePayload("frame_001_alt", "beat_scene_001_001", "scene_001", active = false, timeline = 1),
+                ),
+                node(
+                    "frame_002",
+                    "frame",
+                    framePayload("frame_002", "beat_scene_001_002", "scene_001", active = true, timeline = 2),
+                ),
+            ),
+            edges = listOf(
+                edge("scene_001", "beat_scene_001_001", "parent_of"),
+                edge("scene_001", "beat_scene_001_002", "parent_of"),
+                edge("beat_scene_001_001", "frame_001", "parent_of"),
+                edge("beat_scene_001_001", "frame_001_alt", "parent_of"),
+                edge("beat_scene_001_002", "frame_002", "parent_of"),
+            ),
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+
+        assertTrue(report.valid, report.errors.joinToString { it.code })
+        assertEquals(emptyList(), report.errors)
+        assertEquals(2, report.counts.active_frames)
+        assertEquals(0, report.counts.hierarchy_cycles)
+        val encoded = Json.encodeToString(report)
+        assertTrue("\"valid\":true" in encoded)
+        assertTrue("\"active_frames\":2" in encoded)
+    }
+
+    @Test
+    fun `duplicate keys dangling endpoints and logical edges are reported`() {
+        val snapshot = graph(
+            nodes = listOf(
+                node("scene_001", "scene", idPayload("scene_001")),
+                node("scene_001", "scene", idPayload("scene_001")),
+                node("", "story"),
+            ),
+            edges = listOf(
+                edge("scene_001", "missing_node", "contains"),
+                edge("scene_001", "missing_node", "CONTAINS"),
+            ),
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+
+        assertFalse(report.valid)
+        assertCodes(
+            report,
+            "BLANK_NODE_KEY",
+            "DANGLING_EDGE_TO",
+            "DUPLICATE_LOGICAL_EDGE",
+            "DUPLICATE_NODE_KEY",
+        )
+        assertEquals(1, report.counts.duplicate_node_keys)
+        assertEquals(2, report.counts.dangling_edge_endpoints)
+        assertEquals(1, report.counts.duplicate_logical_edges)
+    }
+
+    @Test
+    fun `beat and frame payload parents must resolve and agree with edges`() {
+        val snapshot = graph(
+            nodes = listOf(
+                node("scene_001", "scene", idPayload("scene_001")),
+                node("beat_scene_001_001", "beat", beatPayload("beat_scene_001_001", "scene_missing")),
+                node(
+                    "frame_001",
+                    "frame",
+                    framePayload("frame_001", "beat_scene_001_001", "scene_001", active = true, timeline = 1),
+                ),
+            ),
+            edges = listOf(
+                edge("scene_001", "beat_scene_001_001", "parent_of"),
+                edge("beat_scene_001_001", "frame_001", "parent_of"),
+            ),
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+
+        assertFalse(report.valid)
+        assertCodes(
+            report,
+            "BEAT_PARENT_EDGE_MISSING",
+            "BEAT_PARENT_SCENE_MISSING",
+            "FRAME_SCENE_PARENT_MISMATCH",
+        )
+    }
+
+    @Test
+    fun `active frame timeline is positive unique and contiguous globally`() {
+        val beatId = "beat_scene_001_001"
+        val frames = listOf(
+            node("frame_a", "frame", framePayload("frame_a", beatId, "scene_001", true, 0)),
+            node("frame_b", "frame", framePayload("frame_b", beatId, "scene_001", true, 2)),
+            node("frame_c", "frame", framePayload("frame_c", beatId, "scene_001", true, 2)),
+        )
+        val snapshot = graph(
+            nodes = listOf(
+                node("scene_001", "scene", idPayload("scene_001")),
+                node(beatId, "beat", beatPayload(beatId, "scene_001")),
+            ) + frames,
+            edges = listOf(edge("scene_001", beatId, "parent_of")) +
+                frames.map { edge(beatId, it.key, "parent_of") },
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+
+        assertFalse(report.valid)
+        assertCodes(
+            report,
+            "ACTIVE_FRAME_TIMELINE_DUPLICATE",
+            "ACTIVE_FRAME_TIMELINE_NON_CONTIGUOUS",
+            "ACTIVE_FRAME_TIMELINE_NON_POSITIVE",
+        )
+        assertEquals(3, report.counts.active_frames)
+    }
+
+    @Test
+    fun `payload id must agree with node key and type`() {
+        val snapshot = graph(
+            nodes = listOf(node("scene_001", "scene", idPayload("beat_001"))),
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+
+        assertFalse(report.valid)
+        assertCodes(report, "PAYLOAD_ID_KEY_MISMATCH", "PAYLOAD_ID_TYPE_MISMATCH")
+    }
+
+    @Test
+    fun `hierarchy cycles fail but relationship cycles are allowed`() {
+        val snapshot = graph(
+            nodes = listOf(
+                node("project_a", "project"),
+                node("project_b", "project"),
+                node("cast_a", "cast"),
+                node("cast_b", "cast"),
+            ),
+            edges = listOf(
+                edge("project_a", "project_b", "contains"),
+                edge("project_b", "project_a", "contains"),
+                edge("cast_a", "cast_b", "present_in"),
+                edge("cast_b", "cast_a", "present_in"),
+            ),
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+
+        assertFalse(report.valid)
+        assertEquals(1, report.counts.hierarchy_cycles)
+        assertEquals(1, report.errors.count { it.code == "HIERARCHY_CYCLE" })
+        assertTrue(report.errors.none { "cast_a" in it.message || "cast_b" in it.message })
+    }
+
+    @Test
+    fun `missing or malformed parent ids are explicit errors`() {
+        val snapshot = graph(
+            nodes = listOf(
+                node("beat_orphan", "beat", idPayload("beat_orphan")),
+                node(
+                    "frame_orphan",
+                    "frame",
+                    buildJsonObject {
+                        put("id", "frame_orphan")
+                        put("parent_beat_id", 42)
+                        put("active", false)
+                    },
+                ),
+            ),
+        )
+
+        val report = CompletedGraphIntegrityValidator.validate(snapshot)
+
+        assertFalse(report.valid)
+        assertTrue(report.errors.count { it.code == "PARENT_ID_INVALID" } >= 3)
+        assertCodes(report, "BEAT_PARENT_EDGE_COUNT", "FRAME_PARENT_EDGE_COUNT")
+    }
+
+    private fun graph(
+        nodes: List<GraphNodeView>,
+        edges: List<GraphEdgeView> = emptyList(),
+    ) = GraphSnapshot(
+        job_id = "job_test",
+        status = "completed",
+        nodes = nodes,
+        edges = edges,
+        source_line_count = 1,
+    )
+
+    private fun node(
+        key: String,
+        type: String,
+        payload: kotlinx.serialization.json.JsonObject = buildJsonObject {},
+    ) = GraphNodeView(key = key, type = type, payload = payload)
+
+    private fun edge(from: String, to: String, kind: String) =
+        GraphEdgeView(from = from, to = to, kind = kind)
+
+    private fun idPayload(id: String) = buildJsonObject { put("id", id) }
+
+    private fun beatPayload(id: String, parentSceneId: String) = buildJsonObject {
+        put("id", id)
+        put("parent_scene_id", parentSceneId)
+    }
+
+    private fun framePayload(
+        id: String,
+        parentBeatId: String,
+        parentSceneId: String,
+        active: Boolean,
+        timeline: Int,
+    ) = buildJsonObject {
+        put("id", id)
+        put("parent_beat_id", parentBeatId)
+        put("parent_scene_id", parentSceneId)
+        put("active", active)
+        put("timeline_order", timeline)
+    }
+
+    private fun assertCodes(report: CompletedGraphIntegrityReport, vararg expected: String) {
+        val actual = report.errors.map { it.code }.toSet()
+        expected.forEach { code ->
+            assertTrue(code in actual, "Expected $code in ${actual.sorted().joinToString()}")
+        }
+    }
+}

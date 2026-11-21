@@ -1,0 +1,754 @@
+#!/usr/bin/env python3
+"""Story Atom local project compiler — full agent pipeline client.
+
+Submits source (txt/md/pdf/docx) to the running Story Atom API, polls the
+multi-wave Grok pipeline, then writes a handoff package under projects/<name>/:
+
+  graph.json        full graph (nodes + edges + stats) as JSON
+  graph_index.json  compact index (by type) as JSON
+  graph.sqlite      graph.pdf   wiki.pdf   wiki.json
+  status.json       showcase.json  usage.json
+  REPORT.md         job_id.txt
+
+graph.json is always the canonical machine-readable graph.
+wiki.pdf is the featured explorative atlas (make_report/): cover synopsis +
+bible/story tables, then every scene→beat→frame, then the World/Cast/Loc/Prop bible.
+
+Existing API graph exports (*_graph.json / graph.json) can be packaged offline
+without re-running agents via --offline or by pointing at a graph JSON path.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import re
+import sqlite3
+import sys
+import time
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import requests
+
+DEFAULT_BASE_URL = "http://localhost:8088"
+TERMINAL = {"completed", "failed", "cancelled"}
+SOURCE_SUFFIXES = {".txt", ".md", ".markdown", ".pdf", ".docx", ".doc"}
+GRAPH_SUFFIXES = {".json"}
+
+
+def slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-") or "story-atom"
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(f"ERROR: {msg}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def is_graph_export(path: Path, data: dict[str, Any] | None = None) -> bool:
+    if path.name.endswith("_graph.json") or path.name == "graph.json":
+        return True
+    if data is None:
+        return False
+    return isinstance(data.get("nodes"), list) and "job_id" in data
+
+
+def health_check(base_url: str, timeout: float = 5.0) -> dict[str, Any]:
+    url = base_url.rstrip("/") + "/health"
+    r = requests.get(url, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
+def submit_job(
+    base_url: str,
+    source: Path,
+    title: str | None,
+    auto_approve: bool = True,
+    creative_freedom: str = "strict",
+    timeout: float = 120.0,
+) -> str:
+    """POST multipart to /v1/jobs and return job_id."""
+    url = base_url.rstrip("/") + "/v1/jobs"
+    mime = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+    freedom = (creative_freedom or "strict").strip().lower()
+    if freedom not in ("strict", "balanced", "creative"):
+        die(f"creative_freedom must be strict|balanced|creative (got {creative_freedom!r})")
+    data = {
+        "title": title or source.stem,
+        "auto_approve": "true" if auto_approve else "false",
+        "creative_freedom": freedom,
+    }
+    with source.open("rb") as fh:
+        files = {"file": (source.name, fh, mime)}
+        r = requests.post(
+            url,
+            data=data,
+            files=files,
+            headers={"Accept": "application/json"},
+            timeout=timeout,
+        )
+    if r.status_code >= 400:
+        die(f"submit failed HTTP {r.status_code}: {r.text[:800]}")
+    body = r.json()
+    job_id = body.get("job_id")
+    if not job_id:
+        die(f"submit response missing job_id: {body}")
+    return str(job_id)
+
+
+def get_json(base_url: str, path: str, timeout: float = 60.0) -> Any:
+    url = base_url.rstrip("/") + path
+    r = requests.get(url, headers={"Accept": "application/json"}, timeout=timeout)
+    if r.status_code >= 400:
+        die(f"GET {path} failed HTTP {r.status_code}: {r.text[:800]}")
+    return r.json()
+
+
+def poll_job(
+    base_url: str,
+    job_id: str,
+    timeout_s: float,
+    interval_s: float = 3.0,
+) -> dict[str, Any]:
+    deadline = time.time() + timeout_s
+    last_line = ""
+    while True:
+        status = get_json(base_url, f"/v1/jobs/{job_id}", timeout=30.0)
+        st = (status.get("status") or "").lower()
+        phase = status.get("phase") or ""
+        pct = status.get("progress_pct")
+        line = f"  [{st}] phase={phase} progress={pct}%"
+        if line != last_line:
+            print(line, flush=True)
+            last_line = line
+        if st in TERMINAL:
+            return status
+        if time.time() >= deadline:
+            die(
+                f"timeout after {timeout_s:.0f}s waiting for job {job_id} "
+                f"(last status={st} phase={phase})"
+            )
+        time.sleep(interval_s)
+
+
+def normalize_graph(raw: dict[str, Any]) -> dict[str, Any]:
+    """Ensure graph has nodes/edges with keys usable by SQLite/PDF export."""
+    nodes = raw.get("nodes") or []
+    edges = raw.get("edges") or []
+    norm_nodes = []
+    for n in nodes:
+        if not isinstance(n, dict):
+            continue
+        key = n.get("key") or n.get("id")
+        if not key:
+            continue
+        payload = n.get("payload")
+        if payload is None:
+            payload = {}
+        norm_nodes.append(
+            {
+                "key": str(key),
+                "type": str(n.get("type") or "node"),
+                "label": n.get("label") or str(key),
+                "dirty": bool(n.get("dirty", False)),
+                "inferred": bool(n.get("inferred", False)),
+                "payload": payload,
+                "input_tokens_api": n.get("input_tokens_api"),
+                "output_tokens_api": n.get("output_tokens_api"),
+                "agent_role": n.get("agent_role"),
+            }
+        )
+    norm_edges = []
+    for e in edges:
+        if not isinstance(e, dict):
+            continue
+        src = e.get("from") or e.get("src") or e.get("source")
+        dst = e.get("to") or e.get("dst") or e.get("target")
+        if not src or not dst:
+            continue
+        norm_edges.append(
+            {
+                "from": str(src),
+                "to": str(dst),
+                "kind": str(e.get("kind") or e.get("type") or "related"),
+                "meta": e.get("meta") or {},
+            }
+        )
+    out = dict(raw)
+    out["nodes"] = norm_nodes
+    out["edges"] = norm_edges
+    return out
+
+
+def write_sqlite(path: Path, graph: dict[str, Any]) -> None:
+    if path.exists():
+        path.unlink()
+    db = sqlite3.connect(path)
+    try:
+        db.executescript(
+            """
+            CREATE TABLE nodes(
+              key TEXT PRIMARY KEY,
+              type TEXT NOT NULL,
+              label TEXT,
+              dirty INTEGER DEFAULT 0,
+              inferred INTEGER DEFAULT 0,
+              payload TEXT
+            );
+            CREATE TABLE edges(
+              id INTEGER PRIMARY KEY,
+              src TEXT NOT NULL,
+              dst TEXT NOT NULL,
+              kind TEXT NOT NULL,
+              meta TEXT
+            );
+            CREATE INDEX idx_nodes_type ON nodes(type);
+            CREATE INDEX idx_edges_src ON edges(src);
+            CREATE INDEX idx_edges_dst ON edges(dst);
+            """
+        )
+        for n in graph.get("nodes", []):
+            db.execute(
+                "INSERT OR REPLACE INTO nodes VALUES(?,?,?,?,?,?)",
+                (
+                    n["key"],
+                    n.get("type", "node"),
+                    n.get("label") or n["key"],
+                    1 if n.get("dirty") else 0,
+                    1 if n.get("inferred") else 0,
+                    json.dumps(n.get("payload") or {}, ensure_ascii=False),
+                ),
+            )
+        for e in graph.get("edges", []):
+            db.execute(
+                "INSERT INTO edges(src,dst,kind,meta) VALUES(?,?,?,?)",
+                (
+                    e["from"],
+                    e["to"],
+                    e.get("kind", "related"),
+                    json.dumps(e.get("meta") or {}, ensure_ascii=False),
+                ),
+            )
+        db.commit()
+    finally:
+        db.close()
+
+
+# Featured wiki.pdf — explorative atlas (make_report/)
+from make_report import write_wiki_pdf, write_wiki_json_outline, fill_graph_nodes  # noqa: E402
+from make_report.fill_graph import count_unknowns  # noqa: E402
+# Compact graph index PDF (legacy helper kept in mechanica_report)
+from mechanica_report import make_graph_index_pdf  # noqa: E402
+
+_NODE_TYPE_ORDER = [
+    "world",
+    "story",
+    "cast",
+    "location",
+    "prop",
+    "scene",
+    "beat",
+    "frame",
+    "principle",
+    "narrative",
+    "project",
+]
+
+
+def build_graph_export(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Canonical graph JSON: full nodes + edges + census (primary machine artifact)."""
+    nodes = list(graph.get("nodes") or [])
+    edges = list(graph.get("edges") or [])
+    by_type = Counter(str(n.get("type") or "?") for n in nodes)
+    kind_c = Counter(str(e.get("kind") or "?") for e in edges)
+    job_id = (status or graph).get("job_id", graph.get("job_id", ""))
+    return {
+        "format": "storyatom.graph/v1",
+        "project": name,
+        "job_id": str(job_id) if job_id is not None else "",
+        "status": (status or {}).get("status") or graph.get("status") or "n/a",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source_line_count": graph.get("source_line_count", 0),
+        "stats": {
+            "nodes": len(nodes),
+            "edges": len(edges),
+            "by_type": dict(sorted(by_type.items())),
+            "edges_by_kind": dict(sorted(kind_c.items())),
+        },
+        "nodes": nodes,
+        "edges": edges,
+    }
+
+
+def build_graph_index(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compact graph index JSON (pairs with graph.pdf)."""
+    nodes = list(graph.get("nodes") or [])
+    edges = list(graph.get("edges") or [])
+    by_type = Counter(str(n.get("type") or "?") for n in nodes)
+    kind_c = Counter(str(e.get("kind") or "?") for e in edges)
+    typed: dict[str, list[dict[str, Any]]] = {}
+    for n in nodes:
+        typed.setdefault(str(n.get("type") or "node").lower(), []).append(n)
+    by_type_list: dict[str, list[dict[str, str]]] = {}
+    for t in _NODE_TYPE_ORDER + sorted(k for k in typed if k not in _NODE_TYPE_ORDER):
+        group = typed.get(t) or []
+        if not group:
+            continue
+        by_type_list[t] = [
+            {
+                "key": str(n.get("key") or ""),
+                "label": str(n.get("label") or n.get("key") or ""),
+                "inferred": bool(n.get("inferred")),
+                "dirty": bool(n.get("dirty")),
+            }
+            for n in sorted(group, key=lambda x: str(x.get("key") or ""))
+        ]
+    job_id = (status or graph).get("job_id", graph.get("job_id", ""))
+    return {
+        "format": "storyatom.graph_index/v1",
+        "project": name,
+        "job_id": str(job_id) if job_id is not None else "",
+        "status": (status or {}).get("status") or graph.get("status") or "n/a",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "counts": {
+            "nodes": len(nodes),
+            "edges": len(edges),
+            "by_type": dict(sorted(by_type.items())),
+            "edges_by_kind": dict(sorted(kind_c.items())),
+        },
+        "nodes_by_type": by_type_list,
+        "edge_sample": [
+            {
+                "from": e.get("from"),
+                "to": e.get("to"),
+                "kind": e.get("kind"),
+            }
+            for e in edges[:200]
+        ],
+        "edge_sample_truncated": max(0, len(edges) - 200),
+    }
+
+
+def build_report_md(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None,
+    out_dir: Path,
+    showcase: Any = None,
+    usage: Any = None,
+) -> list[str]:
+    nodes = graph.get("nodes") or []
+    edges = graph.get("edges") or []
+    by_type = Counter(n.get("type", "?") for n in nodes)
+    if showcase is None and status:
+        showcase = status.get("showcase")
+    if usage is None and status:
+        usage = status.get("usage_report")
+    lines = [
+        f"# Build Mechanica — {name}",
+        "",
+        f"- Generated: {datetime.now(timezone.utc).isoformat()}",
+        f"- Job ID: `{(status or graph).get('job_id', graph.get('job_id', ''))}`",
+        f"- Status: `{(status or {}).get('status') or graph.get('status') or 'n/a'}`",
+        f"- Nodes: **{len(nodes)}** · Edges: **{len(edges)}**",
+        f"- Source lines: {graph.get('source_line_count', 'n/a')}",
+        f"- PDF: **`wiki.pdf`** — featured atlas (cover · scenes · bible)",
+        "",
+        "## Node counts",
+        "",
+        "| Type | Count |",
+        "|------|------:|",
+    ]
+    for t, c in sorted(by_type.items()):
+        lines.append(f"| `{t}` | {c} |")
+    lines += ["", "## Outputs", ""]
+    for f in (
+        "graph.json",
+        "graph_index.json",
+        "graph.sqlite",
+        "graph.pdf",
+        "wiki.json",
+        "wiki.pdf",
+        "status.json",
+        "showcase.json",
+        "usage.json",
+        "REPORT.md",
+    ):
+        p = out_dir / f
+        if p.exists():
+            lines.append(f"- `{f}` ({p.stat().st_size} bytes)")
+    if isinstance(showcase, dict) and showcase:
+        lines += ["", "## Showcase", ""]
+        if showcase.get("title"):
+            lines.append(f"**{showcase['title']}**")
+        if showcase.get("one_liner"):
+            lines.append("")
+            lines.append(str(showcase["one_liner"]))
+    if isinstance(usage, dict):
+        totals = usage.get("totals") if isinstance(usage.get("totals"), dict) else None
+        if totals:
+            lines += [
+                "",
+                "## Usage",
+                "",
+                f"- total_tokens: {totals.get('total_tokens')}",
+                f"- input_tokens: {totals.get('input_tokens')}",
+                f"- output_tokens: {totals.get('output_tokens')}",
+            ]
+    lines += [
+        "",
+        "## SQLite queries",
+        "",
+        "```sql",
+        "SELECT type, COUNT(*) FROM nodes GROUP BY type ORDER BY type;",
+        "SELECT key, label FROM nodes WHERE type='cast' ORDER BY key;",
+        "SELECT key, label FROM nodes WHERE type='scene' ORDER BY key;",
+        "```",
+        "",
+        "## PDF geometry",
+        "",
+        "- MediaBox: `[0 0 612 792]` (US Letter)",
+        "- Margins: 0.75 in (54 pt)",
+        "- Content width: 504 pt",
+        "",
+    ]
+    return lines
+
+
+def package_outputs(
+    out: Path,
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    wiki: Any = None,
+    showcase: Any = None,
+    usage: Any = None,
+) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    graph = normalize_graph(graph)
+    # Scrub empty/"unknown" fields so packaged graph + PDF never ship holes
+    before_unk = count_unknowns(graph)
+    graph = fill_graph_nodes(graph)
+    after_unk = count_unknowns(graph)
+    if before_unk or after_unk:
+        print(f"Field fill: unknown-like strings {before_unk} → {after_unk}", flush=True)
+
+    # ── Graph is always JSON (primary machine artifact) ──────────────
+    graph_export = build_graph_export(name, graph, status=status)
+    (out / "graph.json").write_text(
+        json.dumps(graph_export, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    graph_index = build_graph_index(name, graph, status=status)
+    (out / "graph_index.json").write_text(
+        json.dumps(graph_index, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    write_sqlite(out / "graph.sqlite", graph)
+
+    if status is not None:
+        (out / "status.json").write_text(
+            json.dumps(status, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        jid = status.get("job_id") or graph.get("job_id")
+        if jid:
+            (out / "job_id.txt").write_text(str(jid) + "\n", encoding="utf-8")
+        if showcase is None:
+            showcase = status.get("showcase")
+        if usage is None:
+            usage = status.get("usage_report")
+
+    # Prefer sibling artifacts when offline-packaging a graph export
+    if showcase is None and (out / "showcase.json").exists():
+        try:
+            showcase = json.loads((out / "showcase.json").read_text(encoding="utf-8-sig"))
+        except Exception:
+            pass
+    if usage is None and (out / "usage.json").exists():
+        try:
+            usage = json.loads((out / "usage.json").read_text(encoding="utf-8-sig"))
+        except Exception:
+            pass
+    # Featured explorative report (always regenerate from graph)
+    wiki = write_wiki_json_outline(
+        name, graph, showcase=showcase, usage=usage, status=status
+    )
+
+    (out / "wiki.json").write_text(
+        json.dumps(wiki, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    if showcase is not None:
+        (out / "showcase.json").write_text(
+            json.dumps(showcase, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    if usage is not None:
+        (out / "usage.json").write_text(
+            json.dumps(usage, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+    # Featured product: wiki.pdf (cover → scenes → bible)
+    write_wiki_pdf(
+        out / "wiki.pdf",
+        name,
+        graph,
+        showcase=showcase,
+        usage=usage,
+        status=status,
+        fill_fields=True,
+    )
+    make_graph_index_pdf(
+        out / "graph.pdf", name, graph, status=status, index=graph_index
+    )
+
+    report_lines = build_report_md(
+        name, graph, status, out, showcase=showcase, usage=usage
+    )
+    (out / "REPORT.md").write_text("\n".join(report_lines), encoding="utf-8")
+
+
+def run_pipeline(
+    base_url: str,
+    source: Path,
+    name: str,
+    out: Path,
+    auto_approve: bool,
+    timeout_s: float,
+    poll_interval: float,
+    creative_freedom: str = "strict",
+) -> int:
+    print(f"API:     {base_url}")
+    try:
+        h = health_check(base_url)
+    except Exception as e:
+        die(
+            f"API not reachable at {base_url} ({e}). "
+            f"Start with: docker compose up --build  (host port 8088 by default)"
+        )
+    print(f"Health:  status={h.get('status')} model={h.get('model')} service={h.get('service')}")
+    if source.suffix.lower() not in SOURCE_SUFFIXES | GRAPH_SUFFIXES:
+        print(f"WARN: unusual suffix {source.suffix!r}; uploading anyway", flush=True)
+
+    print(f"Submit:  {source}  title={name}  creative_freedom={creative_freedom}", flush=True)
+    job_id = submit_job(
+        base_url,
+        source,
+        title=name,
+        auto_approve=auto_approve,
+        creative_freedom=creative_freedom,
+    )
+    print(f"Job:     {job_id}", flush=True)
+    print("Polling pipeline…", flush=True)
+    status = poll_job(base_url, job_id, timeout_s=timeout_s, interval_s=poll_interval)
+    st = (status.get("status") or "").lower()
+    if st != "completed":
+        err = status.get("error_message") or "unknown"
+        # Still try to export partial graph
+        try:
+            graph = get_json(base_url, f"/v1/jobs/{job_id}/graph", timeout=120.0)
+            package_outputs(out, name, graph, status=status)
+            print(f"Partial outputs under {out}", flush=True)
+        except Exception as ex:
+            print(f"Could not export partial graph: {ex}", file=sys.stderr)
+        die(f"pipeline ended with status={st}: {err}")
+
+    print("Fetching graph / wiki / showcase / usage…", flush=True)
+    graph = get_json(base_url, f"/v1/jobs/{job_id}/graph", timeout=180.0)
+    wiki = get_json(base_url, f"/v1/jobs/{job_id}/wiki", timeout=120.0)
+    showcase = get_json(base_url, f"/v1/jobs/{job_id}/showcase", timeout=60.0)
+    usage = get_json(base_url, f"/v1/jobs/{job_id}/usage", timeout=60.0)
+    # Refresh status for final showcase/usage embedded fields
+    status = get_json(base_url, f"/v1/jobs/{job_id}", timeout=30.0)
+
+    package_outputs(out, name, graph, status=status, wiki=wiki, showcase=showcase, usage=usage)
+    nodes = graph.get("nodes") or []
+    edges = graph.get("edges") or []
+    by_type = Counter(n.get("type", "?") for n in nodes)
+    print(f"Project: {out}")
+    print(f"Graph:   {out / 'graph.json'}  (JSON)")
+    print(f"Index:   {out / 'graph_index.json'}  (JSON) + {out / 'graph.pdf'}")
+    print(f"SQLite:  {out / 'graph.sqlite'}")
+    print(f"Wiki PDF:{out / 'wiki.pdf'}  (featured atlas)")
+    print(f"Report:  {out / 'REPORT.md'}")
+    print(f"Nodes:   {len(nodes)}  Edges: {len(edges)}")
+    print(f"Types:   {dict(sorted(by_type.items()))}")
+    return 0
+
+
+def _load_sibling(source: Path, stem_suffix: str) -> Any | None:
+    """Load job_*_wiki.json / showcase / usage next to a graph export."""
+    # job_UUID_graph.json → job_UUID_wiki.json
+    name = source.name
+    candidates: list[Path] = []
+    if name.endswith("_graph.json"):
+        base = name[: -len("_graph.json")]
+        candidates.append(source.with_name(f"{base}_{stem_suffix}.json"))
+    candidates.append(source.parent / f"{stem_suffix}.json")
+    candidates.append(source.parent / f"{source.stem}_{stem_suffix}.json")
+    for p in candidates:
+        if p.is_file():
+            try:
+                return load_json(p)
+            except Exception:
+                continue
+    return None
+
+
+def run_offline(source: Path, name: str, out: Path) -> int:
+    print(f"Offline package from {source}")
+    raw = load_json(source)
+    if not is_graph_export(source, raw):
+        die(
+            "offline mode requires a Story Atom graph JSON "
+            "(keys: job_id, nodes[], edges[]). Use the API path for source files."
+        )
+    wiki = _load_sibling(source, "wiki")
+    showcase = _load_sibling(source, "showcase")
+    usage = _load_sibling(source, "usage")
+    status = _load_sibling(source, "status")
+    package_outputs(
+        out, name, raw, status=status if isinstance(status, dict) else None,
+        wiki=wiki, showcase=showcase, usage=usage,
+    )
+    print(f"Project: {out}")
+    print(f"Graph:   {out / 'graph.json'}  (JSON)")
+    print(f"Index:   {out / 'graph_index.json'}  (JSON) + {out / 'graph.pdf'}")
+    print(f"SQLite:  {out / 'graph.sqlite'}")
+    print(f"Wiki PDF:{out / 'wiki.pdf'}  (featured atlas)")
+    print(f"Report:  {out / 'REPORT.md'}")
+    return 0
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(
+        description="Story Atom: run agent pipeline and package graph/SQLite/PDF under projects/"
+    )
+    ap.add_argument(
+        "input",
+        nargs="?",
+        help="source file (.txt/.md/.pdf/.docx) or existing graph JSON",
+    )
+    ap.add_argument("--project-root", default="projects", help="output root (default: projects)")
+    ap.add_argument("--name", help="project folder name (default: from title/stem)")
+    ap.add_argument(
+        "--base-url",
+        default=None,
+        help=f"Story Atom API base URL (default: env STORYATOM_BASE_URL or {DEFAULT_BASE_URL})",
+    )
+    ap.add_argument(
+        "--timeout",
+        type=float,
+        default=7200.0,
+        help="max seconds to wait for pipeline (default: 7200)",
+    )
+    ap.add_argument(
+        "--poll-interval",
+        type=float,
+        default=3.0,
+        help="seconds between status polls (default: 3)",
+    )
+    ap.add_argument(
+        "--no-auto-approve",
+        action="store_true",
+        help="set auto_approve=false (will pause at entity approval)",
+    )
+    ap.add_argument(
+        "--creative-freedom",
+        "--creative",
+        dest="creative_freedom",
+        default=None,
+        choices=["strict", "balanced", "creative"],
+        help="strict|balanced|creative (default: strict). How freely agents invent vs map source.",
+    )
+    ap.add_argument(
+        "--offline",
+        action="store_true",
+        help="only package an existing graph JSON (no API)",
+    )
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if not args.input:
+        try:
+            args.input = input("Enter source file or *_graph.json path: ").strip()
+        except EOFError:
+            die("no input path")
+    if not args.input:
+        die("no input path")
+
+    source = Path(args.input).expanduser().resolve()
+    if not source.is_file():
+        die(f"file not found: {source}")
+
+    name = slug(args.name or source.stem)
+    # interactive name if launched without --name and stdin is a TTY
+    interactive = args.name is None and sys.stdin.isatty() and len(sys.argv) <= 2
+    if interactive:
+        try:
+            typed = input(f"Project name (optional) [{name}]: ").strip()
+            if typed:
+                name = slug(typed)
+        except EOFError:
+            pass
+
+    freedom = (args.creative_freedom or "strict").strip().lower()
+    if interactive and args.creative_freedom is None:
+        try:
+            print("Creative freedom:")
+            print("  1) strict   — map source; fill only gap details; graph is law")
+            print("  2) balanced — embellish dialogue/events; graph is soft scaffolding")
+            print("  3) creative — source is seed; full freedom on cast/locs/dialogue/events")
+            choice = input("Select [1/strict, 2/balanced, 3/creative] (default strict): ").strip().lower()
+            if choice in ("2", "balanced", "b"):
+                freedom = "balanced"
+            elif choice in ("3", "creative", "c"):
+                freedom = "creative"
+            elif choice in ("1", "strict", "s", ""):
+                freedom = "strict"
+            else:
+                freedom = "strict"
+        except EOFError:
+            freedom = "strict"
+
+    out = Path(args.project_root) / name
+    base_url = (
+        args.base_url
+        or __import__("os").environ.get("STORYATOM_BASE_URL")
+        or DEFAULT_BASE_URL
+    ).rstrip("/")
+
+    offline = args.offline or is_graph_export(source)
+    if offline and source.suffix.lower() == ".json":
+        # only treat as offline graph if content looks like a graph (or --offline)
+        if args.offline or is_graph_export(source, load_json(source)):
+            return run_offline(source, name, out)
+
+    return run_pipeline(
+        base_url=base_url,
+        source=source,
+        name=name,
+        out=out,
+        auto_approve=not args.no_auto_approve,
+        timeout_s=args.timeout,
+        poll_interval=args.poll_interval,
+        creative_freedom=freedom,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

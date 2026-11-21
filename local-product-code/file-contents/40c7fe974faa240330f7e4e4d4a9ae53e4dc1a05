@@ -1,0 +1,579 @@
+"""Ensure every stageable field has a concrete value (best-guess fill).
+
+Scrubs empty / "unknown" / "n/a" field values AND embedded unknowns in free text
+and placeholder ids (loc_unknown_*, cast_unknown, "Unknown Location").
+"""
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from typing import Any
+
+_BLANK = {
+    "",
+    "unknown",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "?",
+    "-",
+    "tbd",
+    "unspecified",
+    "not specified",
+    "not given",
+    "undefined",
+    "empty",
+    "unknown location",
+    "unknown cast",
+    "unknown prop",
+}
+
+
+def is_blank(v: Any) -> bool:
+    if v is None:
+        return True
+    if isinstance(v, str):
+        t = v.strip().lower()
+        if t in _BLANK:
+            return True
+        if t.startswith("unknown"):
+            return True
+        if t in ("loc_unknown", "cast_unknown", "prop_unknown"):
+            return True
+        if re.fullmatch(r"(loc|cast|prop)_unknown(_[a-z0-9_]+)?", t):
+            return True
+    return False
+
+
+def has_unknown(v: Any) -> bool:
+    if isinstance(v, str):
+        return "unknown" in v.lower()
+    return False
+
+
+def pick(v: Any, guess: str) -> str:
+    if is_blank(v) or has_unknown(v):
+        return guess.strip()
+    return str(v).strip()
+
+
+def scrub_text(s: str, replacement: str = "a quiet corner of the stage") -> str:
+    """Replace unknown-ish phrases inside free prose."""
+    if not s:
+        return replacement
+    out = s
+    out = re.sub(r"\b[Uu]nknown [Ll]ocation\b", "the main stage space", out)
+    out = re.sub(r"\ban unknown\b", "a half-lit", out)
+    out = re.sub(r"\bunknown\b", "unmarked", out)
+    out = re.sub(r"loc_unknown[_\w]*", "the active location", out)
+    out = re.sub(r"cast_unknown[_\w]*", "a supporting figure", out)
+    out = re.sub(r"prop_unknown[_\w]*", "a hand prop", out)
+    if is_blank(out) or has_unknown(out):
+        return replacement
+    return out
+
+
+def _era_from_nodes(nodes: list[dict]) -> str:
+    for n in nodes:
+        if n.get("type") == "world":
+            p = n.get("payload") or {}
+            if isinstance(p, dict) and not is_blank(p.get("era")):
+                return scrub_text(str(p["era"]), "the story world")
+    return "the story world"
+
+
+def _first_scene_loc(scene: dict | None) -> str:
+    if not scene:
+        return "loc_main"
+    p = scene.get("payload") or {}
+    locs = p.get("locations") or []
+    for loc in locs:
+        s = str(loc)
+        if not is_blank(s) and not has_unknown(s):
+            return s
+    return "loc_main"
+
+
+def fill_cast(n: dict, era: str) -> dict:
+    p = dict(n.get("payload") or {})
+    name = pick(
+        p.get("name") or n.get("label"),
+        str(n.get("key", "cast")).replace("cast_", "").replace("_", " "),
+    )
+    geno = dict(p.get("genotype") or {}) if isinstance(p.get("genotype"), dict) else {}
+    species = dict(geno.get("species") or {}) if isinstance(geno.get("species"), dict) else {}
+    pheno = dict(p.get("phenotype") or {}) if isinstance(p.get("phenotype"), dict) else {}
+    gender = pick(geno.get("gender"), "other")
+    gl = gender.lower()
+    if gl in ("m", "man", "boy"):
+        gender = "male"
+    elif gl in ("f", "woman", "girl"):
+        gender = "female"
+
+    geno["gender"] = gender
+    geno["hair_color"] = pick(geno.get("hair_color"), "dark brown" if gender == "male" else "warm brown")
+    geno["eye_color"] = pick(geno.get("eye_color"), "brown")
+    species["type"] = pick(species.get("type"), "human")
+    species["description"] = pick(
+        species.get("description"),
+        "human adult" if species["type"] == "human" else f"{species['type']} features readable in silhouette",
+    )
+    if has_unknown(species["description"]):
+        species["description"] = scrub_text(species["description"], "human adult")
+    geno["species"] = species
+
+    pheno["hair_length"] = pick(
+        pheno.get("hair_length"),
+        "short to medium" if gender == "male" else "shoulder-length",
+    )
+    pheno["height"] = pick(pheno.get("height"), "average adult height")
+    pheno["stature"] = pick(pheno.get("stature"), "average upright posture")
+
+    p["name"] = name
+    p["tier"] = pick(p.get("tier"), "key")
+    p["age"] = pick(p.get("age"), "early 30s")
+    p["genotype"] = geno
+    p["phenotype"] = pheno
+    p["psychology"] = scrub_text(
+        pick(p.get("psychology"), f"{name} pursues agency and connection within {era}."),
+        f"{name} pursues agency and connection within {era}.",
+    )
+    p["voice"] = scrub_text(
+        pick(p.get("voice"), f"Clear conversational cadence suited to {era}."),
+        f"Clear conversational cadence suited to {era}.",
+    )
+    rels = p.get("relationships")
+    if not isinstance(rels, list) or not rels or all(is_blank(r) or has_unknown(str(r)) for r in rels):
+        p["relationships"] = ["Tied to the main plot through shared scenes"]
+    else:
+        p["relationships"] = [scrub_text(pick(r, "plot-linked"), "plot-linked") for r in rels]
+
+    states = p.get("states")
+    if not isinstance(states, list) or not states:
+        states = [{"tag": "state_default", "trigger": "throughout", "wardrobe": {}}]
+    filled_states = []
+    top_default = "era-appropriate layered top"
+    if "steam" in era.lower() or "victorian" in era.lower():
+        top_default = "fitted period top" if gender == "female" else "waistcoat over shirt"
+    for st in states:
+        if not isinstance(st, dict):
+            continue
+        w = dict(st.get("wardrobe") or {}) if isinstance(st.get("wardrobe"), dict) else {}
+        w["top"] = pick(w.get("top"), top_default)
+        w["bottom"] = pick(
+            w.get("bottom"),
+            "practical trousers" if gender != "female" else "skirt or trousers matching era",
+        )
+        w["footwear"] = pick(w.get("footwear"), "practical closed footwear")
+        w["hair_style"] = pick(
+            w.get("hair_style"),
+            "natural, frame-the-face" if gender == "female" else "neat short cut",
+        )
+        w["headwear"] = "" if is_blank(w.get("headwear")) or has_unknown(str(w.get("headwear") or "")) else str(w.get("headwear"))
+        acc = w.get("accessories")
+        if not isinstance(acc, list):
+            acc = []
+        w["accessories"] = [str(a) for a in acc if not is_blank(a) and not has_unknown(str(a))]
+        filled_states.append(
+            {
+                "tag": pick(st.get("tag"), "state_default"),
+                "trigger": scrub_text(pick(st.get("trigger"), "when this look applies"), "when this look applies"),
+                "wardrobe": w,
+            }
+        )
+    p["states"] = filled_states
+    p["inferred"] = True
+    out = dict(n)
+    out["label"] = name
+    out["payload"] = p
+    out["inferred"] = True
+    return out
+
+
+def fill_prop(n: dict, era: str) -> dict:
+    p = dict(n.get("payload") or {})
+    name = pick(
+        p.get("name") or n.get("label"),
+        str(n.get("key", "prop")).replace("prop_", "").replace("_", " "),
+    )
+    p["name"] = name
+    p["appearance"] = scrub_text(
+        pick(
+            p.get("appearance"),
+            f"A tangible {name} belonging to {era}; mid-detail, camera-readable at medium shot.",
+        ),
+        f"A tangible {name} belonging to {era}; mid-detail, camera-readable at medium shot.",
+    )
+    p["function"] = scrub_text(
+        pick(p.get("function"), f"{name} advances or reveals plot when handled by cast."),
+        f"{name} advances or reveals plot when handled by cast.",
+    )
+    states = p.get("states")
+    if not isinstance(states, list) or not states:
+        p["states"] = [{"tag": "state_default", "appearance_delta": "intact", "trigger": "throughout"}]
+    else:
+        p["states"] = [
+            {
+                "tag": pick(s.get("tag"), "state_default"),
+                "appearance_delta": scrub_text(
+                    pick(s.get("appearance_delta"), "unchanged"),
+                    "unchanged",
+                ),
+                "trigger": scrub_text(pick(s.get("trigger"), "when relevant"), "when relevant"),
+            }
+            for s in states
+            if isinstance(s, dict)
+        ]
+    p["inferred"] = True
+    out = dict(n)
+    out["label"] = name
+    out["payload"] = p
+    out["inferred"] = True
+    return out
+
+
+def fill_location(n: dict, era: str) -> dict:
+    p = dict(n.get("payload") or {})
+    key = str(n.get("key") or "loc_main")
+    # rename placeholder location keys in payload.id only (node key stays for edge stability)
+    name = pick(
+        p.get("name") or n.get("label"),
+        key.replace("loc_", "").replace("_", " "),
+    )
+    if has_unknown(name) or has_unknown(key):
+        name = "opening interior" if "opening" in key.lower() else "main stage space"
+    p["name"] = name
+    if has_unknown(str(p.get("id") or "")):
+        p["id"] = key  # keep graph key; display name is cleaned above
+        # still scrub id string of the word unknown for payload consumers
+        p["id"] = key.replace("unknown", "inferred")
+    p["classification"] = pick(p.get("classification"), "named")
+    p["description"] = scrub_text(
+        pick(
+            p.get("description"),
+            f"{name} in {era}: clear foreground / midground / background, practical light, stageable landmarks.",
+        ),
+        f"{name} in {era}: clear foreground / midground / background, practical light, stageable landmarks.",
+    )
+    p["inferred"] = True
+    out = dict(n)
+    out["label"] = name
+    out["payload"] = p
+    out["inferred"] = True
+    return out
+
+
+def fill_scene(n: dict, loc_keys: list[str]) -> dict:
+    """Scrub scene location refs and opening text."""
+    p = dict(n.get("payload") or {})
+    p["title"] = scrub_text(pick(p.get("title") or n.get("label"), str(n.get("key") or "scene")), "Scene")
+    p["start"] = scrub_text(
+        pick(p.get("start"), "The scene opens in place, mid-breath."),
+        "The scene opens in place, mid-breath.",
+    )
+    p["end_fulfillment"] = scrub_text(
+        pick(p.get("end_fulfillment"), "The scene lands and hands off forward."),
+        "The scene lands and hands off forward.",
+    )
+    locs = p.get("locations") or []
+    cleaned = []
+    fallback = next((lk for lk in loc_keys if "unknown" not in lk.lower()), (loc_keys[0] if loc_keys else "loc_main"))
+    for loc in locs:
+        s = str(loc)
+        if is_blank(s) or has_unknown(s):
+            cleaned.append(fallback)
+        else:
+            cleaned.append(s)
+    if not cleaned:
+        cleaned = [fallback]
+    p["locations"] = list(dict.fromkeys(cleaned))
+    cast = [str(c) for c in (p.get("cast_present") or []) if not is_blank(c) and not has_unknown(str(c))]
+    p["cast_present"] = cast
+    props = [str(c) for c in (p.get("props_present") or []) if not is_blank(c) and not has_unknown(str(c))]
+    p["props_present"] = props
+    eps = p.get("event_points") or []
+    if isinstance(eps, list):
+        p["event_points"] = [
+            scrub_text(str(ep), "A concrete turn in the scene") for ep in eps if str(ep).strip()
+        ]
+    out = dict(n)
+    out["label"] = p.get("title") or n.get("label")
+    out["payload"] = p
+    return out
+
+
+def fill_world(n: dict) -> dict:
+    p = dict(n.get("payload") or {})
+    p["era"] = scrub_text(pick(p.get("era"), "a vivid period with its own look and rules"))
+    p["advancements"] = scrub_text(
+        pick(
+            p.get("advancements"),
+            "Technology and culture that shape travel, craft, and power in this world.",
+        )
+    )
+    out = dict(n)
+    out["payload"] = p
+    return out
+
+
+def fill_principle(n: dict) -> dict:
+    p = dict(n.get("payload") or {})
+    tag = pick(p.get("tag") or n.get("label") or n.get("key"), "principle")
+    p["tag"] = tag
+    p["description"] = scrub_text(
+        pick(p.get("description"), f"A living rule of the world that characters feel and obey: {tag}."),
+        f"A living rule of the world that characters feel and obey: {tag}.",
+    )
+    out = dict(n)
+    out["label"] = n.get("label") or tag
+    out["payload"] = p
+    return out
+
+
+def fill_beat(n: dict, scene: dict | None = None) -> dict:
+    p = dict(n.get("payload") or {})
+    fallback_loc = _first_scene_loc(scene)
+    loc = pick(p.get("location_3d"), fallback_loc)
+    if has_unknown(loc):
+        loc = fallback_loc
+    p["location_3d"] = loc
+    place_name = loc.replace("loc_", "").replace("_", " ")
+    p["initial_setting"] = scrub_text(
+        pick(p.get("initial_setting"), f"Tableau at {place_name}: cast hold mid-action."),
+        f"Tableau at {place_name}: cast hold mid-action.",
+    )
+    p["resolving_action"] = scrub_text(
+        pick(p.get("resolving_action"), "Motion lands; the moment hands off cleanly to what follows."),
+        "Motion lands; the moment hands off cleanly to what follows.",
+    )
+    acts = p.get("act_lines")
+    if not isinstance(acts, list) or not acts or all(is_blank(a) or has_unknown(str(a)) for a in acts):
+        p["act_lines"] = [
+            "A: Subjects staged midground with clear sightlines",
+            "A: Practical key light; depth holds in background",
+        ]
+    else:
+        p["act_lines"] = [scrub_text(str(a), "A: spatial staging holds") for a in acts]
+
+    scene_cast: list[str] = []
+    if scene:
+        sp = scene.get("payload") or {}
+        scene_cast = [str(c) for c in (sp.get("cast_present") or []) if not is_blank(c) and not has_unknown(str(c))]
+    default_cast = scene_cast[0] if scene_cast else "cast_lead"
+
+    perfs = p.get("performances")
+    if isinstance(perfs, list) and perfs:
+        fixed = []
+        for pr in perfs:
+            if not isinstance(pr, dict):
+                continue
+            cid = str(pr.get("cast_id") or default_cast)
+            if is_blank(cid) or has_unknown(cid):
+                cid = default_cast
+            fixed.append(
+                {
+                    "cast_id": cid,
+                    "expression": scrub_text(
+                        pick(pr.get("expression"), "focused, readable"),
+                        "focused, readable",
+                    ),
+                    "demeanor": scrub_text(
+                        pick(pr.get("demeanor"), "grounded; reacts to intent"),
+                        "grounded; reacts to intent",
+                    ),
+                }
+            )
+        p["performances"] = fixed
+    out = dict(n)
+    out["payload"] = p
+    return out
+
+
+def _wardrobe_line(cast_node: dict | None) -> str:
+    if not cast_node:
+        return ""
+    p = cast_node.get("payload") or {}
+    name = p.get("name") or cast_node.get("label") or cast_node.get("key")
+    states = p.get("states") or []
+    w = {}
+    if states and isinstance(states[0], dict):
+        w = states[0].get("wardrobe") or {}
+    bits = [str(name)]
+    for k in ("top", "bottom", "footwear"):
+        if w.get(k) and not is_blank(w.get(k)) and not has_unknown(str(w.get(k))):
+            bits.append(f"{k}={w[k]}")
+    return " · ".join(bits)
+
+
+def fill_frame(
+    n: dict,
+    scene: dict | None,
+    beat: dict | None,
+    cast_map: dict,
+    loc_map: dict,
+    prop_map: dict,
+) -> dict:
+    p = dict(n.get("payload") or {})
+    p["camera_annotation"] = scrub_text(
+        pick(p.get("camera_annotation"), "medium staging, eye level"),
+        "medium staging, eye level",
+    )
+
+    cast_ids: list[str] = []
+    loc_ids: list[str] = []
+    prop_ids: list[str] = []
+    if beat:
+        bp = beat.get("payload") or {}
+        for pr in bp.get("performances") or []:
+            if isinstance(pr, dict) and pr.get("cast_id"):
+                cid = str(pr["cast_id"])
+                if not is_blank(cid) and not has_unknown(cid):
+                    cast_ids.append(cid)
+        lid = bp.get("location_3d")
+        if lid and not is_blank(lid) and not has_unknown(str(lid)):
+            loc_ids.append(str(lid))
+    if scene:
+        sp = scene.get("payload") or {}
+        for c in sp.get("cast_present") or []:
+            if not is_blank(c) and not has_unknown(str(c)):
+                cast_ids.append(str(c))
+        for l in sp.get("locations") or []:
+            if not is_blank(l) and not has_unknown(str(l)):
+                loc_ids.append(str(l))
+        for pr in sp.get("props_present") or []:
+            if not is_blank(pr) and not has_unknown(str(pr)):
+                prop_ids.append(str(pr))
+
+    cast_ids = list(dict.fromkeys(cast_ids))
+    loc_ids = list(dict.fromkeys(loc_ids))
+    prop_ids = list(dict.fromkeys(prop_ids))
+    p["cast_present"] = cast_ids
+    p["locations"] = loc_ids
+    p["props_present"] = prop_ids
+
+    # Rebuild annotations cleanly (drop stale wardrobe JSON that embeds "unknown")
+    anns: list[str] = []
+    for cid in cast_ids[:6]:
+        line = _wardrobe_line(cast_map.get(cid))
+        if line:
+            anns.append(line)
+        else:
+            anns.append(str((cast_map.get(cid) or {}).get("label") or cid))
+    for lid in loc_ids[:3]:
+        lab = (loc_map.get(lid) or {}).get("label") or (loc_map.get(lid) or {}).get("payload", {}).get("name") or lid
+        lab = scrub_text(str(lab), "main stage space")
+        anns.append(f"location: {lab}")
+    for pid in prop_ids[:4]:
+        lab = (prop_map.get(pid) or {}).get("label") or pid
+        anns.append(f"prop: {lab}")
+    if beat:
+        bp = beat.get("payload") or {}
+        if bp.get("initial_setting"):
+            anns.append("initial: " + scrub_text(str(bp["initial_setting"]))[:200])
+        if bp.get("resolving_action"):
+            anns.append("resolve: " + scrub_text(str(bp["resolving_action"]))[:200])
+    # keep only non-unknown legacy annotations that aren't wardrobe JSON dumps
+    for a in p.get("annotations") or []:
+        s = str(a)
+        if "wardrobe hint" in s.lower():
+            continue
+        if has_unknown(s) or is_blank(s):
+            continue
+        if s not in anns:
+            anns.append(s)
+    p["annotations"] = anns or ["stage hold"]
+
+    out = dict(n)
+    out["payload"] = p
+    return out
+
+
+def fill_graph_nodes(graph: dict[str, Any]) -> dict[str, Any]:
+    """Return a deep-copied graph with all stageable fields filled and unknowns scrubbed."""
+    g = deepcopy(graph)
+    nodes: list[dict] = list(g.get("nodes") or [])
+    era = _era_from_nodes(nodes)
+    scene_map = {str(n.get("key")): n for n in nodes if n.get("type") == "scene"}
+
+    # pass 1 — entities + world
+    pass1: list[dict] = []
+    for n in nodes:
+        t = str(n.get("type") or "")
+        if t == "cast":
+            pass1.append(fill_cast(n, era))
+        elif t == "prop":
+            pass1.append(fill_prop(n, era))
+        elif t == "location":
+            pass1.append(fill_location(n, era))
+        elif t == "world":
+            pass1.append(fill_world(n))
+        elif t == "principle":
+            pass1.append(fill_principle(n))
+        else:
+            pass1.append(dict(n))
+
+    loc_keys = [str(n.get("key")) for n in pass1 if n.get("type") == "location"]
+    # prefer non-unknown location keys as fallbacks
+    loc_keys_pref = [k for k in loc_keys if "unknown" not in k.lower()] + [
+        k for k in loc_keys if "unknown" in k.lower()
+    ]
+
+    cast_map = {str(n.get("key")): n for n in pass1 if n.get("type") == "cast"}
+    loc_map = {str(n.get("key")): n for n in pass1 if n.get("type") == "location"}
+    prop_map = {str(n.get("key")): n for n in pass1 if n.get("type") == "prop"}
+
+    # pass 1b — scenes (location lists + opening text)
+    pass1b: list[dict] = []
+    for n in pass1:
+        if n.get("type") == "scene":
+            pass1b.append(fill_scene(n, loc_keys_pref))
+        else:
+            pass1b.append(n)
+    pass1 = pass1b
+    scene_map = {str(n.get("key")): n for n in pass1 if n.get("type") == "scene"}
+
+    # pass 2 — beats (need scene for loc fallback)
+    pass2: list[dict] = []
+    for n in pass1:
+        if n.get("type") == "beat":
+            sid = str((n.get("payload") or {}).get("parent_scene_id") or "")
+            pass2.append(fill_beat(n, scene_map.get(sid)))
+        else:
+            pass2.append(n)
+
+    beat_map = {str(n.get("key")): n for n in pass2 if n.get("type") == "beat"}
+
+    # pass 3 — frames with clean annotations
+    final: list[dict] = []
+    for n in pass2:
+        if n.get("type") == "frame":
+            p = n.get("payload") or {}
+            scene = scene_map.get(str(p.get("parent_scene_id") or ""))
+            beat = beat_map.get(str(p.get("parent_beat_id") or ""))
+            final.append(fill_frame(n, scene, beat, cast_map, loc_map, prop_map))
+        else:
+            final.append(n)
+
+    g["nodes"] = final
+    return g
+
+
+def count_unknowns(graph: dict[str, Any]) -> int:
+    """How many string fields still contain 'unknown' (for tests / logs)."""
+    n = 0
+
+    def walk(o: Any) -> None:
+        nonlocal n
+        if isinstance(o, dict):
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+        elif isinstance(o, str) and "unknown" in o.lower():
+            n += 1
+
+    for node in graph.get("nodes") or []:
+        walk(node.get("payload") or {})
+    return n

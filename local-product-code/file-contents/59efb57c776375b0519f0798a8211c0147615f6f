@@ -1,0 +1,67 @@
+// Workflow executor (PI-15): runs a registered runtime.workflow_definition/1 as a durable operation graph.
+// - nodes run in a deterministic topological order (dependencies first, then declaration order);
+// - each node is ONE public command through the same dispatcher, with a request id derived from
+//   (workflow request, node id, workflow version), so a replayed workflow replays the same node receipts;
+// - a node runs only when every dependency was applied/unchanged/prepared; otherwise it is 'skipped' with the reason;
+// - the first blocked/failed/conflict/uncertain node stops the graph (no speculative sends after an uncertain step).
+import { validateContract } from '@morpheus/contracts';
+import { deriveChildRequestId } from '../runs/request-ids.mjs';
+
+const DONE = new Set(['applied', 'unchanged', 'prepared']);
+
+export function planWorkflow(definition, { knownOperations = null } = {}) {
+  const check = validateContract('runtime.workflow_definition/1', definition);
+  if (!check.valid) throw Object.assign(new Error('Invalid runtime.workflow_definition/1'), { code: 'workflow_definition_invalid', errors: check.errors });
+  const byId = new Map();
+  for (const n of definition.nodes) {
+    if (byId.has(n.nodeId)) throw Object.assign(new Error(`Duplicate node ${n.nodeId}`), { code: 'workflow_definition_invalid' });
+    if (knownOperations && !knownOperations.has(n.operation)) {
+      throw Object.assign(new Error(`Node ${n.nodeId} names unknown operation ${n.operation}`), { code: 'workflow_node_operation_unknown' });
+    }
+    byId.set(n.nodeId, n);
+  }
+  for (const n of definition.nodes) for (const d of n.dependsOn) {
+    if (!byId.has(d)) throw Object.assign(new Error(`Node ${n.nodeId} depends on missing ${d}`), { code: 'workflow_definition_invalid' });
+  }
+  const order = [];
+  const state = new Map();
+  const visit = (id, trail) => {
+    if (state.get(id) === 'done') return;
+    if (state.get(id) === 'active') throw Object.assign(new Error(`Cycle through ${[...trail, id].join(' -> ')}`), { code: 'workflow_cycle' });
+    state.set(id, 'active');
+    for (const d of byId.get(id).dependsOn) visit(d, [...trail, id]);
+    state.set(id, 'done');
+    order.push(byId.get(id));
+  };
+  for (const n of definition.nodes) visit(n.nodeId, []);
+  return order;
+}
+
+export async function executeWorkflow({ definition, dispatch, projectId, authContext, requestId, contractVersion = '1.0.0', inputs = {}, knownOperations = null }) {
+  const order = planWorkflow(definition, { knownOperations });
+  const results = new Map();
+  let stoppedAt = null;
+  for (let i = 0; i < order.length; i += 1) {
+    const node = order[i];
+    const nodeRequestId = deriveChildRequestId({ parentRequestId: requestId, stepId: node.nodeId, stepVersion: `${definition.workflowId}@${definition.version}`, index: i });
+    const unmet = node.dependsOn.filter((d) => !DONE.has(results.get(d)?.outcome));
+    if (stoppedAt || unmet.length) {
+      results.set(node.nodeId, { nodeId: node.nodeId, operation: node.operation, requestId: nodeRequestId, outcome: 'skipped',
+        reason: stoppedAt ? `stopped_after_${stoppedAt}` : `dependency_not_done:${unmet.join(',')}` });
+      continue;
+    }
+    const res = await dispatch({ contract: 'runtime.command/1', contractVersion, projectId, requestId: nodeRequestId,
+      operation: node.operation, payload: inputs[node.nodeId] ?? {} }, authContext);
+    results.set(node.nodeId, { nodeId: node.nodeId, operation: node.operation, requestId: nodeRequestId, outcome: res.outcome, error: res.error ?? null });
+    if (!DONE.has(res.outcome)) stoppedAt = node.nodeId;
+  }
+  const nodes = order.map((n) => results.get(n.nodeId));
+  return {
+    workflowId: definition.workflowId,
+    version: definition.version,
+    status: stoppedAt ? 'stopped' : 'completed',
+    stoppedAt,
+    order: order.map((n) => n.nodeId),
+    nodes,
+  };
+}

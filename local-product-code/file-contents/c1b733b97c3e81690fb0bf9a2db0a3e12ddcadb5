@@ -1,0 +1,47 @@
+// LC-29: bounded context is cached by exactly what it was built from: the full call arguments (facet/source/skill
+// revisions included), the content digest of every item, and the caller (owner, principal, project); never by time.
+import crypto from 'node:crypto';
+import { canonicalizeJcs } from '@morpheus/contracts';
+
+/**
+ * The key is the full normalized argument object of the call plus the caller's identity (owner AND principal) and
+ * project. Every context item contributes the sha256 of its full content, not only its (id, revision) claim, so the
+ * same ids and revisions with different content, a different tool override or another principal never share an entry.
+ */
+export function contextCacheKey({ kind, ownerAuthId, principalId, projectId, args = {} }) {
+  const digest = (v) => crypto.createHash('sha256').update(canonicalizeJcs(v ?? null)).digest('hex');
+  const normalized = { ...args };
+  for (const field of ['items', 'contextItems']) {
+    if (Array.isArray(normalized[field])) normalized[field] = normalized[field].map((item) => digest(item));
+  }
+  const material = { kind, ownerAuthId: ownerAuthId ?? null, principalId: principalId ?? null, projectId, args: normalized };
+  return digest(material);
+}
+
+export function createContextCache({ maxEntries = 256 } = {}) {
+  const entries = new Map();
+  const stats = { hits: 0, misses: 0, evictions: 0 };
+  return {
+    stats,
+    get size() { return entries.size; },
+    /** Returns {value, hit}; `build` runs only on a miss. Values are stored and returned as deep copies. */
+    async getOrBuild(key, build) {
+      if (entries.has(key)) {
+        const value = entries.get(key);
+        entries.delete(key);
+        entries.set(key, value); // LRU touch
+        stats.hits += 1;
+        return { value: structuredClone(value), hit: true };
+      }
+      stats.misses += 1;
+      const value = await build();
+      entries.set(key, structuredClone(value));
+      while (entries.size > maxEntries) {
+        entries.delete(entries.keys().next().value);
+        stats.evictions += 1;
+      }
+      return { value, hit: false };
+    },
+    clear() { entries.clear(); },
+  };
+}

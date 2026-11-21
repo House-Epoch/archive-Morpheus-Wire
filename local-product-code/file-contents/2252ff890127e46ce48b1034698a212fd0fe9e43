@@ -1,0 +1,311 @@
+package com.storyatom.domain
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+@Serializable
+data class ExcerptCoord(
+    val `in`: List<Int> = listOf(0, 0),
+    val out: List<Int> = listOf(0, 0),
+)
+
+// ── D-STORY ──────────────────────────────────────────────────────────
+@Serializable
+data class StorySchema(
+    val synopsis: String = "",
+    val key_events: List<KeyEvent> = emptyList(),
+    val narratives: List<Narrative> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+data class KeyEvent(
+    val id: String,
+    val summary: String,
+    val source_excerpt: ExcerptCoord = ExcerptCoord(),
+)
+
+@Serializable
+data class Narrative(
+    val id: String,
+    val description: String,
+    val events: List<String> = emptyList(),
+)
+
+// ── D-WORLD ──────────────────────────────────────────────────────────
+@Serializable
+data class WorldSchema(
+    val world: WorldCore = WorldCore(),
+    val locations: List<LocationNode> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+data class WorldCore(
+    val era: String = "",
+    val advancements: String = "",
+    val principles: List<Principle> = emptyList(),
+)
+
+@Serializable
+data class Principle(
+    val tag: String,
+    val description: String,
+)
+
+@Serializable
+data class LocationNode(
+    val id: String,
+    val name: String,
+    val classification: String = "named",
+    val description: String = "",
+    val source_excerpt: ExcerptCoord = ExcerptCoord(),
+    val inferred: Boolean = false,
+)
+
+@Serializable
+data class LocationSchema(
+    val locations: List<LocationNode> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+// ── D-CAST ───────────────────────────────────────────────────────────
+@Serializable
+data class CastSchema(
+    val cast: List<CastMember> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+data class CastMember(
+    val id: String,
+    val name: String,
+    val tier: String = "key",
+    val genotype: Genotype = Genotype(),
+    val age: String = "",
+    val phenotype: Phenotype = Phenotype(),
+    val psychology: String = "",
+    val relationships: List<String> = emptyList(),
+    val voice: String = "",
+    val states: List<CastState> = emptyList(),
+    val source_excerpt: ExcerptCoord = ExcerptCoord(),
+    val inferred: Boolean = false,
+)
+
+@Serializable
+data class Genotype(
+    val gender: String = "other",
+    val hair_color: String = "",
+    val eye_color: String = "",
+    val species: Species = Species(),
+)
+
+@Serializable
+data class Species(
+    val type: String = "human",
+    val description: String = "",
+)
+
+@Serializable
+data class Phenotype(
+    val hair_length: String = "",
+    val height: String = "",
+    val stature: String = "",
+)
+
+@Serializable
+data class CastState(
+    val tag: String,
+    val trigger: String = "",
+    val wardrobe: Wardrobe = Wardrobe(),
+)
+
+@Serializable
+data class Wardrobe(
+    val headwear: String = "",
+    val top: String = "",
+    val bottom: String = "",
+    val footwear: String = "",
+    val accessories: List<String> = emptyList(),
+    val hair_style: String = "",
+)
+
+// ── D-PROP ───────────────────────────────────────────────────────────
+@Serializable
+data class PropSchema(
+    val props: List<PropNode> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+data class PropNode(
+    val id: String,
+    val name: String,
+    val appearance: String = "",
+    val function: String = "",
+    val states: List<PropState> = emptyList(),
+    val source_excerpt: ExcerptCoord = ExcerptCoord(),
+    val inferred: Boolean = false,
+)
+
+@Serializable
+data class PropState(
+    val tag: String,
+    val appearance_delta: String = "",
+    val trigger: String = "",
+)
+
+// ── D-SCENE ──────────────────────────────────────────────────────────
+@Serializable
+data class SceneSchema(
+    val scenes: List<SceneNode> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+data class SceneNode(
+    val id: String,
+    val number: Int = 1,
+    val title: String = "",
+    val start: String = "",
+    val event_points: List<String> = emptyList(),
+    val end_fulfillment: String = "",
+    val cast_present: List<String> = emptyList(),
+    val locations: List<String> = emptyList(),
+    val props_present: List<String> = emptyList(),
+    val dialogue: List<DialogueAnchor> = emptyList(),
+    val narrative: String? = null,
+)
+
+@Serializable
+data class DialogueAnchor(
+    val speaker: String = "",
+    val excerpt: ExcerptCoord = ExcerptCoord(),
+)
+
+// ── D-BEAT ───────────────────────────────────────────────────────────
+@Serializable
+data class BeatSchema(
+    val beats: List<BeatNode> = emptyList(),
+    val assumptions: List<String> = emptyList(),
+)
+
+@Serializable
+data class BeatNode(
+    val id: String,
+    val parent_scene_id: String,
+    val order: Int = 1,
+    val location_3d: String = "",
+    val initial_setting: String = "",
+    val resolving_action: String = "",
+    val act_lines: List<String> = emptyList(),
+    val performances: List<CastPerformance> = emptyList(),
+    val dialogue: List<DialogueAnchor> = emptyList(),
+)
+
+@Serializable
+data class CastPerformance(
+    val cast_id: String,
+    val expression: String = "",
+    val demeanor: String = "",
+)
+
+// ── D-FRAME (mechanical + optional agent validation) ─────────────────
+@Serializable
+data class FramePlan(
+    val frames: List<FrameNode> = emptyList(),
+)
+
+@Serializable
+data class FrameNode(
+    val id: String,
+    val parent_beat_id: String,
+    val parent_scene_id: String,
+    val grid_cell: Int,
+    val camera_annotation: String = "",
+    val timeline_order: Int = 0,
+    val active: Boolean = true,
+    val annotations: List<String> = emptyList(),
+)
+
+// ── Showcase / wiki export ───────────────────────────────────────────
+@Serializable
+data class ShowcaseInference(
+    val title: String,
+    val one_liner: String,
+    val hero_nodes: List<String>,
+    val recommended_entry: String,
+    val wiki_outline: List<WikiSection>,
+    val graph_stats: GraphStats,
+    val reasoning: String,
+)
+
+@Serializable
+data class WikiSection(
+    val heading: String,
+    val node_keys: List<String> = emptyList(),
+    val summary: String = "",
+)
+
+@Serializable
+data class GraphStats(
+    val nodes: Int = 0,
+    val edges: Int = 0,
+    val by_type: Map<String, Int> = emptyMap(),
+)
+
+@Serializable
+data class GraphSnapshot(
+    val job_id: String,
+    val status: String,
+    val nodes: List<GraphNodeView>,
+    val edges: List<GraphEdgeView>,
+    val source_line_count: Int = 0,
+)
+
+@Serializable
+data class GraphNodeView(
+    val key: String,
+    val type: String,
+    val label: String? = null,
+    val dirty: Boolean = false,
+    val inferred: Boolean = false,
+    val payload: JsonObject = JsonObject(emptyMap()),
+    val input_tokens_api: Int? = null,
+    val output_tokens_api: Int? = null,
+    val input_tokens_est: Int? = null,
+    val output_tokens_est: Int? = null,
+    val agent_role: String? = null,
+    val agent_run_id: String? = null,
+    val usage_meta: JsonObject = JsonObject(emptyMap()),
+)
+
+@Serializable
+data class GraphEdgeView(
+    val from: String,
+    val to: String,
+    val kind: String,
+    val meta: JsonObject = JsonObject(emptyMap()),
+)
+
+@Serializable
+data class WikiPage(
+    val job_id: String,
+    val title: String,
+    val synopsis: String,
+    val sections: List<WikiPageSection>,
+)
+
+@Serializable
+data class WikiPageSection(
+    val heading: String,
+    val body_markdown: String,
+)
+
+@Serializable
+data class AgentJsonEnvelope(
+    val role: String,
+    val raw: JsonElement? = null,
+)

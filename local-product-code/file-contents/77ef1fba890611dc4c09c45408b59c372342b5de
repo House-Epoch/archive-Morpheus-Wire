@@ -1,0 +1,83 @@
+// Comic correction loop with REAL local OCR (Windows.Media.Ocr):
+// inspect generated page -> normalize (sharp + SVG balloon infill + lettering)
+// -> re-inspect the composited page, without regenerating the artwork.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import sharp from 'sharp';
+
+import { applyComicCorrectionLayer } from '../src/application/assembly/comic-correction.mjs';
+import { createRecordedOcr, createWindowsOcr, inspectComicPageWithOcr, ocrObservationsForBalloons } from '../src/adapters/ocr/ocr.mjs';
+
+const FIXTURE = new URL('./fixtures/ocr/gate-page.json', import.meta.url);
+
+const EXPECTED = [
+  { balloon_id: 'b1', balloon_bbox: { x: 30, y: 30, width: 300, height: 90, unit: 'px' }, text: 'THE GATE IS OPEN.', balloon_type: 'speech', reading_order: 0,
+    font_spec: { family: 'Arial', size_px: 24, color: '#111111' } },
+  { balloon_id: 'b2', balloon_bbox: { x: 60, y: 470, width: 300, height: 90, unit: 'px' }, text: 'HOLD THE LINE.', balloon_type: 'speech', reading_order: 1,
+    font_spec: { family: 'Arial', size_px: 24, color: '#111111' } },
+];
+
+async function generatedPage() {
+  // Stand-in for a natively lettered 2:3 page: painted art, one balloon with
+  // garbled lettering, one balloon whose lettering the model dropped.
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600">
+    <rect width="400" height="600" fill="#3b5d7a"/>
+    <rect x="20" y="150" width="360" height="290" fill="#6b8f4e"/>
+    <circle cx="200" cy="300" r="80" fill="#ff7a00"/>
+    <rect x="30" y="30" width="300" height="90" rx="40" fill="#ffffff"/>
+    <text x="55" y="85" font-family="Arial" font-size="24" fill="#111111">THE GAET IZ OPNE</text>
+    <rect x="60" y="470" width="300" height="90" rx="40" fill="#ffffff"/>
+  </svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+describe('v2 comic OCR inspect -> normalize -> verify', () => {
+  it('recorded fixture: garbled and missing balloons become findings; corrected page reads back exactly', async () => {
+    const rec = JSON.parse(await fs.readFile(FIXTURE, 'utf8'));
+    const ocr = createRecordedOcr(rec.recordings);
+    const page = await generatedPage();
+    const before = await inspectComicPageWithOcr({ imageBytes: page, expectedDialogues: EXPECTED, ocr, recordingKey: 'generated' });
+    assert.deepEqual(before.findings.map((f) => [f.balloon_id, f.defect_type]), [['b1', 'garbled_text'], ['b2', 'missing_text']]);
+    const after = await inspectComicPageWithOcr({ imageBytes: page, expectedDialogues: EXPECTED, ocr, recordingKey: 'corrected' });
+    assert.equal(after.needsCorrection, false);
+  });
+
+  it('maps OCR lines into balloons by centre point and reading order', () => {
+    const obs = ocrObservationsForBalloons({
+      lines: [{ text: 'OPEN.', bbox: { x: 200, y: 70, width: 60, height: 20 } }, { text: 'THE GATE IS', bbox: { x: 50, y: 50, width: 140, height: 20 } }, { text: 'stray', bbox: { x: 10, y: 300, width: 40, height: 20 } }],
+      expectedDialogues: EXPECTED, imageWidth: 400, imageHeight: 600,
+    });
+    assert.deepEqual(obs, [{ balloon_id: 'b1', reading_order: 0, text: 'THE GATE IS OPEN.', ocr_line_count: 2 }]);
+  });
+
+  it('live local: Windows OCR detects the defects and verifies the corrected lettering without regenerating art', async (t) => {
+    const ocr = createWindowsOcr();
+    const avail = await ocr.availability();
+    if (!avail.available) { t.skip(`local OCR unavailable: ${avail.reason}`); return; }
+    const page = await generatedPage();
+    const before = await inspectComicPageWithOcr({ imageBytes: page, expectedDialogues: EXPECTED, ocr });
+    assert.deepEqual(before.findings.map((f) => [f.balloon_id, f.defect_type]), [['b1', 'garbled_text'], ['b2', 'missing_text']], JSON.stringify(before.ocrObservations));
+
+    const corrected = await applyComicCorrectionLayer({
+      imageBytes: page, projectId: 'proj_gate', outputWorkspaceId: 'ws_comic', pageShotId: 'page_01', findings: before.findings,
+      inspectAfterRender: async ({ renderedBytes }) => {
+        const check = await inspectComicPageWithOcr({ imageBytes: renderedBytes, expectedDialogues: EXPECTED, ocr });
+        return { passed: !check.needsCorrection, adjustments: [] };
+      },
+    });
+    assert.notEqual(corrected.compositedSha256, corrected.cleanArtSha256);
+    assert.equal(corrected.inspectionHistory.at(-1).pixelInspection.outsideChangedPixels, 0);
+    const after = await inspectComicPageWithOcr({ imageBytes: corrected.compositedBytes, expectedDialogues: EXPECTED, ocr });
+    assert.equal(after.needsCorrection, false, JSON.stringify(after.ocrObservations));
+
+    if (process.env.MORPHEUS_RECORD_OCR === '1') {
+      await fs.mkdir(new URL('./fixtures/ocr/', import.meta.url), { recursive: true });
+      await fs.writeFile(FIXTURE, JSON.stringify({
+        note: 'Recorded from a real local Windows.Media.Ocr run on the synthetic page in tests/v2-comic-ocr.test.mjs. Not provider output.',
+        recordedAt: new Date().toISOString(),
+        recordings: { generated: { lines: before.ocrLines }, corrected: { lines: after.ocrLines } },
+      }, null, 2) + '\n');
+    }
+  });
+});

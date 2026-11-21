@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// Refresh vendor/<package>-<version>.tgz from a committed revision of a sibling Morpheus package,
+// so it installs from this repository alone (clean clone, CI, Docker): no sibling checkout needed.
+//   node scripts/vendor-package.mjs <repoPath> [rev=HEAD]
+//   e.g. node scripts/vendor-package.mjs ../morpheus-contracts
+// Packs `git archive <rev>` (never the working tree), so only committed bytes are vendored, and
+// records the source commit in vendor/<repo>.SOURCE.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+if (!process.argv[2]) {
+  console.error('usage: vendor-package.mjs <repoPath> [rev]');
+  process.exit(2);
+}
+const src = path.resolve(REPO, process.argv[2]);
+const rev = process.argv[3] || 'HEAD';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vendor-pkg-'));
+try {
+  const tar = execFileSync('git', ['-C', src, 'archive', '--format=tar', rev], { maxBuffer: 1 << 30 });
+  execFileSync('tar', ['-x'], { cwd: tmp, input: tar, maxBuffer: 1 << 30 }); // cwd, not -C: GNU tar reads 'D:' as a host
+  const out = path.join(REPO, 'vendor');
+  fs.mkdirSync(out, { recursive: true });
+  const pkg = JSON.parse(fs.readFileSync(path.join(tmp, 'package.json'), 'utf8'));
+  const prefix = pkg.name.replace(/^@/, '').replace('/', '-');
+  for (const old of fs.readdirSync(out)) if (old.startsWith(`${prefix}-`) && old.endsWith('.tgz')) fs.rmSync(path.join(out, old));
+  const name = execFileSync('npm', ['pack', '--ignore-scripts', '--pack-destination', out], { cwd: tmp, shell: process.platform === 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
+    .toString().trim().split('\n').pop();
+  const sha = execFileSync('git', ['-C', src, 'rev-parse', rev]).toString().trim();
+  fs.writeFileSync(path.join(out, `${path.basename(src)}.SOURCE`), `${sha}\n`);
+  console.log(`vendored ${name} from ${path.basename(src)}@${sha}`);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

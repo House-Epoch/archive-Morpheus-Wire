@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CONTRACT_BY_ID, validateContract, GROUNDING_ELEMENT_ENUM, GROUNDING_MODE_ENUM } from '../src/index.mjs';
+
+const SHA = 'a'.repeat(64);
+const CARD = {
+  contract: 'media.correction/1',
+  correctionKey: 'corr_0123456789abcdef',
+  target: 'shot_gate',
+  time_range: '0.000-0.840',
+  issue_type: 'speech_onset_drift',
+  subject: 'Worker',
+  severity: 'error',
+  blast_radius: 'shot_only',
+  suggested_correction: { operation: 'regenerate_with_cue', notes: 'Line must start on the first frame' },
+  output_sha256: SHA,
+  evidenceScope: 'local_render',
+  status: 'open',
+  revisionCount: 1,
+};
+
+test('media.correction/1 is registered for morpheus-media and validates a deduplicated card', () => {
+  assert.equal(CONTRACT_BY_ID['media.correction/1'].owner, 'morpheus-media');
+  assert.deepEqual(validateContract('media.correction/1', CARD).errors, []);
+});
+
+test('a Correction card refuses credit-ledger fields, a missing evidence scope and malformed keys', () => {
+  assert.equal(validateContract('media.correction/1', { ...CARD, credits_spent: 3 }).valid, false);
+  const { evidenceScope: _e, ...noScope } = CARD;
+  assert.ok(validateContract('media.correction/1', noScope).errors.some((e) => /evidenceScope/.test(e.message + e.jsonPath)));
+  assert.equal(validateContract('media.correction/1', { ...CARD, evidenceScope: 'vibes' }).valid, false);
+  assert.equal(validateContract('media.correction/1', { ...CARD, correctionKey: 'card-1' }).valid, false);
+  assert.equal(validateContract('media.correction/1', { ...CARD, time_range: '0-1' }).valid, false);
+  assert.equal(validateContract('media.correction/1', { ...CARD, time_range: 'whole_shot' }).valid, true);
+});
+
+test('media.shot_packet/1 carries a typed GroundingPolicy and the presentation-plan item binding', () => {
+  assert.ok(GROUNDING_ELEMENT_ENUM.includes('camera_path') && GROUNDING_ELEMENT_ENUM.includes('debug_colors'));
+  assert.deepEqual(GROUNDING_MODE_ENUM, ['preserve', 'reinterpret', 'ignore']);
+  const props = CONTRACT_BY_ID['media.shot_packet/1'].schema.properties;
+  assert.ok(props.groundingPolicy && props.presentationPlanDigest && props.presentationOrderIndex);
+  assert.deepEqual(props.groundingPolicy.properties.elements.required, GROUNDING_ELEMENT_ENUM);
+  assert.equal(props.groundingPolicy.properties.elements.additionalProperties, false);
+});
+
+test('perceivable dimensions name the comic tail/bleed measures and audio span alignment', async () => {
+  const { PERCEIVABLE_DIMENSIONS, buildPerceivableReceipt } = await import('../src/index.mjs');
+  for (const d of ['comic_balloon_tail_pointing', 'comic_panel_bleed_clearance', 'audio_track_span_alignment']) assert.ok(PERCEIVABLE_DIMENSIONS.includes(d), d);
+  const r = buildPerceivableReceipt({ validationId: 'v', evidenceScope: 'local_render', inputFingerprintSha256: SHA, outputSha256: SHA,
+    dimensions: [{ check: 'comic_balloon_tail_pointing', result: 'passed' }] }, { requiredChecks: ['comic_panel_bleed_clearance'] });
+  assert.equal(r.status, 'not_run');
+  assert.deepEqual(validateContract('contract.validation.perceivable/1', r).errors, []);
+});
