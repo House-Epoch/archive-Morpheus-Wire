@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/30-l6-dialogue
+title: 30_l6_dialogue
+type: note
+---
+
 # PROMPT 30 (14F) · LEVEL 6: DIALOGUE (`dialogue`)
 
 ## 1. ENVIRONMENT & TASK

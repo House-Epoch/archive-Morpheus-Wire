@@ -3,6 +3,15 @@ type Frame={time_point:string;media_id:string|null;caption?:string;title?:string
 type View={project_id:string;workspace_id:string;project_name?:string;workspace_name?:string;review_id:string;frames:Frame[];snapshot_matches:boolean;all_ready:boolean;submission_state:'confirmed'|'unknown'|'not_submitted';decisions:Decision[];ticket_expires_at:string};
 type Active={view:View;ticket:string;choices:Map<string,Decision['value']>;loaded:Set<string>;busy:boolean;continued:boolean;renderEpoch:number};
 const card=document.getElementById('frame-review')!,context=document.getElementById('frame-context')!,list=document.getElementById('frame-list')!,status=document.getElementById('frame-status')!;
+const reportReviewSize=()=>{
+  if(card.hidden)return;
+  const rect=card.getBoundingClientRect();
+  const h=Math.max(200,Math.ceil(card.scrollHeight||rect.height||document.body.scrollHeight||0));
+  const w=Math.ceil(rect.width||window.innerWidth||0);
+  (window as unknown as {__morpheusNotifySize?:(h:number,w?:number)=>void}).__morpheusNotifySize?.(h,w);
+  window.openai?.notifyIntrinsicHeight?.(h);
+};
+if(typeof ResizeObserver==='function')new ResizeObserver(()=>reportReviewSize()).observe(card);
 const confirm=document.getElementById('frame-confirm') as HTMLButtonElement,refresh=document.getElementById('frame-refresh') as HTMLButtonElement,preview=document.getElementById('frame-preview') as HTMLButtonElement,next=document.getElementById('frame-continue') as HTMLButtonElement,promptBox=document.getElementById('frame-prompt') as HTMLTextAreaElement;
 let active:Active|undefined,expiry:ReturnType<typeof setTimeout>|undefined;
 const submitted=new Set<string>();
@@ -37,7 +46,7 @@ function paint(a:Active,message?:string){
   if(active!==a)return;
   context.textContent=(a.view.project_name||'Selected project')+' · '+(a.view.workspace_name||'Selected workspace');
   status.textContent=message||(confirmed(a)?'Your decisions are confirmed for these saved frames. No generation was started.':uncertain(a)?'Delivery is unconfirmed. Refresh status; do not submit another review.':expired(a)?'This review has expired. Refresh preview to review the current frames.':!a.view.snapshot_matches?'The frames have changed. Refresh preview and choose again.':!a.view.all_ready?'Some clean frames are missing, stale or not ready. Refresh status after they are repaired.':'Choose an answer for every frame, then confirm your decisions.');
-  controls(a);
+  controls(a);reportReviewSize();
 }
 function images(a:Active){
   const epoch=++a.renderEpoch;
@@ -76,11 +85,11 @@ async function refreshStatus(){
   catch(error){if(active===a){if(error instanceof Error&&error.message==='PRESS_NOT_FROM_WIDGET')a.view.ticket_expires_at=new Date(0).toISOString();paint(a,expired(a)?'This review has expired. Refresh preview to review the current frames.':'The saved review could not be read. Refresh status before continuing.');}}
   finally{a.busy=false;if(active===a)controls(a);}
 }
-function valid(view:View){return view&&typeof view.project_id==='string'&&typeof view.workspace_id==='string'&&/^[a-f0-9]{32}$/.test(view.review_id)&&Array.isArray(view.frames)&&view.frames.length>0&&view.frames.length<=6&&new Set(view.frames.map(f=>f.time_point)).size===view.frames.length;}
+function valid(view:View){return view&&typeof view.project_id==='string'&&typeof view.workspace_id==='string'&&/^[a-f0-9]{32}$/.test(view.review_id)&&Array.isArray(view.frames)&&view.frames.length>0&&view.frames.length<=4&&new Set(view.frames.map(f=>f.time_point)).size===view.frames.length;}
 export function hydrateFrameReview(value:unknown):boolean{
   const meta=metadata(value),view=meta?.['story_atom/frame_review'] as View|undefined,ticket=meta?.['story_atom/press_ticket'];
   if(!view||!valid(view)||typeof ticket!=='string')return false;
-  card.hidden=false;window.openai?.notifyIntrinsicHeight?.(640);clearTimeout(expiry);
+  card.hidden=false;reportReviewSize();clearTimeout(expiry);
   const remaining=Date.parse(view.ticket_expires_at)-Date.now();
   if(remaining>0&&remaining<2147483647)expiry=setTimeout(()=>{if(active?.view.review_id===view.review_id)paint(active);},remaining+1);
   if(active?.view.review_id===view.review_id){active.ticket=ticket;active.view=view;paint(active);return true;}

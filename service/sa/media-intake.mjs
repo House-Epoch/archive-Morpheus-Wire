@@ -56,5 +56,5 @@ export async function mediaIntake(store, form) {
       await store.update(table, key, { media: media.map((l, i) => (i === at ? link : l)) });
     }
   }
-  return { ...linked, intake: MEDIA_INTAKE_VERSION, node, tagged_media_id, tags: tagged, request_id };
+  return { ...linked, intake: MEDIA_INTAKE_VERSION, node, resolved_node: linked.node, tagged_media_id, tags: tagged, request_id };
 }

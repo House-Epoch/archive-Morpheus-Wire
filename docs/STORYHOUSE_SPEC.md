@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/storyhouse-spec
+title: STORYHOUSE_SPEC
+type: note
+---
+
 # STORY HOUSE — BUILD SPEC (draft 1, 2026-10-18)
 
 Source of truth: FigJam "Story House" → page **Storyhouse Spec** (Skill Registry, Target Pipeline, Full Operation v3, Editor Code Outline, Schema Tree). Status legend: **[EXISTS]** · **[CHANGED]** · **[MISSING]**.
@@ -44,7 +50,7 @@ PROJECT → **CORE** (graph + all references + all media, the residual pool) →
 7. **EXPLORE + MEDIA STYLE TRIAL** [CHANGED] — free; 3–4 styles × 4 test scenes; pick saved on the workspace.
 8. **GENERATE REFERENCES** [CHANGED] — confirm states → widget (count unpopulated required media) → batch. Style transfer for non-default workspace styles.
 9. **SHEET STITCH** [MISSING code] — cast / location / prop sheets, cap 9, priority-drop.
-10. **GENERATE STORYBOARDS** [CHANGED] — widget → one-shot 3×2 grid → cut 6 → internal director board → frame review widget.
+10. **GENERATE STORYBOARDS** [CHANGED] — widget → one-shot 2×2 grid → cut 4 → internal director board → frame review widget.
 11. **FRAME EDIT / REGENERATE** [CHANGED]
 12. **GENERATE VIDEO / COMIC PAGES / AUDIO** [CHANGED]
 13. **ASSEMBLY** [MISSING] — Morpheus job.
@@ -81,8 +87,8 @@ Deleted: journalist fill · confirm states (→13) · style board fallback · sc
 - **Cast:** turnaround 2048×1152 (front, back, icon, eyes strip, mini head turnaround / mark); dissect at known lines; identities branch from base; states edited from own identity.
 - **Location:** 3 gens nano_banana_2_1 — top-down draft (16:9, text) → icon (1:1) → final top-down (img1 icon, img2 draft; fallback draft). Sub-locations: own perspective. States: edits of base top-down.
 - **Prop:** one image, 1:1 cell per state, cols = ceil(√N).
-- **Storyboards:** inputs in order **shot layout sheet → location sheet → cast sheet → prop sheet → style ref** (only place style ref is used). nano 21:9 3024×1296; prompt = style line + verbatim source per cell. Trim → six 1008×567.
-- **Video:** Seedance omni_reference 480p, audio on, ≤30 s; inputs **director board → location → cast → prop**, no style ref; prompt `GENRE` + timed verbatim 0–5 s … 25–30 s.
+- **Storyboards:** inputs in order **shot layout sheet → location sheet → cast sheet → prop sheet → style ref** (only place style ref is used). nano 16:9 2016×1134; prompt = style line + verbatim source per cell. No trim → four 1008×567 cells.
+- **Video:** Seedance omni_reference 480p, audio on, ≤32 s; inputs **director board → location → cast → prop**, no style ref; prompt `GENRE` + timed verbatim 0–8 s … 24–32 s.
 - **Comic:** list the six time points + storyboard-treatment preset; fewer panels is fine if dialogue is present and reads in order. gpt_image_2_5 flare high 2:3, fb nano.
 - **Audio:** song A1 (ask tempo), clip mute, voiceover via APPROVE on Higgsfield ElevenLabs. Scene dialogue stays native.
 - Route table and costs: see Skill Registry / page 1 PROVIDER EXECUTION.
@@ -94,8 +100,8 @@ APPROVE (NOT YET · APPROVE, deterministic credits) · FRAME REVIEW (↻ regener
 1 ASK → 2 SCOPE (graph decides) → 3A LOCAL (timeline, FFmpeg, Whisper, image edit, window rerun, music cuts, narration) or 3B SLICE (write base → stale cascade → rebuild ALL stale) → 4 REVIEW (old vs new, KEEP/REDO loops) → 5 RECORD + DOWNLOAD.
 - **REBASE:** link new media with `rebase=true`; code stales everything downstream and raises a flag.
 - **REBASE FORM** per node: REBASE · EDIT ONLY · KEEP OLD; returns JSON; code enacts. Other workspaces using the node: DO IT NOW · LATER (later = flag on that workspace).
-- **Cost:** no approval form in the editor; "about X, at most Y". Images exact. Video ceiling Y = linked 5 s windows + handles; estimate X = agent samples clips for real on-screen spans. Budget ceiling = hard stop + flag. Storyboards edited six frames per edit.
-- **Savings:** full regeneration cost minus actual spend → "Morpheus saved you N credits". Also shown on first storyboard generation (six frames in one pass).
+- **Cost:** no approval form in the editor; "about X, at most Y". Images exact. Video ceiling Y = linked 8 s windows + handles; estimate X = agent samples clips for real on-screen spans. Budget ceiling = hard stop + flag. Storyboards edited four frames per edit.
+- **Savings:** full regeneration cost minus actual spend → "Morpheus saved you N credits". Also shown on first storyboard generation (four frames in one pass).
 
 ## 9. Code to build (red)
 1. Workspace tier + snap-back + style library

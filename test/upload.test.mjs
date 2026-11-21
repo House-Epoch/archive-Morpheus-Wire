@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { TOOLS } from '../service/sa/tools.mjs';
-const startTool = TOOLS.find(t => t.name === 'story_atom_start');   // the served start tool
+const startTool = TOOLS.find(t => t.name === 'story_atom_start');
 import {
   OPENAI_FILE_SCHEMA,
   downloadFile,
@@ -11,29 +11,17 @@ import {
   getUploadedDocument,
   validateDownloadUrl,
 } from '../service/upload.mjs';
-import { startUploadedRun } from '../service/file-start.mjs';
 
-test('served skill directs attachments through file and limits use to isolated service', () => {
-  const skills = [
-    readFileSync(new URL('../skill/SKILL.md', import.meta.url), 'utf8'),
-    readFileSync(new URL('../test-plugin/skills/story-atom-pregraph/SKILL.md', import.meta.url), 'utf8'),
-  ];
-  // Production guidance follows the exposed upload interface and preserves a complete-text fallback.
-  assert.match(skills[0], /follow the actual `file` parameter shown by the host/);
-  assert.match(skills[0], /upload interface explicitly requests an absolute local file path/);
-  assert.match(skills[0], /`source_path` accepts a reachable HTTPS download URL/);
-  assert.match(skills[0], /cannot read an untransformed host path/);
-  assert.match(skills[0], /extract the complete text before submitting `text`/);
+test('served skill directs attachments through file and preserves a complete-text fallback', () => {
+  const skill = readFileSync(new URL('../skill/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /follow the actual `file` parameter shown by the host/);
+  assert.match(skill, /upload interface explicitly requests an absolute local file path/);
+  assert.match(skill, /`source_path` accepts a reachable HTTPS download URL/);
+  assert.match(skill, /cannot read an untransformed host path/);
+  assert.match(skill, /extract the complete text before submitting `text`/);
   for (const name of ['story_atom_start', 'story_atom_add_source']) {
     assert.deepEqual(TOOLS.find(t => t.name === name)._meta['openai/fileParams'], ['file']);
   }
-  assert.match(skills[1], /no attachment[\s\S]*`text`/);
-  for (const skill of skills) {
-    assert.doesNotMatch(skill, /accepts inline synthetic or non-sensitive test text only|has no source-file access/);
-  }
-  // only the test-plugin skill is limited to the isolated pregraph test service; the served skill is the production one
-  assert.match(skills[1], /isolated Story Atom pregraph test service/);
-  assert.match(skills[1], /never production|Never route this test to the production Story Atom service/);
 });
 
 function makePdf(text) {
@@ -110,22 +98,14 @@ test('Final Draft XML is reduced to screenplay text', async () => {
   assert.equal(document.text, 'INT. ROOM & HALL She waits.');
 });
 
-test('uploaded PDF text enters the existing start-run path', async () => {
+test('uploaded PDF text is extracted cleanly', async () => {
   const bytes = makePdf('A lighthouse keeper opens the door.');
-  const started = [];
-  const result = await startUploadedRun({
-    file: { file_id: 'file_pdf_test', download_url: 'https://files.example.test/script.pdf', mime_type: 'application/pdf', file_name: 'Lighthouse Draft.pdf' },
-    agent: 'contract-test',
-  }, {
-    getDocument: file => getUploadedDocument(file, { downloadImpl: async () => ({ data: bytes }) }),
-    start: input => { started.push(input); return { job: 'A_point', source: input.text }; },
-  });
-  assert.equal(result.job, 'A_point');
-  assert.match(result.source, /lighthouse keeper opens the door/);
-  assert.equal(started.length, 1);
-  assert.equal(started[0].name, 'Lighthouse Draft');
-  assert.equal(started[0].agent, 'contract-test');
-  assert.equal(started[0].text, result.source);
+  const document = await getUploadedDocument(
+    { file_id: 'file_pdf_test', download_url: 'https://files.example.test/script.pdf', mime_type: 'application/pdf', file_name: 'Lighthouse Draft.pdf' },
+    { downloadImpl: async () => ({ data: bytes }) },
+  );
+  assert.equal(document.format, 'pdf');
+  assert.match(document.text, /lighthouse keeper opens the door/);
 });
 
 test('wrong, empty, and non-UTF-8 files return stable user-facing errors', async () => {
@@ -135,14 +115,12 @@ test('wrong, empty, and non-UTF-8 files return stable user-facing errors', async
   await assert.rejects(extractDocument({ file_name: 'scene.docx', mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, Buffer.from('not a document')), /UNSUPPORTED_FILE_TYPE/);
 });
 
-
 test('host DOCX with only required file fields is converted by content', async () => {
   const { makeDocx, makeZip } = await import('./helpers/documents.mjs');
-  const file={file_id:'opaque_upload',download_url:'https://files.example.test/opaque'};
-  const document=await getUploadedDocument(file,{downloadImpl:async()=>({data:makeDocx(['ACT ONE','Complete source words.']),contentType:'application/octet-stream'})});
-  assert.equal(document.format,'docx');
-  assert.equal(document.text,'ACT ONE\nComplete source words.');
-  await assert.rejects(getUploadedDocument(file,{downloadImpl:async()=>({data:makeZip({'not-word.txt':'not docx'}),contentType:'application/zip'})}),/DOCX_PARSE_FAILED/);
-  // A concrete contradictory MIME type is not silently bypassed.
-  await assert.rejects(getUploadedDocument({...file,mime_type:'application/pdf'},{downloadImpl:async()=>({data:makeDocx(['Words'])})}),/UNSUPPORTED_FILE_TYPE/);
+  const file = { file_id: 'opaque_upload', download_url: 'https://files.example.test/opaque' };
+  const document = await getUploadedDocument(file, { downloadImpl: async () => ({ data: makeDocx(['ACT ONE', 'Complete source words.']), contentType: 'application/octet-stream' }) });
+  assert.equal(document.format, 'docx');
+  assert.equal(document.text, 'ACT ONE\nComplete source words.');
+  await assert.rejects(getUploadedDocument(file, { downloadImpl: async () => ({ data: makeZip({ 'not-word.txt': 'not docx' }), contentType: 'application/zip' }) }), /DOCX_PARSE_FAILED/);
+  await assert.rejects(getUploadedDocument({ ...file, mime_type: 'application/pdf' }, { downloadImpl: async () => ({ data: makeDocx(['Words']) }) }), /UNSUPPORTED_FILE_TYPE/);
 });

@@ -48,3 +48,16 @@ test('invalid or missing previews cannot enter graph metadata',()=>{
    links:[{media_id:'media_x',node:'character_test',role:'icon'}],previews:{'media_x':'javascript:alert(1)'}},[],[{id:'character_test',kind:'characters',fields:{}}],[]);
  assert.equal(graph.nodes[0].thumbnail_url,undefined);assert.deepEqual(graph.nodes[0].media,[]);
 });
+test('comic_page links showcase thumbnails on time point nodes and character galleries',()=>{
+ const graph={nodes:[{id:'character_ren',type:'L4.CAST',label:'Ren'}],timepoints:[{id:'time_point_0001',index:0,label:'Page 1'}],edges:[]};
+ const nodes=[{id:'character_ren',kind:'characters',time_points:['time_point_0001'],fields:{}}];
+ const tps=[{id:'time_point_0001',cast:['character_ren']}];
+ const media=[{media_id:'media_page1',status:'ready',variant:'clean',mime_type:'image/png',width:800,height:1200}];
+ const links=[{media_id:'media_page1',node:'time_point_0001',role:'comic_page',slot:'comic_page',variant:'clean',time_point:'time_point_0001'}];
+ const previews={media_page1:'https://cdn.invalid/media_page1.webp'};
+ const data=decorateGraphMedia(graph,{media,links,previews},[],nodes,tps);
+ assert.equal(data.timepoints[0].thumbnail_url,'https://cdn.invalid/media_page1.webp');
+ assert.equal(data.timepoints[0].thumbnail_ratio,800/1200);
+ assert.ok(data.nodes[0].media.some(x=>x.media_id==='media_page1'&&x.section==='storyboard'));
+ // unused tail
+});

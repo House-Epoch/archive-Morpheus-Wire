@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/12-l3-ambience
+title: 12_l3_ambience
+type: note
+---
+
 # PROMPT 12 (6B.6) · LEVEL 3: AMBIENCE (`ambience`)
 
 ## 1. ENVIRONMENT & TASK

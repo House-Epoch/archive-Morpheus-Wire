@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/20-l5-conflicts
+title: 20_l5_conflicts
+type: note
+---
+
 # PROMPT 20 (12B) · LEVEL 5: CONFLICTS (`conflicts`)
 
 ## 1. ENVIRONMENT & TASK

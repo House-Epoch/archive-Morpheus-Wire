@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/samo/02-level-dag
+title: 02-level-dag
+type: note
+---
+
 # 02 · LEVEL DAG — node kinds + born_from
 
 ROOTS: time points (`time_point_0001`).

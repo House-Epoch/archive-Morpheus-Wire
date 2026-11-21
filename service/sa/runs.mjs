@@ -7,11 +7,14 @@ import { EventEmitter } from 'node:events';
 import { runId } from './ids.mjs';
 import { raiseFlag } from './flags.mjs';
 import { addUpload, addSource, segmentSource } from './sources.mjs';
+import { segmentSourceIntoTokenSlices } from './token-slicer.mjs';
 import { getProject, reopenLivingStage } from './projects.mjs';
 
 export const runEvents = new EventEmitter(); runEvents.setMaxListeners(100);
 const inflight = new Map();
 const runStage = new Map();
+const runSteps = new Map();   // a run whose steps are not its kind's ENGINE_STEPS (the hybrid build) names them while it runs
+export const setRunSteps = (id, steps) => { runSteps.set(id, [...steps]); };
 const codeOf = e => (typeof e?.message === 'string' && /^[A-Z][A-Z0-9_]*$/.test(e.message) ? e.message : 'INTERNAL_ERROR');
 
 export function ingestRecovery(row) {
@@ -28,26 +31,28 @@ export function ingestRecovery(row) {
   };
 }
 
-// PLAN-010 step names per graph-engine run kind (pregraph/pregraph.mjs PREGRAPH_STEPS, binding.mjs BINDING_STEPS; a test keeps
-// them equal), so a run reports its steps while it is still running. Kept here so run reads never load the engine.
+// Step names per graph-engine run kind, so a run reports its steps while it is still running. Kept here so run reads
+// never load the engine. Phase 3 (Morpheus Wire Simplification Plan): the hybrid build is the only graph build — the
+// literal below mirrors HYBRID_STEPS in hybrid/build.mjs (a test keeps them equal); the legacy timegraph_build and
+// graphbinding_build kinds were retired with the legacy engine.
 export const ENGINE_STEPS = Object.freeze({
-  pregraph_build: ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro'],
-  pregraph_recovery: ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro'],
-  timegraph_build: ['time_graph'],
-  graphbinding_build: ['inverted_collision_binding', 'parallel_2_wave_micro'],
-  addsource_build: ['time_graph', 'inverted_collision_binding', 'parallel_2_wave_micro'],
+  pregraph_build: ['roster', 'time_graph', 'grouped', 'culture_bind', 'enrich', 'l5', 'l6', 'staging', 'compile', 'write'],
+  pregraph_recovery: ['roster', 'time_graph', 'grouped', 'culture_bind', 'enrich', 'l5', 'l6', 'staging', 'compile', 'write'],
+  addsource_build: ['roster', 'time_graph', 'grouped', 'culture_bind', 'enrich', 'l5', 'l6', 'staging', 'compile', 'write'],
 });
 export function view(row) {
   return { run: row.id, kind: row.kind, project_id: row.project_id, status: row.status, job: row.job, jobs: row.jobs,
     ...(runStage.has(row.id) ? { stage: runStage.get(row.id) } : {}),
     done: row.status !== 'running', ...(row.result != null ? { result: row.result } : {}), ...(row.error ? { error: row.error } : {}),
-    ...(['pregraph_build', 'pregraph_recovery', 'timegraph_build', 'graphbinding_build', 'addsource_build'].includes(row.kind) ? {
-      completion_scope: 'graph_workflow', steps: row.result?.steps ?? ENGINE_STEPS[row.kind],
+    ...(['pregraph_build', 'pregraph_recovery', 'addsource_build'].includes(row.kind) ? {
+      completion_scope: 'graph_workflow', steps: row.result?.steps ?? runSteps.get(row.id) ?? ENGINE_STEPS[row.kind],
       workflow_graph_status: row.status === 'running' ? 'running' : row.result?.workflow_graph_status ?? null,
       graph_status: row.status === 'running' ? 'running' : row.result?.graph_status ?? (row.status === 'failed' ? 'failed' : 'unknown'),
       ...(row.result?.graph_readback ? { graph_readback: row.result.graph_readback } : {}),
+      ...(row.result?.persistence_error ? { persistence_error: row.result.persistence_error } : {}),
     } : {}),
     ...(row.kind.startsWith('graph_note_') ? { completion_scope: 'graph_note' } : {}),
+    ...(row.kind === 'enrichment' ? { completion_scope: 'enrichment' } : {}),
     ...(row.kind === 'ingest_source' ? { completion_scope: 'ingestion', graph_status: 'not_checked',
       ...(row.status === 'failed' ? { recovery: ingestRecovery(row) } : {}) } : {}) };
 }
@@ -124,7 +129,7 @@ export async function sweepInterruptedRuns(store) {
 // for tests and graceful shutdown: resolves when the run's background work has finished
 export const settled = id => inflight.get(id) ?? Promise.resolve();
 
-// LONG TOOL: upload (or text) -> plain text in sa_sources -> 25-word time points. Returns the run id at once.
+// LONG TOOL: upload (or text) -> plain text in sa_sources -> 25-token punctuation-snapped time points. Returns the run id at once.
 export function startIngest(store, { project_id, file, bytes, file_name, mime_type, text, created_by = null, after_time_point = null }, deps = {}) {
   return startBackgroundRun(store, { project_id, kind: 'ingest_source', jobs: 2, work: async ({ progress }) => {
     let source;
@@ -133,7 +138,7 @@ export function startIngest(store, { project_id, file, bytes, file_name, mime_ty
         : await addUpload(store, { project_id, file, bytes, file_name, mime_type, created_by }, deps);
     } catch (e) { throw Object.assign(e, { flagKind: 'source_rejected' }); }
     await progress(1);
-    const tps = await segmentSource(store, project_id, source.id, { after_time_point });
+    const tps = await segmentSourceIntoTokenSlices(store, project_id, source.id, { after_time_point });
     // new source after the living stage: born_from may be pending again until the living stage runs on it (rule 15)
     if (tps.length && (await getProject(store, project_id)).living_stage_completed_at) await reopenLivingStage(store, project_id);
     return { source_id: source.id, format: source.format, word_count: source.word_count, time_points: tps.length, first: tps[0] || null, last: tps.at(-1) || null };

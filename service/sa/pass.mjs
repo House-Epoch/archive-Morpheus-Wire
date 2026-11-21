@@ -14,10 +14,11 @@ import { buildForm, submitForm, submitLoose, asList, GENERIC_KIND } from './form
 import {buildSemanticForm} from './semantics.mjs';
 import {buildRetireForm,submitSemanticForm,submitRetireForm} from './node-repair.mjs';
 import { loadGraph, validateProject } from './validator.mjs';
-import { buildTimePointForm, submitTimePointForm } from './time_points.mjs';
+import { buildTimePointForm, submitTimePointForm, precreateTimePoints } from './time_points.mjs';
 import { buildStateForm, submitStateForm } from './states.mjs';
-import { FLAG_FORM, submitFlagForm } from './flags.mjs';
+import { FLAG_FORM, submitFlagForm, isCountedNotice } from './flags.mjs';
 import { getProject, markLivingStageComplete } from './projects.mjs';
+import { invalidateStoryMapCache } from './reads.mjs';
 import { runEvents } from './runs.mjs';
 
 // leading <!-- ... --> lines are audit notes for people (e.g. NOT USED by the Studio pipeline); never part of the prompt text
@@ -70,7 +71,11 @@ export async function currentJob(store, project_id) {
     // The pass is done when the living stage finishes. Validator findings are information only (no gate, no repair loop);
     // read without mutating flags.
     const validation = await validateProject(store, project_id, { raiseFlags: false });
-    return { done: true, stage: 'satisfied', job: null, validation: { checked: validation.checked, rejects: validation.problems.length, problems: validation.problems } };
+    // Pending born_from and empty optional fields are readiness counts (the same split story_atom_flags makes), never findings.
+    const problems = validation.problems.filter(p => !isCountedNotice(p.kind, p.message));
+    const pending = validation.problems.length - problems.length;
+    return { done: true, stage: 'satisfied', job: null, validation: { checked: validation.checked, rejects: problems.length, problems,
+      ...(pending ? { readiness: { born_from_pending: pending, note: 'Parents not yet linked: a readiness count, not a failure.' } } : {}) } };
   }
   const job = window.length ? `${stage}_${window[0].id}` : stage;
   return { done: false, stage, job, time_points: window.map(t => t.id), window, last };
@@ -296,6 +301,7 @@ export async function applyForms(store, { project_id, stage, forms, written_by =
   if (forms === undefined || forms === null) forms = {};
   if (typeof forms !== 'object' || Array.isArray(forms)) forms = { [GENERIC_KIND]: Array.isArray(forms) ? forms : [forms] };
   const allowed = STAGE_FORMS[stage === 'rehydrate' ? 'living_stage' : stage] || [];
+  if (stage === 'change' && forms.time_point) await precreateTimePoints(store, { project_id, entries: forms.time_point });
   const results = {}, rejected_kinds = [];
   for (const kind of Object.keys(forms).sort((a, b) => (rank(a) ?? 99) - (rank(b) ?? 99))) {
     const entries = asList(forms[kind]);
@@ -307,6 +313,7 @@ export async function applyForms(store, { project_id, stage, forms, written_by =
     else if (kind === 'flag') results[kind] = await submitFlagForm(store, { project_id, entries });
     else results[kind] = await submitForm(store, { project_id, kind, entries, written_by });
   }
+  invalidateStoryMapCache(project_id);
   return { results, rejected_kinds };
 }
 
@@ -361,7 +368,9 @@ async function submitLocked(store, { project_id, job, forms = {}, written_by = '
     p.rehydrate = true;   // from now on new source ends in REHYDRATE
   }
   await store.update('sa_projects', { id: project_id }, { graph_pass: p });
-  return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length, flags: validation.flags } } : {}),
+  const pendingCount = validation ? validation.problems.filter(x => isCountedNotice(x.kind, x.message)).length : 0;
+  return { accepted: true, job, ...summarize(applied), ...(validation ? { validation: { checked: validation.checked, rejects: validation.problems.length - pendingCount, flags: validation.flags,
+    ...(pendingCount ? { readiness: { born_from_pending: pendingCount } } : {}) } } : {}),
     next: await issueJob(store, project_id, { includeLast: false }) };
 }
 
@@ -413,5 +422,84 @@ async function submitBatch(store, { project_id, cur, job, forms, written_by, bat
 
 /** story_atom_change: living-stage writes through the same forms, outside the job loop. */
 export async function changeGraph(store, { project_id, forms, written_by = 'system' }) {
-  return summarize(await applyForms(store, { project_id, stage: 'change', forms, written_by }));
+  const applied = await applyForms(store, { project_id, stage: 'change', forms, written_by });
+  const sum = summarize(applied);
+  const [projSources, projTps, projNodes, curProj] = await Promise.all([store.list('sa_sources', { project_id }), store.list('sa_time_points', { project_id }), store.list('sa_nodes', { project_id }), store.get('sa_projects', { id: project_id }).catch(() => null)]);
+  const hasPassProgress = Boolean(curProj?.graph_pass && (curProj.graph_pass.extract_through || curProj.graph_pass.cleanup_through || curProj.graph_pass.l5_through || curProj.graph_pass.last_submit));
+  const hasDirectBeats = projTps.some(t => t.source_span?.direct === true);
+  if (curProj && !curProj.living_stage_completed_at && !hasPassProgress && (projSources.length === 0 || hasDirectBeats) && projTps.length > 0 && projNodes.length > 0) {
+    const lastOrder = projTps.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
+    await store.update('sa_projects', { id: project_id }, { living_stage_completed_at: new Date().toISOString(), graph_pass: { ...passOf(curProj), extract_through: lastOrder, cleanup_through: lastOrder, l5_through: lastOrder } }).catch(() => {});
+  } else if (curProj && curProj.living_stage_completed_at && projTps.length > 0) {
+    const lastOrder = projTps.reduce((m, t) => Math.max(m, t.order ?? 0), 0);
+    const gp = passOf(curProj);
+    if (lastOrder > (gp.extract_through || 0)) {
+      await store.update('sa_projects', { id: project_id }, {
+        graph_pass: { ...gp, extract_through: Math.max(gp.extract_through || 0, lastOrder), cleanup_through: Math.max(gp.cleanup_through || 0, lastOrder), l5_through: Math.max(gp.l5_through || 0, lastOrder) },
+      }).catch(() => {});
+    }
+  }
+
+  // Collect touched time points and written entries (including `notes_added` so any silent note fallback is visible)
+  const touchedTpSet = new Set();
+  const written_entries = [];
+  if (forms && typeof forms === 'object' && !Array.isArray(forms)) {
+    for (const [kind, entries] of Object.entries(forms)) {
+      for (const e of asList(entries)) {
+        if (e && typeof e === 'object') {
+          if (typeof e.time_point === 'string') touchedTpSet.add(e.time_point);
+          for (const tp of asList(e.time_points)) if (typeof tp === 'string') touchedTpSet.add(tp);
+        }
+      }
+    }
+  }
+  for (const [kind, r] of Object.entries(applied.results || {})) {
+    for (const w of r.written || []) {
+      if (w.time_point) touchedTpSet.add(w.time_point);
+      written_entries.push({ kind, ...w });
+    }
+  }
+
+  let story_map_preview = null;
+  try {
+    const { compileStoryMap } = await import('./story-map.mjs');
+    const map = await compileStoryMap(store, project_id);
+    const proj = await store.get('sa_projects', { id: project_id }).catch(() => null);
+    if (proj && proj.story_map !== undefined) {
+      await store.update('sa_projects', { id: project_id }, { story_map: map }).catch(() => {});
+    }
+    const touchedIds = [...touchedTpSet];
+    const previewTps = touchedIds.length
+      ? map.time_points.filter(t => touchedTpSet.has(t.id))
+      : map.time_points.slice(0, 4);
+    const previewBoards = touchedIds.length
+      ? map.board_candidates.filter(b => b.time_points.some(id => touchedTpSet.has(id)))
+      : map.board_candidates.slice(0, 2);
+    story_map_preview = {
+      scenes_count: map.scenes.length,
+      board_candidates_count: map.board_candidates.length,
+      time_points: previewTps.map(t => ({
+        id: t.id,
+        place: t.place,
+        cast: t.cast,
+        action: t.resolved_action,
+        dialogue: t.dialogue,
+      })),
+      boards: previewBoards.map(b => ({
+        board_id: b.board_id,
+        scene_id: b.scene_id,
+        location_name: b.location_name,
+        time_points: b.time_points,
+        complete_beat: b.complete_beat,
+        on_screen_dialogue: b.on_screen_dialogue,
+        voiceover_dialogue: b.voiceover_dialogue,
+      })),
+    };
+  } catch { /* preview never blocks changeGraph */ }
+
+  return {
+    ...sum,
+    written_entries,
+    ...(story_map_preview ? { story_map_preview } : {}),
+  };
 }

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/decide-states
+title: decide_states
+type: note
+---
+
 # DECIDE STATES (one cast at a time)
 
 You decide how one cast member changes across a story, one trigger point at a time. You work from this cast's evidence and trigger points only.

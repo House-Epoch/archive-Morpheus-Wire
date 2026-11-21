@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/10-l3-advancements
+title: 10_l3_advancements
+type: note
+---
+
 # PROMPT 10 (6B.4) · LEVEL 3: ADVANCEMENTS (`advancements`)
 
 ## 1. ENVIRONMENT & TASK

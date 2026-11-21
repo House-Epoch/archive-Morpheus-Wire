@@ -1,14 +1,17 @@
 // Story Atom owns the graph build. The engine calls this service's own tools
 // through a user-scoped adapter; no Homepage code or external MCP client is used.
-// startPregraphRun is Nik's (PR #41); startEngineRun is its runner, shared by the sa-* skills
-// (skills/sa-timegraph, skills/sa-graphbinding, skills/sa-addsource).
-import { CONFIG, PREGRAPH_STEPS, providerReady, runPregraph } from '../../pregraph/pregraph.mjs';
+// This file is the shared engine-run host: startEngineRun is the durable runner every graph build goes through
+// (the hybrid build in service/sa/hybrid/, and the receipt-only recovery below). The legacy pregraph engine that
+// also ran on it was retired in Phase 3 of the Morpheus Wire Simplification Plan (2026-11-10) and is preserved as
+// documentation under docs/legacy-pregraph/. The file keeps its historical name to avoid import churn.
+import { CONFIG, providerReady } from './hybrid/model-governor.mjs';
 import { ownedProject } from './projects.mjs';
 import { startBackgroundRun, listRuns, readRun, settled, isLive, interruptRun } from './runs.mjs';
-import { graphReadback } from './graph_readback.mjs';
+import { graphReadback, persistenceError } from './graph_readback.mjs';
 import { createProviderTaskLedger } from './provider_task_ledger.mjs';
 import { createHash } from 'node:crypto';
-import { addSource, segmentSource } from './sources.mjs';
+import { addSource } from './sources.mjs';
+import { segmentSourceIntoTokenSlices } from './token-slicer.mjs';
 import { createMemoryStore } from './store/memory.mjs';
 import { createUser, createProject } from './projects.mjs';
 import { readGraph } from './reads.mjs';
@@ -36,7 +39,7 @@ export function engineClient(store, user, project_id, run) {
  * A graph-engine run for an owned project as a durable sa_runs record. work({client, report, run}) runs the engine;
  * its result gets graph_status from Story Atom's canonical story_atom_next readback. steps: the PLAN-010 step names the run covers.
  */
-export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null, recoveryOnly = false, recoveryOf = null }) {
+export async function startEngineRun(store, user, project_id, { config = CONFIG, kind, steps, work, retryTaskKey = null, retryAll = false, recoveryOnly = false, recoveryOf = null }) {
   await ownedProject(store, user, project_id);
   const provider = providerReady(config);
   if (!recoveryOnly && !provider.ok && !config.callModel) throw new Error('PREGRAPH_PROVIDER_NOT_CONFIGURED');
@@ -51,18 +54,26 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
   // Picking up an interrupted build: its provider calls cut off in flight lost their answers, so the new run may call each once
   // more (still within the ledger's two attempts); every answered call is read from its receipt, never paid again.
   const resumeOf = engineRuns[0]?.status === 'failed' && engineRuns[0].error === 'RUN_INTERRUPTED' ? engineRuns[0].run : null;
+  // The last build stopped on calls that failed (blocked, or failed): this start gives each of them a new try, so one start
+  // heals a long script's hundreds of failed calls (EJ 2026-11-05). Answered calls are still read from their receipts.
+  const last = engineRuns[0];
+  const retryOf = !recoveryOnly && !resumeOf && last && (last.status === 'failed' || last.result?.blocked || last.result?.provider_task_failures?.length) ? last.run : null;
+  const retryFailed = !recoveryOnly && (retryAll || Boolean(retryOf) || Boolean(resumeOf));
 
   const started = await startBackgroundRun(store, {
     project_id,
     kind,
     work: async ({ progress, run }) => {
-      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey, recoveryOnly, reclaimInFlight: Boolean(resumeOf) });
+      const providerTaskLedger = createProviderTaskLedger({ store, project_id, retryTaskKey, retryFailed, recoveryOnly, reclaimInFlight: Boolean(resumeOf) });
       const runConfig = { ...config, providerTaskLedger };
       const client = engineClient(store, user, project_id, run);
       let step = 0, stage = 'stage1';
       const report = event => {
         if (!event || typeof event !== 'object') return;
-        if (event.type === 'stage2_mode' || (event.type === 'binding_loop' && event.loop === 'R0') || (event.type === 'binding_write' && event.round === 1)) {
+        if (event.type === 'hybrid_wave') {   // the hybrid build: one progress tick per finished wave, the wave name as the stage
+          stage = String(event.wave);
+          progress(++step, stage).catch(() => {});
+        } else if (event.type === 'stage2_mode' || (event.type === 'binding_loop' && event.loop === 'R0') || (event.type === 'binding_write' && event.round === 1)) {
           stage = 'binding_1';
           progress(++step, stage).catch(() => {});
         } else if ((event.type === 'binding_loop' && event.loop === 'R1') || (event.type === 'binding_write' && event.round === 2) || (event.type === 'progress' && String(event.stage || '').startsWith('binding_2_'))) {
@@ -80,12 +91,17 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
         result = await work({ client, report, run, config: runConfig, providerTaskLedger });
       } catch (error) {
         const misses = await providerTaskLedger.failures();
-        if (!recoveryOnly || !misses.length) throw error;
-        result = { done: false, blocked: true, stage: `${stage}_recovery_cache_incomplete`, error: 'TASK_RECOVERY_CACHE_MISS', provider_task_failures: misses };
+        if (!recoveryOnly && error?.buildAbort) {
+          // A governor abort (auth_failed, quota, budget): the provider refused and the build stopped at once, by
+          // design. The run reads as blocked with the abort code, never as a finished graph (incident 2026-10-29;
+          // the legacy engine shaped this same result, and the one hybrid engine keeps the contract).
+          result = { done: false, blocked: true, abort: error.code, stage: `${stage}_governor_abort` };
+        } else if (!recoveryOnly || !misses.length) throw error;
+        else result = { done: false, blocked: true, stage: `${stage}_recovery_cache_incomplete`, error: 'TASK_RECOVERY_CACHE_MISS', provider_task_failures: misses };
       }
       const provider_task_failures = await providerTaskLedger.failures();
       const reclaimed = providerTaskLedger.reclaimed();
-      const withTaskFailures = { ...result, ...(recoveryOf ? { recovery_of: recoveryOf } : {}), ...(resumeOf ? { resumed_from: resumeOf } : {}),
+      const withTaskFailures = { ...result, ...(recoveryOf ? { recovery_of: recoveryOf } : {}), ...(resumeOf ? { resumed_from: resumeOf } : {}), ...(retryOf ? { retried_from: retryOf } : {}),
         ...(reclaimed ? { reclaimed_in_flight: reclaimed } : {}),
         ...(provider_task_failures.length ? { provider_task_failures: provider_task_failures.map(({ task_key, call_type, generation, attempts, total_attempts, state, error }) => ({ task_key, call_type, generation, attempts, total_attempts, state, error })) } : {}) };
 
@@ -101,23 +117,14 @@ export async function startEngineRun(store, user, project_id, { config = CONFIG,
       const graph_status = workflow_graph_status !== 'satisfied' ? workflow_graph_status
         : readback.status === 'saved' ? 'satisfied'
           : readback.status === 'empty' ? 'empty' : 'persistence_pending';
-      return { ...withTaskFailures, steps, completion_scope: 'graph_workflow', workflow_graph_status, graph_status, graph_readback: readback };
+      return { ...withTaskFailures, steps, completion_scope: 'graph_workflow', workflow_graph_status, graph_status, graph_readback: readback, ...persistenceError(readback) };
     },
   });
   return { ...started, kind, steps };
 }
 
-export async function startPregraphRun(store, user, project_id, { config = CONFIG, retryTaskKey = null, recoveryOnly = false, recoveryOf = null } = {}) {
-  return startEngineRun(store, user, project_id, { config, kind: recoveryOnly ? 'pregraph_recovery' : 'pregraph_build', steps: PREGRAPH_STEPS, recoveryOnly, recoveryOf,
-    retryTaskKey,
-    work: async ({ client, report, config: runConfig }) => {
-      // Stage 2 is sa-graphbinding's execution (runPregraph -> runBinding); its per-step stats read the same way.
-      const { bindingStepStats } = await import('../../skills/sa-graphbinding/run/index.mjs');
-      const { binding_round1, ...result } = await runPregraph({ client, project: project_id, config: runConfig, report });
-      return { ...result, step_sequence: [...PREGRAPH_STEPS],
-        step_stats: { time_graph: { time_points: result.time_points ?? null, stage1: result.stage1 ?? null }, ...bindingStepStats(binding_round1) } };
-    } });
-}
+// The one graph build is startHybridRun (service/sa/hybrid/build.mjs), which runs on startEngineRun above.
+// It is imported lazily wherever this module needs it, to keep the build <-> host module cycle one-directional.
 
 /** Replay in an isolated memory store first, so missing receipts cannot leave partial graph writes in the owned project. */
 async function preflightPregraphRecovery(store, project_id, { config, source_run_id, source_text, source_name }) {
@@ -136,13 +143,14 @@ async function preflightPregraphRecovery(store, project_id, { config, source_run
     if (sources.length && (!matching || sources.length !== 1)) throw new Error('GRAPH_RECOVERY_SOURCE_CONFLICT');
     if (!sources.length) {
       const source = await addSource(shadow, { project_id: shadowProject.id, text: source_text, file_name: source_name, created_by: shadowUser.id });
-      await segmentSource(shadow, shadowProject.id, source.id);
-    } else if (!timePoints.length) await segmentSource(shadow, shadowProject.id, matching.id);
+      await segmentSourceIntoTokenSlices(shadow, shadowProject.id, source.id);
+    } else if (!timePoints.length) await segmentSourceIntoTokenSlices(shadow, shadowProject.id, matching.id);
   }
   if (!(await shadow.list('sa_sources', { project_id: shadowProject.id })).length
     || !(await shadow.list('sa_time_points', { project_id: shadowProject.id })).length) throw new Error('GRAPH_RECOVERY_SOURCE_MISSING');
 
-  const started = await startPregraphRun(shadow, shadowUser.id, shadowProject.id, { config, recoveryOnly: true, recoveryOf: source_run_id });
+  const { startHybridRun } = await import('./hybrid/build.mjs');
+  const started = await startHybridRun(shadow, shadowUser.id, shadowProject.id, { config, kind: 'pregraph_recovery', recoveryOnly: true, recoveryOf: source_run_id });
   await settled(started.run);
   const run = await readRun(shadow, started.run);
   if (run.status !== 'done' || run.graph_status !== 'satisfied' || run.graph_readback?.status !== 'saved') {
@@ -185,7 +193,7 @@ export async function startPregraphRecoveryRun(store, user, project_id, { config
     const sources = await store.list('sa_sources', { project_id });
     let source = sources[0];
     if (!source) source = await addSource(store, { project_id, text: source_text, file_name: source_name, created_by: user });
-    await segmentSource(store, project_id, source.id);
+    await segmentSourceIntoTokenSlices(store, project_id, source.id);
     readback = await graphReadback(store, user, project_id, { waitMs: 0 });
     counts = readback.counts ?? {};
   }
@@ -201,7 +209,8 @@ export async function startPregraphRecoveryRun(store, user, project_id, { config
     : store.update('sa_projects', { id: project_id }, patch);
   await updateProject(reset);
   try {
-    const started = await startPregraphRun(store, user, project_id, { config, recoveryOnly: true, recoveryOf: source_run_id });
+    const { startHybridRun } = await import('./hybrid/build.mjs');
+    const started = await startHybridRun(store, user, project_id, { config, recoveryOnly: true, recoveryOf: source_run_id, kind: 'pregraph_recovery' });
     if (started.already_running || started.kind !== 'pregraph_recovery') throw new Error('GRAPH_RECOVERY_ALREADY_RUNNING');
     return { project_id, recovery_of: source_run_id, ...started };
   } catch (error) {

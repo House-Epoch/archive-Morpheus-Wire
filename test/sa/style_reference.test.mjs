@@ -7,6 +7,7 @@ import { createUser } from '../../service/sa/projects.mjs';
 import { submitForm } from '../../service/sa/forms.mjs';
 import { createWorkspace, setWorkspaceStyle } from '../../service/sa/workspaces.mjs';
 import { linkMedia } from '../../service/sa/media.mjs';
+import { createStore } from '../../service/sa/store/index.mjs';
 import { styleReference, locationSlice, identityFields, stripPeople } from '../../service/sa/media-inputs.mjs';
 import { handleInternal } from '../../service/sa/internal.mjs';
 import { decorateGraphMedia } from '../../service/sdk/graph-media.mjs';
@@ -66,12 +67,42 @@ test('a style reference needs a media style node; the workspace style is only wh
   const { store, project_id } = await fixture();
   const bare = await createWorkspace(store, { project_id, name: 'Bare', output: 'film' });
   assert.equal(bare.media_style, null);
-  await assert.rejects(linkMedia(store, { project_id, link_id: link(3), node: bare.id, media_id: media(3), role: 'style_ref', workspace_id: bare.id, slot: 'style_reference' }), /NO_STYLE_NODE/);
   await assert.rejects(linkMedia(store, { project_id, link_id: link(4), node: 'location_lantern_room', media_id: media(4), role: 'style_ref', slot: 'style_reference' }), /NO_STYLE_NODE/);
   // the workspace refuses a style reference of its own, and picks the media style node instead
   await assert.rejects(setWorkspaceStyle(store, { project_id, workspace_id: bare.id, style_ref: media(5) }), /INVALID_WORKSPACE/);
   const styled = await setWorkspaceStyle(store, { project_id, workspace_id: bare.id, media_style: 'media_style_neon' });
   assert.equal(styled.media_style, 'media_style_neon');
+});
+
+test('a fresh story with no media style: the first workspace style_ref link files the look node and points the workspace at it', async () => {
+  const fx = await projectWithTimePoints(2);
+  const { store, project_id } = fx;
+  assert.equal((await store.list('sa_nodes', { project_id, kind: 'media_style' })).length, 0);
+  const ws = await createWorkspace(store, { project_id, name: 'Film', output: 'film' });
+  const out = await linkMedia(store, { project_id, link_id: link(30), node: ws.id, media_id: media(30), role: 'style_ref', workspace_id: ws.id, slot: 'style_reference' });
+  const styles = await store.list('sa_nodes', { project_id, kind: 'media_style' });
+  assert.equal(styles.length, 1);
+  assert.equal(out.node, styles[0].id);
+  assert.equal((await store.get('sa_workspaces', { project_id, id: ws.id })).media_style, styles[0].id);
+  const read = await styleReference(store, project_id, ws.id);
+  assert.equal(read.style_ref, media(30));
+  assert.equal(read.media_style, styles[0].id);
+  // a second link reuses the node (no duplicate look) and replaces the picture
+  await linkMedia(store, { project_id, link_id: link(31), node: ws.id, media_id: media(31), role: 'style_ref', workspace_id: ws.id, slot: 'style_reference' });
+  assert.equal((await store.list('sa_nodes', { project_id, kind: 'media_style' })).length, 1);
+  assert.equal((await styleReference(store, project_id, ws.id)).style_ref, media(31));
+  // the same call by the media-intake door (assign.node = the workspace id), as Morpheus Wire hands it over
+  const { mediaIntake } = await import('../../service/sa/media-intake.mjs');
+  const ws2 = await createWorkspace(store, { project_id, name: 'Second', output: 'film' });
+  const viaIntake = await mediaIntake(store, { project_id, link_id: link(32), media_id: media(32), role: 'style_ref', slot: 'style_reference', workspace_id: ws2.id, assign: { node: ws2.id } });
+  assert.equal(viaIntake.ok, true);
+  assert.equal((await styleReference(store, project_id, ws2.id)).style_ref, media(32), 'a later workspace uses the project default look');
+  // Morpheus Wire records the link under the node named in resolved_node: the workspace id re-homes onto the media_style node, on both doors and on a re-hand.
+  assert.equal(out.resolved_node, styles[0].id);
+  assert.equal(viaIntake.node, ws2.id, 'node keeps the assign node');
+  assert.equal(viaIntake.resolved_node, styles[0].id, 'the intake answer names the media_style node');
+  const again = await linkMedia(store, { project_id, link_id: link(32), node: ws2.id, media_id: media(32), role: 'style_ref', workspace_id: ws2.id, slot: 'style_reference' });
+  assert.equal(again.resolved_node, styles[0].id);
 });
 
 test('legacy workspace style_ref is read only when the media style holds no style reference', async () => {
@@ -160,7 +191,7 @@ test('POST /internal/graph_fields: style reference, STYLE LINE, location slice o
   assert.equal((await call({ workspace_id: ws.id }, stranger.id)).status, 404, 'another owner gets the same answer as a missing project');
 });
 
-test('board media (role board, slot director_board) never reaches node galleries, thumbnails or time points; frames stay', () => {
+test('board media (role board, slot director_board) is shown like any other: node galleries and time points keep it beside frames', () => {
   const graph = { nodes: [{ id: 'location_lantern_room', type: 'L4.LOCATION', label: 'Lantern room' }],
     timepoints: [{ id: tp(1), index: 0, label: 'Entering' }], edges: [] };
   const nodes = [{ id: 'location_lantern_room', kind: 'locations', time_points: [tp(1)], fields: {} }];
@@ -176,8 +207,29 @@ test('board media (role board, slot director_board) never reaches node galleries
   ];
   const data = decorateGraphMedia(graph, { media: media_, links, previews }, [], nodes, tps);
   const ids = list => list.map(x => x.media_id);
-  assert.deepEqual(ids(data.nodes[0].media || []), []);
-  assert.equal(data.nodes[0].thumbnail_url, undefined);
-  assert.deepEqual(ids(data.timepoints[0].media), [media(1)], 'only the frame is a time point media');
+  assert.deepEqual(ids(data.nodes[0].media || []), [media(3), media(4)], 'director board and board links reach the node gallery');
+  assert.ok(data.nodes[0].thumbnail_url);
+  assert.deepEqual(ids(data.timepoints[0].media), [media(1), media(2)], 'the frame and the board are both time point media');
   assert.match(data.timepoints[0].thumbnail_url, /media_0{31}1\.webp/);
+});
+
+test('a place keeps its description when one clause names a person, and its bookkeeping notes never reach a prompt', async () => {
+  const store = createStore({}, { log: () => {} });
+  const P = 'project_place_words';
+  await store.insert('sa_projects', { id: P, name: 'x' });
+  for (const n of [
+    { id: 'location_hall', kind: 'locations', name: 'the hall', fields: {
+      appearance: 'Long room with oak benches and a stone hearth; it hosts Ren and the choir. Chairs stack at closing.',
+      notes: 'mention time_point_0010: possibly the hall (location_hall) - not resolved: "INT. HALL"\nrefers_to time_point_0011: the hall (location_hall) - "INT. HALL"\nparent (Binding Round 1): room (location_room) - "in the room" at time_point_0010\nparent (Binding Round 1) candidate: location_other not kept\nThe hearth sits on the north wall.',
+    } },
+    { id: 'character_ren', kind: 'characters', name: 'Ren', fields: {} },
+  ]) await store.insert('sa_nodes', { project_id: P, level: 4, version: 1, media: [], time_points: [], ...n });
+  const { slice, contents } = await locationSlice(store, P, 'location_hall');
+  assert.equal(slice.appearance, 'Long room with oak benches and a stone hearth; Chairs stack at closing.');
+  assert.equal(slice.layout_notes, 'The hearth sits on the north wall.');
+  for (const tag of contents) assert.doesNotMatch(String(tag), /time_point_|Binding Round|location_hall|Ren\b/);
+});
+
+test('stripPeople cuts at a clause as well as a sentence', () => {
+  assert.equal(stripPeople('Brass lamps; Ren waits. Iron stove.', ['Ren']), 'Brass lamps; Iron stove.');
 });

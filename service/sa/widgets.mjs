@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { isTimePoint } from './ids.mjs';
 import { ownedProject } from './projects.mjs';
 import { getWorkspace } from './workspaces.mjs';
-import { rebaseForm, FRAME_VALUES } from './media.mjs';
+import { rebaseForm, FRAME_VALUES, MAX_BOARD_FRAMES } from './media.mjs';
 import { staleSet, currentLinks } from './stale.mjs';
 import { raiseFlag } from './flags.mjs';
 import { REBASE_CHOICES } from './morpheus.mjs';
@@ -31,7 +31,7 @@ function approvalOf(a) {
 }
 
 function decisionsOf(ws, decisions) {
-  if (!Array.isArray(decisions) || !decisions.length || decisions.length > 6) fail('INVALID_FRAME_DECISIONS', ['1 to 6 decisions, one per frame']);
+  if (!Array.isArray(decisions) || !decisions.length || decisions.length > MAX_BOARD_FRAMES) fail('INVALID_FRAME_DECISIONS', ['1 to ' + MAX_BOARD_FRAMES + ' decisions, one per frame']);
   if(new Set(decisions.map(d=>d?.time_point)).size!==decisions.length)fail('DUPLICATE_TIME_POINT');
   return decisions.map(d => {
     if (!d || !isTimePoint(d.time_point) || !FRAME_VALUES.includes(d.value) || (d.job_id !== undefined && !JOB_RE.test(String(d.job_id)))) fail('INVALID_FRAME_DECISIONS', ['each decision: {time_point, value: regenerate|edit|keep, job_id?}']);
@@ -77,7 +77,7 @@ export async function previewApprove(ctx, user, a) {
   const approval = approvalOf(a);
   return { widget: 'approve', project_id: a.project_id, workspace_id: a.workspace_id, ...approval,
     estimate_credits: Number.isFinite(a.estimate_credits) ? a.estimate_credits : null, buttons: ['not_yet', 'approve'],
-    how: 'Shown to the person in the APPROVE widget. Preview grants no approval. Use the APPROVE button or, for a saved wave, the separate story_atom_approval present/confirm path for an explicit contextual person chat/voice response.',
+    how: 'Shown to the person in the APPROVE widget. Preview grants no approval. No price approval is needed (owner decision 2026-11-09): the APPROVE button or story_atom_approval approve starts it; present then confirm is optional. You may call story_atom_approval action approve yourself; it returns the items and the estimate when one is known.',
     _meta: widgetMeta(ctx, user, a.project_id, a.workspace_id, 'approve') };
 }
 
@@ -85,10 +85,10 @@ export async function previewFrameReview(ctx, user, a) {
   const { store } = ctx;
   await ownedProject(store, user, a.project_id);
   const ws = await getWorkspace(store, a.project_id, a.workspace_id);
-  const requested = a.time_points?.length ? a.time_points : ws.time_points.slice(0, 6);
+  const requested = a.time_points?.length ? a.time_points : ws.time_points.slice(0, MAX_BOARD_FRAMES);
   if(ctx.frameIntentOnly&&!requested.length)fail('NO_FRAME_REVIEW_FRAMES');
   if(new Set(requested).size!==requested.length)fail('DUPLICATE_TIME_POINT');
-  if (requested.length > 6 || requested.some(t => !ws.time_points.includes(t))) fail('TIME_POINT_NOT_IN_WORKSPACE');
+  if (requested.length > MAX_BOARD_FRAMES || requested.some(t => !ws.time_points.includes(t))) fail('TIME_POINT_NOT_IN_WORKSPACE');
   const ids = ctx.frameIntentOnly ? ws.time_points.filter(id=>requested.includes(id)) : requested;
   const frames = [];
   for (const id of ids) {
@@ -100,7 +100,7 @@ export async function previewFrameReview(ctx, user, a) {
   const review=ctx.frameIntentOnly?{id:randomBytes(16).toString('hex'),intent_only:true,snapshot:await frameReviewSnapshot(store,a.project_id,ws,ids),previous_at:await Promise.all(ids.map(async id=>(await store.get('sa_time_points',{project_id:a.project_id,id}))?.frame_review?.[ws.id]?.at||null))}:null;
   if (recorded) await recordDraft(store, a.project_id, ws, 'frame_regenerate', { decisions: recorded });
   return { widget: 'frame_review', project_id: a.project_id, workspace_id: ws.id, frames, ...(recorded ? { recorded } : {}), choices: FRAME_VALUES,
-    how: 'Shown in the FRAME REVIEW widget. A regenerate is approved only by the person pressing it there (the press is the approval); decisions recorded here start nothing.',
+    how: 'Shown in the FRAME REVIEW widget. Decisions recorded here start nothing; a regenerate runs as its own job, started with story_atom_approval approve (or the widget button, optional).',
     _meta: widgetMeta(ctx, user, a.project_id, ws.id, 'frame_regenerate', review?{frame_review:review}:{}) };
 }
 

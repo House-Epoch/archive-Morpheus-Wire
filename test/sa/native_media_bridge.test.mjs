@@ -7,6 +7,38 @@ import {createUser,createProject} from '../../service/sa/projects.mjs';
 import {createWorkspace} from '../../service/sa/workspaces.mjs';
 import {issueToken} from '../../service/sa/auth.mjs';
 const all=['projects:read','projects:write','media:read','media:write'];
+
+test('generic media delivery preserves native inline content and model-visible original link',async()=>{
+  const x=await fixture(),image={type:'image',mimeType:'image/webp',data:'cHJldmlldw=='};
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('get_media_delivery')]});
+    assert.equal(body.name,'get_media_delivery');
+    return Response.json({data:{project_id:x.p.id,media_id:body.arguments.media_id,url:'https://storage.example/original.png',mime_type:'image/png'},content:[image]});
+  }}});
+  const token=(await issueToken(x.store,{user_id:x.u.id,scopes:all})).access_token;
+  const out=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:1,method:'tools/call',params:{name:'get_media_delivery',arguments:{project_id:x.p.id,asset_id:'media_'+'1'.repeat(32)}}})).body.result;
+  assert.equal(out.isError,undefined);assert.equal(out.structuredContent.url,'https://storage.example/original.png');
+  assert.deepEqual(out.content.find(c=>c.type==='image'),image);
+  assert.deepEqual(out._meta['morpheus/media_delivery'].preview,image);
+  const catalog=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:2,method:'tools/list'})).body.result;
+  const uri=catalog.tools.find(t=>t.name==='get_media_delivery')._meta.ui.resourceUri;
+  const resource=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:3,method:'resources/read',params:{uri}})).body.result.contents[0];
+  assert.equal(resource.mimeType,'text/html;profile=mcp-app');
+  assert.match(resource.text,/morpheus\/media_delivery/);
+  assert.equal(out.structuredContent.display.markdown,'![Saved project image](https://storage.example/original.png)');
+  assert.equal(out.structuredContent.display.link_markdown,'[Open saved project image](https://storage.example/original.png)');
+  const videoBridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('get_media_delivery')]});
+    return Response.json({data:{project_id:x.p.id,media_id:body.arguments.media_id,url:'https://storage.example/clip.mp4',mime_type:'video/mp4'},content:[image,{type:'resource',resource:{uri:'https://storage.example/clip.mp4',mimeType:'video/mp4',blob:'bXA0'}}]});
+  }}});
+  const vidOut=(await videoBridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:4,method:'tools/call',params:{name:'get_media_delivery',arguments:{project_id:x.p.id,asset_id:'media_'+'2'.repeat(32)}}})).body.result;
+  assert.equal(vidOut.structuredContent.display.link_markdown,'[Open saved project video (MP4)](https://storage.example/clip.mp4)');
+  assert.equal(vidOut._meta['morpheus/media_delivery'].mime_type,'video/mp4');
+  assert.deepEqual(vidOut._meta['morpheus/media_delivery'].preview,image);
+  assert.equal(vidOut._meta['morpheus/media_delivery'].video_data,'bXA0');
+});
 test('music tools preserve schemas and lost assembly responses return the saved receipt reader',async()=>{
   const x=await fixture();
   const names=['import_audio','get_workspace_audio','set_master_audio','set_clip_audio','start_assembly','read_assembly'];
@@ -56,6 +88,22 @@ test('media descriptors retain native schema/scopes under a distinct namespace; 
   assert.ok(!(await bridge.catalog(readOnly)).some(t=>t.name==='morpheus_execute_provider_job'));
   await assert.rejects(bridge.invoke(readOnly,'morpheus_execute_provider_job',{project_id:x.p.id}),/FORBIDDEN_SCOPE/);
 });
+test('trailer tools cross the bridge: plan_trailer outlasts its planner model, a foreign project is refused before any call',async()=>{
+  const x=await fixture(),bridge=createNativeMediaBridge({...x,fetchImpl:async(url,init)=>{
+    if(JSON.parse(init.body||'{}').action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[descriptor('plan_trailer'),descriptor('import_workspace_media',true)]});
+    return x.fetchImpl(url,init);
+  }});
+  const names=(await bridge.catalog(x.who)).map(t=>t.name);
+  assert.ok(names.includes('morpheus_plan_trailer'));assert.ok(names.includes('morpheus_import_workspace_media'));
+  const scope={project_id:x.p.id,workspace_id:x.w.id};
+  await bridge.invoke(x.who,'morpheus_plan_trailer',scope);
+  assert.equal(bridge.status().last_request.timeout_ms,300000);
+  await bridge.invoke(x.who,'morpheus_import_workspace_media',scope);
+  assert.equal(bridge.status().last_request.timeout_ms,20000);
+  x.calls.length=0;
+  await assert.rejects(bridge.invoke(x.who,'morpheus_import_workspace_media',{project_id:x.q.id,workspace_id:x.otherW.id}),/NO_SUCH_PROJECT/);
+  assert.equal(x.calls.length,0);
+});
 test('verified project/workspace ownership is checked before native invocation',async()=>{
   const x=await fixture(),bridge=createNativeMediaBridge(x);
   await bridge.catalog(x.who);x.calls.length=0;
@@ -66,9 +114,10 @@ test('verified project/workspace ownership is checked before native invocation',
   assert.equal(x.calls[0].init.headers['x-user-id'],x.u.id);
   assert.deepEqual(x.calls[0].body.scopes,all);
   assert.equal(x.calls[0].body.name,'request_wave_approval');
-  assert.equal(result.next_action.kind,'await_approval');
+  // owner decision 2026-11-09: no price approval: the next step starts the frozen wave
+  assert.equal(result.next_action.kind,'start_wave');
   assert.equal(result.next_action.tool,'story_atom_approval');
-  assert.equal(result.next_action.arguments.action,'present');
+  assert.equal(result.next_action.arguments.action,'approve');
   assert.equal(result.next_action.alternative_widget.tool,'story_atom_approve');
   assert.equal(result.media_operation.exposed_tool,'morpheus_request_wave_approval');
   assert.match(result.media_operation.guidance,/keep provider tool names inside arguments unchanged/);
@@ -89,10 +138,11 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   const mk=fetchImpl=>createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl}});
   const bridge=mk(x.fetchImpl),r=(await bridge(headers,{id:1,method:'tools/list'})).body.result;
   assert.ok(r.tools.some(t=>t.name==='morpheus_plan_boards'));
-  assert.ok(r.tools.some(t=>t.name==='story_atom_submit'));
+  assert.ok(r.tools.some(t=>t.name==='story_atom_pregraph_start'));
   const contract=(await bridge(headers,{id:5,method:'tools/call',params:{name:'get_workflow_contract'}})).body.result.structuredContent;
-  assert.equal(contract.media_operations.tool_name_map.prepare_provider_job,'morpheus_prepare_provider_job');
-  assert.match(contract.media_operations.guidance,/Approval preview is story_atom_approve/);
+  assert.equal(contract.media_operations.tool_name_map.plan_boards,'morpheus_plan_boards');
+  assert.equal(contract.media_operations.tool_name_map.prepare_provider_job,undefined); // this fixture does not expose that operation
+  assert.match(contract.media_operations.guidance,/Start a wave or job with story_atom_approval approve/);
   assert.equal(r.tools.find(t=>t.name==='get_project_state')._meta['openai/widgetAccessible'],true);
   const graph=(await bridge(headers,{id:2,method:'tools/call',params:{name:'open_workspace',arguments:{project_id:x.p.id}}})).body.result;
   assert.equal(graph._meta.graph.project.id,x.p.id);
@@ -100,7 +150,7 @@ test('SDK lists namespaced production tools and exposes canonical state to Navig
   assert.equal(state.structuredContent.workflow.stage,'waiting_for_source');
   const down=mk(async()=>{throw Error('offline');});
   const fallback=(await down(headers,{id:3,method:'tools/list'})).body.result.tools;
-  assert.ok(fallback.some(t=>t.name==='story_atom_submit'));
+  assert.ok(fallback.some(t=>t.name==='story_atom_pregraph_start'));
   assert.ok(!fallback.some(t=>t.name==='morpheus_plan_boards'));
 });
 
@@ -188,9 +238,9 @@ test('strict native output schemas govern unchanged data; SDK approval guidance 
   const guide=visible.sdk_continuation;
   assert.equal(guide.summary,'SDK operation summary');
   assert.equal(guide.media_operation.exposed_tool,'morpheus_request_wave_approval');
-  assert.equal(guide.next_action.kind,'await_approval');
+  assert.equal(guide.next_action.kind,'start_wave');
   assert.equal(guide.next_action.tool,'story_atom_approval');
-  assert.deepEqual(guide.next_action.arguments,{action:'present',project_id:x.p.id,workspace_id:x.w.id,wave_id:nativeData.approve.wave_id});
+  assert.deepEqual(guide.next_action.arguments,{action:'approve',project_id:x.p.id,workspace_id:x.w.id,wave_id:nativeData.approve.wave_id});
   assert.deepEqual(guide.next_action.alternative_widget,{tool:'story_atom_approve',arguments:nativeData.approve});
   assert.deepEqual(result._meta,{preview:'widget-only'});
   assert.ok(!result._meta.sdk_continuation,'SDK guidance must not be UI-only');
@@ -233,9 +283,142 @@ test('connection diagnostics distinguish timeout and report bounded metadata wit
   const read=bridge.status().last_request;
   assert.equal(read.outcome,'ok');assert.equal(read.duration_ms,35);assert.ok(read.response_bytes>0);
   timeout=true;
-  await assert.rejects(bridge.invoke(x.who,'morpheus_plan_boards',{project_id:x.p.id,workspace_id:x.w.id}),/MORPHEUS_UNAVAILABLE/);
+  // a timeout is named for what it is (Morpheus may still be working), never "unreachable"; planning gets minutes, not 20 s
+  await assert.rejects(bridge.invoke(x.who,'morpheus_plan_boards',{project_id:x.p.id,workspace_id:x.w.id}),/MORPHEUS_TIMEOUT/);
   const failure=bridge.status().last_request;
-  assert.equal(failure.outcome,'timeout');assert.equal(failure.operation,'plan_boards');assert.equal(failure.timeout_ms,20000);
+  assert.equal(failure.outcome,'timeout');assert.equal(failure.operation,'plan_boards');assert.equal(failure.timeout_ms,300000);
   const wire=JSON.stringify(failure);
   for(const secret of [x.p.id,x.w.id,x.who.user_id,x.env.SERVICE_TOKEN,'private diagnostic'])assert.ok(!wire.includes(secret));
+});
+test('a Morpheus Wire 409 refusal passes its code, sentence and details (missing, item, checks) through unchanged',async()=>{
+  const x=await fixture(),tool=descriptor('link_node_media',true);
+  const sentence='Every row needs keep or redo. Missing: job_a, job_b.';
+  let body={error:'review_incomplete',code:'review_incomplete',message:sentence,details:{missing:['job_a','job_b']}};
+  const bridge=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const b=JSON.parse(init.body);
+    if(b.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[tool]});
+    return Response.json(body,{status:409});
+  }});
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'REVIEW_INCOMPLETE');
+    assert.equal(e.detail.http_status,409);
+    assert.equal(e.detail.reason,sentence);
+    assert.equal(e.detail.message,sentence);
+    assert.equal(e.detail.code,'review_incomplete');
+    assert.deepEqual(e.detail.details,{missing:['job_a','job_b']});return true;
+  });
+  body={error:'not_keepable',code:'not_keepable',message:'job_c did not pass its checks (failed), so it can only be redone.',details:{item:'job_c',checks:'failed'}};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.deepEqual(e.detail.details,{item:'job_c',checks:'failed'});return true;
+  });
+  // a refusal with no details carries none
+  body={error:'wave_not_finished',message:'still running'};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal('details' in e.detail,false);return true;
+  });
+});
+test('a Morpheus Wire refusal keeps its code, reason, field and problems; a confirm step names its link call with the morpheus_ prefix',async()=>{
+  const x=await fixture(),link=descriptor('link_node_media',true),gen=descriptor('generate_style_reference',true);
+  let refusal={status:400,body:{error:'no_style_node',message:'no_style_node: the workspace has no media style',problems:['link the picture on the media style node']}};
+  const bridge=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const b=JSON.parse(init.body);
+    if(b.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[link,gen]});
+    if(b.name==='generate_style_reference')return Response.json({data:{project_id:b.arguments.project_id,media_id:'media_'+'a'.repeat(32),
+      next_action:{kind:'show_then_confirm',instruction:'Ask the person.',link:{kind:'link_media',tool:'link_node_media',arguments:{node:b.arguments.workspace_id}}}}});
+    return Response.json(refusal.body,{status:refusal.status});
+  }});
+  const made=await bridge.invoke(x.who,'morpheus_generate_style_reference',{project_id:x.p.id,workspace_id:x.w.id});
+  assert.equal(made.result.next_action.link.tool,'morpheus_link_node_media');
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'NO_STYLE_NODE');
+    assert.equal(e.detail.reason,'no_style_node: the workspace has no media style');
+    assert.deepEqual(e.detail.problems,['link the picture on the media style node']);
+    assert.equal(e.detail.http_status,400);return true;
+  });
+  // a malformed argument: the code is the token before ':', the field is named
+  refusal={status:400,body:{error:'invalid_request: media_id Invalid',code:'invalid_request',message:'invalid_request: media_id Invalid',field:'media_id'}};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'INVALID_REQUEST');assert.equal(e.detail.field,'media_id');return true;
+  });
+  // nothing usable sent: only then the generic code
+  refusal={status:400,body:{error:'Operation failed; retry or reconnect.'}};
+  await assert.rejects(bridge.invoke(x.who,'morpheus_link_node_media',{project_id:x.p.id,workspace_id:x.w.id}),e=>{
+    assert.equal(e.code,'MORPHEUS_OPERATION_FAILED');return true;
+  });
+});
+test('image and link blocks from Morpheus Wire reach the client after the text block, unchanged, with and without an output schema',async()=>{
+  const x=await fixture(),token=(await issueToken(x.store,{user_id:x.u.id})).access_token;
+  const headers={authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token};
+  const image={type:'image',data:'iVBORw0KGgo=',mimeType:'image/png'},link={type:'resource_link',uri:'https://example.test/board.png',name:'director_board'};
+  const nativeData={project_id:x.p.id,state:'ready',boards:[{slot:'director_board',role:'board'}]};
+  const call=async tool=>{
+    const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+      const p=JSON.parse(init.body);
+      return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[tool]}
+        :{data:nativeData,summary:'Boards ready',content:[{type:'text',text:'dropped: text is data/summary'},image,{type:'bogus',x:1},{type:'image',data:5},link]});
+    }}});
+    return (await bridge(headers,{id:1,method:'tools/call',params:{name:'morpheus_plan_boards',arguments:{project_id:x.p.id}}})).body.result;
+  };
+  const plain=await call(descriptor('plan_boards'));
+  assert.equal(plain.content[0].type,'text');
+  assert.deepEqual(plain.content.slice(1),[image,link]);
+  assert.equal(plain.structuredContent.boards[0].slot,'director_board','boards are not filtered');
+  const schema=await call({...descriptor('plan_boards'),outputSchema:{type:'object'}});
+  assert.deepEqual(schema.content.slice(1),[image,link]);
+  assert.deepEqual(schema.structuredContent,nativeData);
+  const explore=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const p=JSON.parse(init.body);
+    return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[descriptor('explore_image',true)]}
+      :{data:{project_id:x.p.id,media_id:'media_'+'9'.repeat(32)},summary:'Exploration image ready',content:[image,{type:'resource_link',uri:'https://storage.example/explore.png',name:'media_'+'9'.repeat(32),title:'Explore image',mimeType:'image/png'}]});
+  }});
+  const expOut=await explore.invoke(x.who,'morpheus_explore_image',{project_id:x.p.id});
+  assert.equal(expOut.result.display.markdown,'![Explore image](https://storage.example/explore.png)');
+  assert.equal(expOut.result.display.link_markdown,'[Open Explore image](https://storage.example/explore.png)');
+  const img2={type:'image',data:'c2Vjb25k',mimeType:'image/webp'};
+  const review=createNativeMediaBridge({...x,fetchImpl:async(_url,init)=>{
+    const p=JSON.parse(init.body);
+    return Response.json(p.action==='catalog'?{contract:'morpheus.native-media/v1',tools:[descriptor('review_results')]}
+      :{data:{project_id:x.p.id,rows:[{item:'job_1',node:'marcus_cole',preview:{media_id:'media_'+'1'.repeat(32)}},{item:'job_2',node:'bus_depot',preview:{media_id:'media_'+'2'.repeat(32)}}]},
+        summary:'Review wave',content:[image,img2],deliveries:[
+          {media_id:'media_'+'1'.repeat(32),mime_type:'image/png',label:'icon',url:'https://storage.example/marcus.png'},
+          {media_id:'media_'+'2'.repeat(32),mime_type:'image/png',label:'icon',url:'https://storage.example/depot.png'}]});
+  }});
+  const revOut=await review.invoke(x.who,'morpheus_review_results',{project_id:x.p.id});
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items.length,2);
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items[0].label,'marcus_cole');
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items[0].url,'https://storage.example/marcus.png');
+  assert.equal(revOut.result._meta['morpheus/media_delivery'].items[1].label,'bus_depot');
+  assert.match(revOut.result.display.link_markdown,/\[Open marcus_cole\]\(https:\/\/storage\.example\/marcus\.png\)/);
+});
+
+test('planning calls get minutes, quick reads keep a short wait (generate_all timed out at 20 s on a feature script)', async () => {
+  const { mediaTimeoutMs } = await import('../../service/sdk/native-media.mjs');
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'generate_all' }), 300000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'plan_boards' }), 300000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'request_wave_approval' }), 300000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'read_wave' }), 20000);
+  assert.equal(mediaTimeoutMs({ action: 'call', name: 'import_audio' }), 45000);
+  assert.equal(mediaTimeoutMs({ action: 'catalog' }), 5000);
+});
+
+// The media stages say "read it with get_skill": an outside agent does that with the unprefixed get_skill tool this bridge offers
+// (skill="morpheus_<name>" or "morpheus:list"), which reaches Morpheus Wire's own get_skill.
+test('get_skill reads a Morpheus Wire skill for an outside agent: morpheus_<name> and morpheus:list',async()=>{
+  const x=await fixture(),sent=[];
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[{...descriptor('get_skill'),inputSchema:{type:'object',properties:{name:{type:'string'},offset:{type:'integer'},length:{type:'integer'}}}}]}); // as Morpheus serves it: no project
+    sent.push(body);
+    return Response.json({data:{name:body.arguments.name??null,text:'MEDIA STYLE steps'},summary:'skill'});
+  }}});
+  const token=(await issueToken(x.store,{user_id:x.u.id,scopes:all})).access_token;
+  const call=(id,skill)=>bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id,method:'tools/call',params:{name:'get_skill',arguments:{skill}}});
+  const listed=(await bridge({authorization:'Bearer '+x.env.SERVICE_TOKEN,'x-storyatom-authorization':'Bearer '+token},{id:0,method:'tools/list'})).body.result.tools;
+  assert.ok(listed.some(t=>t.name==='get_skill'),'get_skill is offered');
+  assert.ok(!listed.some(t=>t.name==='morpheus_get_skill'),'one name for it, not two');
+  const one=(await call(1,'morpheus_media_style')).body.result;
+  assert.equal(one.isError,undefined,JSON.stringify(one.content));
+  assert.deepEqual([sent[0].name,sent[0].arguments],['get_skill',{name:'morpheus_media_style'}]);
+  await call(2,'morpheus:list');
+  assert.deepEqual([sent[1].name,sent[1].arguments],['get_skill',{}]);
 });

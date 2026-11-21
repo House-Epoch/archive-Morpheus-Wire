@@ -1,9 +1,14 @@
 ---
 name: sa-graphnote
-description: Story Atom graph notes. Story details and corrections on a built graph, sent by the calling agent (Studio chat, morpheus-media) through Story Atom's own tools, on one of two paths the caller chooses. Includes the investigator, an LLM check the watcher launches for flagged nodes.
+description: Story Atom graph notes. Story details and corrections on a built graph,
+  sent by the calling agent (Studio chat, morpheus-media) through Story Atom's own
+  tools, on one of two paths the caller chooses. Includes the investigator, an LLM
+  check the watcher launches for flagged nodes.
 owner: story-atom
 plan: PLAN-009 B2 (Rule-Clear-Authority detail 5)
+permalink: luna-portal/repos/story-atom/skills/sa-graphnote/skill
 ---
+
 # sa-graphnote
 
 Graph notes are owned by Story Atom. Callers meet them only through these MCP tools; no caller imports this folder.

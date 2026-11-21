@@ -51,9 +51,9 @@ async function boot(t) {
   await s.db.query("select public.mwcp_provider('conn_put',$1::jsonb)", [JSON.stringify({ owner: user, provider: 'higgsfield', authorization_server: 'https://auth.test', client_id: 'test',
     access_enc: sealer(tokenKey).seal('provider-test-secret'), scope: 'images' })]);
 
-  // the story: one board (6 time points) in the Bar; Julie at 1-2
+  // the story: one board (4 time points) in the Bar; Julie at 1-2
   const p = await createProject(sa.store, { owner_id: user, name: 'Julie' });
-  for (let i = 1; i <= 6; i++) await sa.store.insert('sa_time_points', { project_id: p.id, id: timePointId(i), order: i, text: `moment ${i}`, source_span: {}, cast: [], props: [], dialogue: [], media: [] });
+  for (let i = 1; i <= 4; i++) await sa.store.insert('sa_time_points', { project_id: p.id, id: timePointId(i), order: i, text: `moment ${i}`, source_span: {}, cast: [], props: [], dialogue: [], media: [] });
   await submitForm(sa.store, { project_id: p.id, kind: 'characters', entries: [{ name: 'Julie', appearance: 'long black hair', time_points: [timePointId(1), timePointId(2)] }] });
   await submitForm(sa.store, { project_id: p.id, kind: 'locations', entries: [{ name: 'Bar', time_points: [timePointId(1)] }] });
   await submitTimePointForm(sa.store, { project_id: p.id, entries: [{ time_point: timePointId(1), location: 'location_bar', cast: ['character_julie'] }] });

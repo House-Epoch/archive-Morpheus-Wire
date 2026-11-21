@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/display/readme
+title: README
+type: note
+---
+
 # Story Atom embeddable UI
 
 Two standalone pieces any app (the Electron app, the website, other tools) can install and use.

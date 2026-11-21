@@ -23,10 +23,11 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { isId, isUserId } from './ids.mjs';
 import { ownedProject, findOrCreateUser } from './projects.mjs';
 import { verifyToken, issueToken, refreshToken, revokeToken, createApiKey, listApiKeys } from './auth.mjs';
-import { requiredMedia, linkMedia, frameFlag } from './media.mjs';
+import { requiredMedia, workspaceNodes, linkMedia, frameFlag } from './media.mjs';
 import { graphFields, boardInputs } from './media-inputs.mjs';
+import { readStoryMap } from './reads.mjs';
 import { mediaIntake } from './media-intake.mjs';
-import { staleSet } from './stale.mjs';
+import { markChangedMedia, staleSet } from './stale.mjs';
 import { raiseFlag, FLAG_KINDS } from './flags.mjs';
 import {verifyApprovalConfirmation} from './approval-confirmation.mjs';
 import { verifyPress } from './presses.mjs';
@@ -40,7 +41,9 @@ const bad = code => new HttpError(400, code);
 const STATUS = { NO_SUCH_PROJECT: 404, NO_SUCH_WORKSPACE: 404, NO_SUCH_NODE: 404, NO_SUCH_TIME_POINT: 404, NO_SUCH_USER: 404, NO_SUCH_RUN: 404,
   INVALID_GRANT: 400, CONFLICT: 409, AMBIGUOUS_AUTH_USER_MAPPING: 409, AMBIGUOUS_AUTH_SUBJECT_MAPPING: 409, AMBIGUOUS_USER_EMAIL_MAPPING: 409 };
 export const statusOf = e => e instanceof HttpError ? e.status : STATUS[e?.message] ?? (/^[A-Z][A-Z0-9_]*$/.test(e?.message || '') && e.message !== 'STORE_ERROR' && e.message !== 'INTERNAL_ERROR' ? 400 : 500);
-export const errorBody = e => ({ error: statusOf(e) >= 500 ? 'unavailable' : String(e.message).toLowerCase() });
+// A refusal says why: the code, plus the plain-language problems the graph code attached (never on a 5xx).
+export const errorBody = e => statusOf(e) >= 500 ? { error: 'unavailable' }
+  : { error: String(e.message).toLowerCase(), ...(Array.isArray(e.problems) && e.problems.length ? { problems: e.problems.filter(x => typeof x === 'string').slice(0, 5).map(x => x.slice(0, 240)) } : {}) };
 
 const str = v => (typeof v === 'string' ? v : null);
 const need = (cond, code) => { if (!cond) throw bad(code); };
@@ -101,6 +104,8 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
     const project_id = project.id;
     b.project_id = project_id;
     if(path==='/internal/verify_approval_confirmation')return {status:200,body:await verifyApprovalConfirmation(store,user,b)};
+    if (path === '/internal/workspace_nodes') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: await workspaceNodes(store, project_id, b.workspace_id) }; }
+    if (path === '/internal/story_map') return { status: 200, body: await readStoryMap(store, project_id, { include_details: true }) };
     if (path === '/internal/required_media') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await requiredMedia(store, project_id, b.workspace_id) } }; }
     // the inputs for a route: {media_style, style_ref (media id), style_line} + contents / location slice, or identity fields for a cast node
     if (path === '/internal/graph_fields') {
@@ -114,6 +119,11 @@ export async function handleInternal(ctx, { method, path, headers, body }) {
       return { status: 200, body: await boardInputs(store, { project_id, workspace_id: b.workspace_id, time_point: b.time_point }) };
     }
     if (path === '/internal/stale_set') { need(isId(b.workspace_id), 'invalid_workspace_id'); return { status: 200, body: { items: await staleSet(store, project_id, b.workspace_id) } }; }
+    if (path === '/internal/media_changed') {
+      const list = v => (Array.isArray(v) ? v.filter(isId) : []);
+      need(b.node === undefined || isId(b.node), 'invalid_node');
+      return { status: 200, body: await markChangedMedia(store, { project_id, node: b.node, slots: list(b.slots), time_points: list(b.time_points), reason: str(b.reason) || 'media changed' }) };
+    }
     if (path === '/internal/link_media') {
       need(isId(b.node), 'invalid_node');
       return { status: 200, body: await linkMedia(store, { project_id, link_id: b.link_id ?? null, node: b.node, media_id: b.media_id, role: b.role,

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/23-l5-perspective
+title: 23_l5_perspective
+type: note
+---
+
 # PROMPT 23 (12E) · LEVEL 5: PERSPECTIVE & VIEWER (`perspective`)
 
 ## 1. ENVIRONMENT & TASK

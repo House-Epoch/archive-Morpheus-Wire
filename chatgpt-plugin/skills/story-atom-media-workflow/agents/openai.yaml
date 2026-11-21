@@ -1,4 +1,0 @@
-interface:
-  display_name: "Story Atom Media Workflow"
-  short_description: "Create and resume videos with Story Atom"
-  default_prompt: "Use $story-atom-media-workflow to make my music video."

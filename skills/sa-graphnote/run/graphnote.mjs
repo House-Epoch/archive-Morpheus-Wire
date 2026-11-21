@@ -6,8 +6,8 @@
 // The caller picks the path. Nothing here checks, filters or corrects a model answer: what the model returns is written as
 // it returns it (Rule-No-Code-Checks); code only moves the answer into Story Atom's forms.
 import { readFileSync } from 'node:fs';
-import { CONFIG, callModel, answerOf } from '../../../pregraph/pregraph.mjs';
-import { loadDefs, schemaBlock, rosterBlock, tieredCall, tier1Text } from '../../../pregraph/skill/schema.mjs';
+import { CONFIG, callModel, answerOf } from '../../../service/sa/hybrid/model-governor.mjs';
+import { loadDefs, schemaBlock, rosterBlock, tieredCall, tier1Text } from '../../../service/sa/shared/schema.mjs';
 import { changeGraph } from '../../../service/sa/pass.mjs';
 import { readGraph } from '../../../service/sa/reads.mjs';
 import { startBackgroundRun } from '../../../service/sa/runs.mjs';
@@ -33,8 +33,9 @@ export async function writeNote(store, user, { project_id, note, forms = {}, ori
   const line = noteLineOf(note, origin);
   const all = { ...(forms && typeof forms === 'object' && !Array.isArray(forms) ? forms : {}) };
   const about = arr(note.about);
-  for (const node of about) (all[kindFromId(node) ?? 'graph_note'] ??= []).push({ node, notes: line });
-  if (!about.length && !Object.keys(all).length) all.graph_note = [{ name: note.text.slice(0, 60), notes: line }];
+  const tps = arr(note.time_points);
+  for (const node of about) (all[kindFromId(node) ?? 'graph_note'] ??= []).push({ node, notes: line, ...(tps.length ? { time_points: tps } : {}) });
+  if (!about.length && !Object.keys(all).length) all.graph_note = [{ name: note.text.slice(0, 60), notes: line, ...(tps.length ? { time_points: tps } : {}) }];
   const result = await changeGraph(store, { project_id, forms: all, written_by: user });
   return { path: 'direct', schema_version: GRAPH_NOTE_SCHEMA_VERSION, project_id, request_id: origin.request_id ?? null, ...result, changed: result.written > 0 };
 }

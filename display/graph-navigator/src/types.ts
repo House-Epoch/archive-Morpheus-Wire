@@ -11,7 +11,8 @@ export interface GNode { id: string; type: string; label: string; props?: Record
   thumbnail_url?: string; thumbnail_ratio?: number | null; media?: NodeMedia[] }
 export interface GEdge { source: string; target: string; kind?: string }
 export interface Graph {
-  project?: { id: string; name: string; note?: string };
+  /** media: the pictures' state from Story Atom's bridge ('ready' | 'partial' | 'unavailable', pending previews). */
+  project?: { id: string; name: string; note?: string; media?: { status: 'ready' | 'partial' | 'unavailable'; pending: number } };
   source?: { name: string; text: string };
   timepoints: TimePoint[]; nodes: GNode[]; edges: GEdge[];
 }
@@ -25,6 +26,8 @@ export interface NavigatorViewState {
   panelOpen: boolean; detailScroll: number; tracksScroll: number;
   trackListScroll?: Record<string, number>;
   hiddenLevels: string[]; hiddenTypes: string[]; hiddenNodes: string[]; solo: string[]; expanded: string[];
+  /** Focus (default) or Detailed. */
+  mode?: 'focus' | 'detailed' | 'narrative';
   layout: { id: string; x: number; y: number; ox?: number; oy?: number }[];
 }
 
@@ -55,4 +58,49 @@ export const typeHue = (t: string) => {
   return 30 + ((h * 137.5) % 300);
 };
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+
+/** Explicit theme bridge for Graph Navigator DOM + PixiJS canvas surfaces. */
+export interface GraphTheme {
+  bg: number;
+  bgCss: string;
+  panelBg: string;
+  border: string;
+  textPrimary: number;
+  textPrimaryCss: string;
+  textMuted: string;
+  focus: number;
+  focusCss: string;
+  soloCss: string;
+  edgeDim: number;
+  edgeMid: number;
+  edgeFocus: number;
+  dialogueBg: number;
+  dialogueDim: number;
+  dialogueText: number;
+  fontSans: string;
+  fontMono: string;
+  reducedMotion?: boolean;
+}
+
+export const DEFAULT_GRAPH_THEME: GraphTheme = {
+  bg: 0x0b1020,
+  bgCss: '#0b1020',
+  panelBg: '#0f1529',
+  border: '#1f2944',
+  textPrimary: 0xe4e8f4,
+  textPrimaryCss: '#e4e8f4',
+  textMuted: '#94a0c0',
+  focus: 0x5cc8ff,
+  focusCss: '#5cc8ff',
+  soloCss: '#ffb547',
+  edgeDim: 0x64748b,
+  edgeMid: 0x9fb4d8,
+  edgeFocus: 0xffffff,
+  dialogueBg: 0xeef0f4,
+  dialogueDim: 0x8a909c,
+  dialogueText: 0x161922,
+  fontSans: 'Segoe UI Variable Display, Segoe UI, system-ui, sans-serif',
+  fontMono: 'Cascadia Mono, Cascadia Code, Consolas, monospace',
+};
+
 

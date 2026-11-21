@@ -33,7 +33,7 @@ export function withRejectedChange(result) {
   return { ...result, continuation: 'INFO - ' + rejected.length + ' entr' + (rejected.length === 1 ? 'y was' : 'ies were') + ' not written (see rejected). Accepted writes stand. This is information, not a gate; continue with story_atom_next.' + note,
     next_action: { kind: 'continue', tool: 'story_atom_next', arguments: scope, ...reads } };
 }
-export function withContinuation(result) {
+export function withContinuation(result, { then = null } = {}) {
   const current = result.next && typeof result.next === 'object' ? result.next : result;
   const project_id = current.project_id || result.project_id;
   const run = current.run || result.run;
@@ -69,6 +69,12 @@ export function withContinuation(result) {
     const wait = Number.isFinite(current.poll_after_ms) ? Math.max(0, current.poll_after_ms) : 1500;
     next_action = action('poll', 'story_atom_next', scope, { after_ms: wait });
     instruction = 'NOT SATISFIED — continue the Story Atom skill loop. Ingestion is running; wait poll_after_ms (default 1500 ms), then call story_atom_next with this project_id. Do not start or ingest this source again.';
+    // Ingest-only starts hand over to the one-call graph build: the next step is story_atom_pregraph_start, not the window loop.
+    // The poll tool is story_atom_run with the run; the build call comes after the ingest is done.
+    if (then) {
+      next_action = action('poll', 'story_atom_run', run ? { run } : {}, { after_ms: wait, after: { tool: then, arguments: scope } });
+      instruction = 'NOT SATISFIED — continue the Story Atom flow. Ingestion is running; poll story_atom_run with the returned run about every ' + Math.max(1, Math.round(wait / 1000)) + ' s until the ingest is done, then call ' + then + ' with this project_id. Do not start or ingest this source again.';
+    }
   } else if (graphDone) {
     next_action = action('complete');
     instruction = 'SATISFIED. The server returned done: true after graph validation. The graphing loop is complete; open review flags and media readiness still require their own checks.';

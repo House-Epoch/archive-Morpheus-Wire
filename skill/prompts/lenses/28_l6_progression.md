@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/28-l6-progression
+title: 28_l6_progression
+type: note
+---
+
 # PROMPT 28 (14D) · LEVEL 6: PROGRESSION (`progression`)
 
 ## 1. ENVIRONMENT & TASK

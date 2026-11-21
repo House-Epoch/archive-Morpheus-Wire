@@ -4,7 +4,7 @@ import { createSupabaseStore } from '../../service/sa/store/supabase.mjs';
 import { createUser, createProject, markLivingStageComplete } from '../../service/sa/projects.mjs';
 import { submitForm } from '../../service/sa/forms.mjs';
 import { startIngest, settled, readRun } from '../../service/sa/runs.mjs';
-import { openFlags } from '../../service/sa/flags.mjs';
+import { openFlags, noticeCounts } from '../../service/sa/flags.mjs';
 import { createFakePostgrest } from '../helpers/fake_postgrest.mjs';
 
 test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending -> conflict -> stale -> flags', async () => {
@@ -39,7 +39,9 @@ test('the whole SA-1 flow runs on the Supabase store: ingest -> forms -> pending
   assert.deepEqual(late.rejected, []);   // no parent: the node stays as it is
 
   const kinds = (await openFlags(store, project_id)).map(f => f.kind);
-  assert.ok(!kinds.includes('write_conflict') && kinds.includes('missing_born_from'));
+  assert.ok(!kinds.includes('write_conflict') && !kinds.includes('missing_born_from'));
+  // WP4: nodes whose born_from is still empty are counted on demand (readiness), never stored as flags
+  assert.equal((await noticeCounts(store, project_id)).pending_born_from.nodes, 2);
   assert.deepEqual(fake.db.get('sa_node_versions').filter(v => v.node_id === 'character_evan_mercer').map(v => v.version), [1, 2, 3]);
   assert.ok(fake.calls.every(c => c.headers.apikey === 'sb_secret_test'));
 });
@@ -67,7 +69,7 @@ test('the served loop and the Morpheus handoffs run the same over the Supabase a
     assert.deepEqual(stages, ['extract', 'cleanup', 'l5_pass', 'living_stage']);
     assert.equal(job.done,true);
     assert.equal(job.stage,'satisfied');
-    assert.ok(job.validation.rejects>0);
+    assert.ok(job.validation.rejects+(job.validation.readiness?.born_from_pending??0)>0);
     const ws = await sa.call(nik.token, 'story_atom_workspace', { project_id, action: 'create', name: 'Trailer', output: 'trailer' });
     const user = nik.user;
     const req = await sa.internal('/internal/required_media', { project_id, workspace_id: ws.id }, { user });

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/storyhouse-contract
+title: STORYHOUSE_CONTRACT
+type: note
+---
+
 # STORYHOUSE SHARED CONTRACT — v0.2
 Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" → SHARED CONTRACT** section, the source of truth. If this file and the board disagree, the board wins. Identical copy in `morpheus-cloud-mcp/docs/`.
 
@@ -5,8 +11,8 @@ Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" 
 - **project**: container; one core, many workspaces.
 - **core**: graph + all references + all media; the only place truth lives.
 - **workspace**: ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale.
-- **time point** (`chr_NNNN`): one moment = one frame = 5 s. Roots of the DAG.
-- **board**: 6 consecutive time points. User says "storyboard"; code says `director-boards`.
+- **time point** (`chr_NNNN`): one moment = one frame = 8 s. Roots of the DAG.
+- **board**: 4 consecutive time points. User says "storyboard"; code says `director-boards`.
 - **identity**: base look of a cast member; age variant = new identity.
 - **state**: differences only, pinned to time point IDs.
 - **cast · location · sublocation · prop · wardrobe · faction**: entity kinds; field `appearance` (never `details`).
@@ -84,4 +90,4 @@ Snapshot → `details`→`appearance` → wardrobe kind → wardrobe nodes + `wo
 
 ## Current conversation approval revision
 
-A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

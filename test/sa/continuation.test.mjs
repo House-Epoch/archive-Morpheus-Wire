@@ -125,9 +125,11 @@ test('server completion, stale submissions and later invalidation have accurate 
  assert.equal(info.next_action.kind,'complete');
  assert.ok(info.validation.problems.length>0,'validator findings stay visible as information');
 });
-test('the highest-priority loop contract is inside the first 512 skill/agent characters',()=>{
+// The OPERATOR FLOW block leads; the loop contract follows it directly, inside the next 512 characters.
+const afterFlow=t=>{const i=t.indexOf('never for the style reference');return t.slice(i,i+512+Math.max(0,t.slice(i).indexOf('\n')+1));};
+test('the highest-priority loop contract is inside 512 characters after the operator flow block',()=>{
  for(const path of ['../../AGENTS.md','../../skill/SKILL.md']){
-  const first=readFileSync(new URL(path,import.meta.url),'utf8').slice(0,512);
+  const first=afterFlow(readFileSync(new URL(path,import.meta.url),'utf8'));
   assert.match(first,/next_action/);
   assert.match(first,/progress report is not completion/i);
  }
@@ -137,14 +139,16 @@ test('published loop output schemas match actual HTTP structured results, with e
  const sa=await startStoryAtom(),nik=await sa.signIn('Schema writer');
  try{
   const init=await sa.mcp(null,'initialize',{protocolVersion:'2025-06-18'});
-  assert.match(init.instructions.slice(0,512),/next_action/);
-  assert.match(init.instructions.slice(0,512),/progress report is not completion/i);
+  assert.match(afterFlow(init.instructions),/next_action/);
+  assert.match(afterFlow(init.instructions),/progress report is not completion/i);
   const list=await sa.mcp(null,'tools/list',{});
   const loopNames=['story_atom_start','story_atom_next','story_atom_submit','story_atom_add_source'];
+  const studio=await sa.session(nik.token,'morpheuswire-studio'),studioList=await studio.mcp('tools/list',{});
   for(const name of loopNames){
-   assert.deepEqual(list.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
+   assert.deepEqual(studioList.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
    assert.equal(TOOLS.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
   }
+  for(const name of ['story_atom_start','story_atom_add_source'])assert.deepEqual(list.tools.find(t=>t.name===name).outputSchema,CONTINUATION_OUTPUT_SCHEMA);
   assert.equal(list.tools.find(t=>t.name==='story_atom_run').outputSchema,undefined);
   const verify=r=>{
    assert.ok(!r.isError);

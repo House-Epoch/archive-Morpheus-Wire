@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skills/sa-graphnote/run/prompts/specialist
+title: specialist
+type: note
+---
+
 STORY ATOM - GRAPH NOTE, LEVEL {{LEVEL}} SPECIALIST ({{LEVEL_NAME}}). The minimum viable graph is built: every time point of the story with its verbatim text, the characters, locations, props and time of day bound to one canonical node per identity, and every line, action and outfit pointed to its owner. You are the one specialist of level {{LEVEL}}: only you write nodes of this level's kinds, and you write no other level's nodes. The other five levels have their own specialists working at the same time; a postman delivers the items to you.
 THE SCHEMA FOR THIS LEVEL (its kinds, their own fields, the link rules) is at the top of this message; use only what it lists. The LEVELS line below says which kinds every level holds.
 YOUR INPUT: "items" is your inbox batch, each with its id, seq (higher = newer), at (time), type and fragment:

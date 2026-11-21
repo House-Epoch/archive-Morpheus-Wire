@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/extract
+title: extract
+type: note
+---
+
 <!-- NOT USED by the Studio pipeline (2026-10-23 prompt audit). Canonical prompts: morpheuswire-homepage-wave studio/skill/prompts and the Time Graph prompt in studio/pregraph.mjs (STAGE1_PROMPT). -->
 <!-- Still loaded by Story Atom's own MCP skill path (service/sa/pass.mjs, PROMPTS.extract, stage 'extract'); the loader strips these header lines. The Studio operator answers extract jobs with its Time Graph prompt instead. -->
 STORY ATOM — TEMPORAL PASS (minimum viable graph). Read the time point below and list only these six node types:

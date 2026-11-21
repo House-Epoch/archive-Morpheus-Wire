@@ -20,7 +20,7 @@ async function world() {
   await submitForm(x.store, { project_id: x.project_id, kind: 'characters', entries: [{ name: 'Ren', time_points: at }, { name: 'Ivo', time_points: at }] });
   await submitForm(x.store, { project_id: x.project_id, kind: 'locations', entries: [{ name: 'Lighthouse', time_points: at }] });
   const read = {
-    node: id => callTool({ store: x.store }, x.user.id, 'story_atom_node', { project_id: x.project_id, node: id }),
+    node: id => callTool({ store: x.store }, x.user.id, 'story_atom_node', { project_id: x.project_id, node: id, full: true }),
     graph: () => callTool({ store: x.store }, x.user.id, 'story_atom_graph', { project_id: x.project_id }),
     find: query => callTool({ store: x.store }, x.user.id, 'story_atom_find', { project_id: x.project_id, query }),
   };

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/18-l5-wardrobe
+title: 18_l5_wardrobe
+type: note
+---
+
 # PROMPT 18 (10C) · LEVEL 5: WARDROBE (`wardrobe` — NESTED UNDER CANONICAL CHARACTERS)
 
 ## 1. ENVIRONMENT & TASK

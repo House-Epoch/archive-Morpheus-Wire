@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { changeGraph } from '../../service/sa/pass.mjs';
 import { submitForm } from '../../service/sa/forms.mjs';
 import { loadGraph } from '../../service/sa/validator.mjs';
+import { noticeCounts } from '../../service/sa/flags.mjs';
 import { projectWithTimePoints } from '../helpers/project.mjs';
 
 const tpRow = async (store, project_id, id = 'time_point_0001') => (await store.list('sa_time_points', { project_id, id }))[0];
@@ -40,18 +41,21 @@ test('a partial repair writes what fits and keeps the rest as text; other time p
   assert.deepEqual(notes, [['time_point_0001 notes', 'location: Nowhere\ncast: ["Nobody"]'], ['time_point_0002 notes', 'location: Nowhere\ncast: ["Nobody"]']]);
 });
 
-test('a node keeps one open optional-field notice: a changed missing set supersedes the older one', async () => {
+test('empty optional fields of a node are a counted notice, never a stored flag: filling fields lowers the count', async () => {
   const { store, project_id } = await projectWithTimePoints(2);
   const first = await submitForm(store, { project_id, kind: 'props', entries: [{ name: 'Lacquered box', time_points: ['time_point_0001'] }] });
   const id = first.written[0].node;
   const node = async () => (await store.list('sa_nodes', { project_id, id }))[0];
+  const fieldsLeft = async () => (await noticeCounts(store, project_id)).empty_optional_field.fields;
+  const f0 = await fieldsLeft();
   await submitForm(store, { project_id, kind: 'props', entries: [{ node: id, expected_version: (await node()).version, appearance: 'red lacquer' }] });
+  const f1 = await fieldsLeft();
   await submitForm(store, { project_id, kind: 'props', entries: [{ node: id, expected_version: (await node()).version, description: 'Holds the hidden silver.' }] });
-  const open = await flagsOf(store, project_id, 'empty_optional_field', 'open');
-  assert.equal(open.filter(f => f.node === id).length, 1);
-  assert.doesNotMatch(open.find(f => f.node === id).message, /appearance|description/);
-  const all = (await flagsOf(store, project_id, 'empty_optional_field')).filter(f => f.node === id);
-  assert.equal(all.filter(f => f.status === 'resolved').length, 2);   // history kept, not deleted
+  const f2 = await fieldsLeft();
+  assert.deepEqual([f1, f2], [f0 - 1, f0 - 2]);
+  assert.equal((await flagsOf(store, project_id, 'empty_optional_field')).length, 0);   // no notice row is ever stored
+  assert.equal((await flagsOf(store, project_id, 'empty_optional_field', 'open')).length, 0);
+  assert.equal((await noticeCounts(store, project_id)).empty_optional_field.nodes, 1);   // the node still has empty fields
 });
 
 test('born_from accepts the exact name of an allowed parent written earlier in the same submit', async () => {

@@ -3,7 +3,7 @@
 import {loadGraph} from './validator.mjs';
 import {updateNode,createNode,updateNodeMerged} from './nodes.mjs';
 import {raiseFlag} from './flags.mjs';
-import {SEMANTIC_RULES,semanticKey} from './semantics.mjs';
+import {SEMANTIC_RULES,semanticKey,PERSONA_PHYSICAL} from './semantics.mjs';
 import {KINDS,kindOf,kindFromId} from './level_dag.mjs';
 import {nodeId} from './ids.mjs';
 import {asList,asEntry,GENERIC_KIND,resolveRef} from './forms.mjs';
@@ -29,7 +29,7 @@ export function buildRetireForm(graph) {
   },known_nodes:[...graph.nodes.values()].map(n=>({node:n.id,kind:n.kind,version:n.version})),
   how:'Retire only an unreferenced node without media. Correct time points and all incoming references first using their own forms. Refusal lists blockers. History remains readable by its original id. Generic merge/split/retype is unsupported.'};
 }
-const KNOWN_SEMANTIC_KEYS=['node','expected_version','operation','relation','target','time_points','position'];
+const KNOWN_SEMANTIC_KEYS=['node','expected_version','operation','relation','target','time_points','position','physical','revealed_at','basis'];
 const strings=v=>Array.isArray(v)?v:typeof v==='string'?[v]:null;
 /**
  * Semantic facts never refuse. An entry that fits (a relation word and an active target) is stored structurally on the
@@ -59,6 +59,11 @@ export async function submitSemanticForm(store,{project_id,entries,written_by='s
     if(badTps.length&&rel)lines.push(noteLine('time_points',badTps));
     const position=typeof e.position==='string'?e.position:undefined;
     if(e.position!==undefined&&position===undefined)lines.push(noteLine('position',e.position));
+    // relation attributes (WP1): persona_of physical + revealed_at, same_as basis. A value that does not fit is kept as text.
+    const extra={};
+    if(e.physical!==undefined){if(PERSONA_PHYSICAL.includes(e.physical))extra.physical=e.physical;else lines.push(noteLine('physical',e.physical));}
+    if(e.revealed_at!==undefined){if(e.revealed_at===null)extra.revealed_at=null;else if(typeof e.revealed_at==='string'&&graph.timePoints.has(e.revealed_at))extra.revealed_at=e.revealed_at;else lines.push(noteLine('revealed_at',e.revealed_at));}
+    if(e.basis!==undefined){if(typeof e.basis==='string'&&e.basis.trim())extra.basis=e.basis.trim();else lines.push(noteLine('basis',e.basis));}
     // source: an active node by id or exact name, else one created for it
     let sourceId=resolve(e.node)||(typeof e.node==='string'?created.get(e.node):null)||null,isNew=false;
     if(!sourceId) {
@@ -71,7 +76,7 @@ export async function submitSemanticForm(store,{project_id,entries,written_by='s
     }
     const targetId=resolve(e.target);
     let relation=null;
-    if(rel&&targetId)relation={relation:rel,target:targetId,time_points:tps,...(position!==undefined?{position}:{})};
+    if(rel&&targetId)relation={relation:rel,target:targetId,time_points:tps,...(position!==undefined?{position}:{}),...extra};
     else if(rel||e.target!==undefined) {
       const shown=e.target===undefined?'':asText(e.target);
       lines.push(`${op==='remove'?'remove ':''}${rel||'relation'}: ${shown}${asked.length?` (time points ${asked.map(asText).join(', ')})`:''}`);
@@ -90,7 +95,7 @@ export async function submitSemanticForm(store,{project_id,entries,written_by='s
           if(!relation)continue;
           const key=semanticKey(relation),hit=relations.find(r=>semanticKey(r)===key);
           if(op==='remove')relations=relations.map(r=>semanticKey(r)!==key?r:{...r,time_points:r.time_points.filter(t=>!relation.time_points.includes(t))}).filter(r=>r.time_points.length);
-          else if(hit)hit.time_points=[...new Set([...hit.time_points,...relation.time_points])].sort();
+          else if(hit){hit.time_points=[...new Set([...hit.time_points,...relation.time_points])].sort();for(const k of ['physical','revealed_at','basis'])if(k in relation)hit[k]=relation[k];}
           else relations.push({...relation});
         }
         relations=canonical(relations);
@@ -122,12 +127,13 @@ export async function submitRetireForm(store,{project_id,entries,written_by='sys
     }
     if(!problems.length){
       const [edges,tps,workspaces,project]=await Promise.all([store.list('sa_edges',{project_id,parent_id:node.id}),store.list('sa_time_points',{project_id}),store.list('sa_workspaces',{project_id}),store.get('sa_projects',{id:project_id})]);
+      const { story_map: _sm, graph_pass: _gp, ...projectRefs } = project || {};
       const refs=[
         ...edges.filter(x=>graph.nodes.has(x.child_id)).map(x=>'born_from:'+x.child_id),
         ...[...graph.nodes.values()].filter(n=>n.id!==node.id&&contains(n.fields,node.id)).map(n=>'node:'+n.id),
         ...tps.filter(t=>contains({location:t.location,cast:t.cast,props:t.props,media:t.media,frame_review:t.frame_review},node.id)).map(t=>'time_point:'+t.id),
         ...workspaces.filter(w=>contains(w,node.id)).map(w=>'workspace:'+w.id),
-        ...(contains(project,node.id)?['project']:[]),
+        ...(contains(projectRefs,node.id)?['project']:[]),
       ];
       if(refs.length)problems.push('Incoming references remain: '+refs.join(', '));
       if((node.media||[]).length)problems.push('Linked media remains; retirement cannot detach or orphan assets');
@@ -136,7 +142,21 @@ export async function submitRetireForm(store,{project_id,entries,written_by='sys
     const retired={at:new Date().toISOString(),reason:e.reason.trim(),time_points:[...new Set(e.time_points)].sort(),written_by,...(e.replacement?{replacement:e.replacement}:{})};
     const r=await updateNode(store,{project_id,id:node.id,expected_version:e.expected_version,patch:{fields:{...node.fields,_retired:retired}},written_by,reason:'erroneous node retired'});
     if(r.conflict!==undefined){const x=await reject(store,project_id,index,node.id,['Node version changed; re-read before retiring.'],'write_conflict');rejected.push(x.entry);flags.push(...x.flags);continue;}
-    written.push({index,node:node.id,version:r.node.version,retired:true,history_preserved:true});
+    if (node.kind === 'dialogue' && node.name) {
+      const targetLine = node.name.trim();
+      for (const tpId of node.time_points || []) {
+        const tpRow = await store.get('sa_time_points', { project_id, id: tpId });
+        if (!tpRow || !Array.isArray(tpRow.dialogue)) continue;
+        const filtered = tpRow.dialogue.filter(item => {
+          const line = typeof item === 'string' ? item.trim() : String(item?.line ?? item?.text ?? '').trim();
+          return line !== targetLine;
+        });
+        if (filtered.length !== tpRow.dialogue.length) {
+          await store.update('sa_time_points', { project_id, id: tpId }, { dialogue: filtered });
+        }
+      }
+    }
+    written.push({index,node:node.id,version:r.node.version,retired:true,history_preserved:true,notes_added:[]});
   }
   return {written,rejected,flags};
 }

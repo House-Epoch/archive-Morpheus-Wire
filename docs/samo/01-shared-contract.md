@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/samo/01-shared-contract
+title: 01-shared-contract
+type: note
+---
+
 # 01 · SHARED CONTRACT v0.3 — Story Atom ⇄ Morpheus Wire
 
 ## 1 Glossary (never rename one side alone)
@@ -5,8 +11,8 @@
 - **project** — container: one core, many workspaces. Has a 2:3 project cover.
 - **core** — graph + all references + all media; the only place truth lives.
 - **workspace** — ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale. Deleting it removes nothing from core.
-- **time point** (`time_point_0001`) — one 25-word moment = one frame = 5 s.
-- **board** — 6 consecutive time points (workspace order). User word: "storyboard". Code word: director board (internal only).
+- **time point** (`time_point_0001`) — one 25-word moment = one frame = 8 s.
+- **board** — 4 consecutive time points (workspace order). User word: "storyboard". Code word: director board (internal only).
 - **identity** — base look of a cast member; age variant = new identity edited from base.
 - **state** — differences only, pinned to time point IDs; edited from its own identity/base, never state-from-state.
 - **cast · location · sublocation · prop** — entity kinds; field `appearance` (not `details`).
@@ -73,7 +79,7 @@ Story Atom writes are ALREADY form-based (`story_atom_start → submit → next`
 Supabase is pre-approved for wipe-and-rebuild (test data only). Repeatable migrations, multi-project, multi-user. Renames: reference-plates → generate-references · moodboard → media-style · `moodboard_sample` → `media_style_sample`.
 
 ## 8 Acceptance test (definition of done) — on "Julie"
-1 source → extract → cleanup → L5 → living stage via forms; validator 0 rejects · 2 open workspace (trailer, 6 time points, style trial) · 3 APPROVE → references + sheet stitch · 4 storyboard one-shot → frame review → one regenerate · 5 video clip → link_media with snap-back · 6 editor hair change (rebase) → rebase form → all stale rebuilt · 7 download widget appears · 8 forced provider failure → flag in bucket · 9 reset script deletes the test project (nodes, media, runs, flags). PASS = every step leaves graph and flags consistent; run live in ChatGPT with both connectors installed.
+1 source → extract → cleanup → L5 → living stage via forms; validator 0 rejects · 2 open workspace (trailer, 4 time points, style trial) · 3 APPROVE → references + sheet stitch · 4 storyboard one-shot → frame review → one regenerate · 5 video clip → link_media with snap-back · 6 editor hair change (rebase) → rebase form → all stale rebuilt · 7 download widget appears · 8 forced provider failure → flag in bucket · 9 reset script deletes the test project (nodes, media, runs, flags). PASS = every step leaves graph and flags consistent; run live in ChatGPT with both connectors installed.
 
 ## 9 Additive cloud operation contract — v0.3 (2026-10-20)
 
@@ -98,4 +104,4 @@ This section records the implemented additions. Earlier implementation-status pa
 
 ## Current conversation approval revision
 
-A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

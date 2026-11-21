@@ -7,6 +7,8 @@ import { createStore } from './sa/store/index.mjs';
 import { sweepInterruptedRuns } from './sa/runs.mjs';
 import { isUserId } from './sa/ids.mjs';
 import { createApp, withDevDefaults } from './app.mjs';
+import { callModel } from './sa/hybrid/model-governor.mjs';
+import { decideCaller } from './sa/decide-model.mjs';
 import { devInternalToken, withDevInternalToken } from './sa/dev-link.mjs';
 import { DEV_HOSTS, devOpen } from './sa/dev-local.mjs';
 
@@ -17,7 +19,8 @@ if (env.SA_PUBLIC_URL !== process.env.SA_PUBLIC_URL) console.error(JSON.stringif
 if (devInternalToken(env)) console.error(JSON.stringify({ event: 'dev_internal_link', morpheus: env.MW_INTERNAL_URL || null }));
 const store = createStore(env);
 
-// commit saving (SA_COMMIT_SAVE=1): apply unapplied graph_commit rows before serving, or stop (stale reads otherwise)
+// commit saving (SA_COMMIT_SAVE=1): apply unapplied graph_commit rows before serving. A project that cannot apply retries in the background and
+// may read stale until it does; only a store that cannot be read at all stops the service.
 if (store.recover) {
   try {
     const r = await store.recover();
@@ -43,7 +46,7 @@ try {
   console.error(JSON.stringify({ event: 'run_sweep_failed' }));   // the store may be down at boot; the sweep runs again on the next start
 }
 
-const app = createApp({ store, env });
+const app = createApp({ store, env, deps: { callModel: decideCaller(callModel) } });
 // Tokenless local dev listens on the loopback addresses only (both, since "localhost" may resolve to either); a hosted service on all.
 if (devOpen(env)) for (const host of DEV_HOSTS) createServer(app).listen(PORT, host, () => console.log(`story-atom service (local dev, ${host} only) on port ${PORT}  (MCP: /mcp, store: ${store.kind})`));
 else createServer(app).listen(PORT, () => console.log(`story-atom service on http://localhost:${PORT}  (MCP: /mcp, store: ${store.kind})`));

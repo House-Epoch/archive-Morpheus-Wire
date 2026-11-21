@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { submitForm } from '../../service/sa/forms.mjs';
+import { submitTimePointForm } from '../../service/sa/time_points.mjs';
 import { submitStateForm, statesAction } from '../../service/sa/states.mjs';
 import { createWorkspace } from '../../service/sa/workspaces.mjs';
 import { requiredMedia, linkMedia } from '../../service/sa/media.mjs';
@@ -21,6 +22,7 @@ async function fixture() {
   await submitForm(store, { project_id, kind: 'props', entries: [
     { name: 'Brass lamp', time_points: [tp(1)] },
     { name: 'Cart', time_points: [tp(1)] }] });
+  await submitTimePointForm(store, { project_id, entries: [1, 2, 3, 4].map(n => ({ time_point: tp(n), cast: ['character_julie'], ...(n === 1 ? { props: ['prop_brass_lamp', 'prop_cart'] } : {}) })) });
   const ws = await createWorkspace(store, { project_id, name: 'Film', output: 'film' });
   const id = async name => (await store.list('sa_nodes', { project_id, kind: 'props' })).find(n => n.name === name).id;
   return { store, project_id, user, ws, lamp: await id('Brass lamp'), cart: await id('Cart') };

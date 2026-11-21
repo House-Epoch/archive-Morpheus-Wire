@@ -1,10 +1,14 @@
 /* Source View — self-contained styles, scoped under .sa-source-view. Override the --sv-* variables to theme it. */
 .sa-source-view {
   --sv-a: 92, 200, 255; --sv-b: 255, 181, 71;
-  --sv-dim: #4a5578; --sv-mid: #94a0c0; --sv-hi: #e4e8f4; --sv-accent: #5cc8ff;
-  --sv-font: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
-  --sv-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --sv-dim: #8b98bc; --sv-mid: #94a0c0; --sv-hi: #e4e8f4; --sv-accent: #5cc8ff;
+  --sv-font: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --sv-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
   overflow: auto; padding: 12px; font: 11.5px/1.7 var(--sv-mono); white-space: pre-wrap; color: var(--sv-mid);
+}
+.sa-source-view .src-unit:focus-visible, .sa-source-view .src-slice:focus-visible { outline: 2px solid var(--sv-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .sa-source-view .src-unit, .sa-source-view .src-ctx, .sa-source-view .src-slice { transition: none; }
 }
 .sa-source-view .src-head { color: var(--sv-dim); margin-bottom: 10px; }
 .sa-source-view .src-unit { position: relative; display: block; margin: 0 0 10px; padding: 26px 12px 10px; border-radius: 12px;

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/01-l1-genre
+title: 01_l1_genre
+type: note
+---
+
 # PROMPT 1 (4A) · LEVEL 1: GENRE (`genre`)
 
 ## 1. ENVIRONMENT & TASK

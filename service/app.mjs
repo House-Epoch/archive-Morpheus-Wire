@@ -6,13 +6,15 @@
 //   GET  /health
 // State lives only in the store (Supabase sa_* in production). The old filesystem run store is not on this path.
 import { createSdkBridge } from './sdk/bridge.mjs';
+import { navigatorModule, NAVIGATOR_PATH } from './sdk/navigator-module.mjs';
 import { randomUUID } from 'node:crypto';
-import { TOOLS, callTool, SKILL, REINFORCEMENT } from './sa/tools.mjs';
+import { TOOLS, callTool, CONNECT, hostTools, hostRefuses } from './sa/tools.mjs';
 import { handleInternal } from './sa/internal.mjs';
 import { verifyToken, bearerOf, SCOPES } from './sa/auth.mjs';
 import { morpheusClient } from './sa/morpheus.mjs';
 import { ticketSecret } from './sa/presses.mjs';
 import { readableUploadError } from './upload.mjs';
+import { putReservedSource, getReservedSource } from './sa/sources.mjs';
 import { linkToken } from './sa/dev-link.mjs';
 import { devOpen, devRequestAllowed } from './sa/dev-local.mjs';
 
@@ -23,7 +25,7 @@ const ERROR_STAGES = [
   [/^(INVALID_FILE|EMPTY_FILE|UNSUPPORTED_FILE_TYPE|FILE_TYPE_MISMATCH|UNSUPPORTED_FILE_ENCODING|PDF_TOO_MANY_PAGES|DOCUMENT_TEXT_TOO_LARGE|PDF_NO_EXTRACTABLE_TEXT|PDF_PARSE_FAILED|DOCX_PARSE_FAILED|EMPTY_SOURCE)$/, 'extract'],
   [/^NO_SUCH_/, 'lookup'],
   [/^(UNAUTHORIZED|FORBIDDEN_SCOPE)$/, 'auth'],
-  [/^(UNKNOWN_TOOL|UNKNOWN_ACTION)$/, 'dispatch'],
+  [/^(UNKNOWN_TOOL|UNKNOWN_ACTION|WINDOW_FLOW_RETIRED)$/, 'dispatch'],
   [/^MORPHEUS_/, 'handoff'],
   [/^PRESS_/, 'press'],
 ];
@@ -31,8 +33,10 @@ const MESSAGES = {
   NO_SUCH_PROJECT: 'That project was not found among your projects. List them with story_atom_projects.',
   NO_SUCH_WORKSPACE: 'That workspace was not found in this project.', NO_SUCH_NODE: 'That node was not found; search with story_atom_find.',
   NO_SUCH_TIME_POINT: 'That time point does not exist in this project.', NO_SUCH_RUN: 'That run was not found among your runs.',
+  WINDOW_FLOW_RETIRED: 'The window loop (story_atom_next / story_atom_submit) is not available to this host. Build the graph with story_atom_pregraph_start {project_id}, then poll story_atom_run {run}.',
   UNAUTHORIZED: 'Sign in to Story Atom first.', FORBIDDEN_SCOPE: 'This connection is not allowed to change projects.',
   MORPHEUS_UNAVAILABLE: 'Morpheus Wire could not be reached. Read the saved outcome before retrying any approval or provider operation.',
+  MORPHEUS_TIMEOUT: 'Morpheus Wire did not answer in time and may still be working. Read the saved outcome (the wave, job or approval) before retrying; a retry can plan the same work twice.',
   MORPHEUS_NOT_CONFIGURED: 'Morpheus Wire is not connected to this Story Atom service.',
   MORPHEUS_REJECTED: 'Morpheus Wire refused this handoff. Read saved approval/job state before deciding whether another action is safe.',
   PRESS_NOT_FROM_WIDGET: 'Only the person can press this, in the widget. Show the widget instead.',
@@ -51,6 +55,12 @@ const readBody = req => new Promise(resolve => {
   req.on('error', () => resolve({ error: 'parse' }));
 });
 const send = (res, status, obj, h = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...cors, ...h }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
+const readRawBytes = req => new Promise(resolve => {
+  const chunks = []; let size = 0, over = false;
+  req.on('data', d => { size += d.length; if (size > MAX_BODY * 8) over = true; else chunks.push(Buffer.from(d)); });
+  req.on('end', () => resolve(over ? { error: 'too_large' } : { bytes: Buffer.concat(chunks) }));
+  req.on('error', () => resolve({ error: 'parse' }));
+});
 
 // Local development (SA_DEV_USER set, no SERVICE_TOKEN) with no SA_PUBLIC_URL: the service names itself
 // http://localhost:<port>, so open_workspace issues a Graph stream on this port. Any other env is returned unchanged.
@@ -69,7 +79,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
   const internalToken = linkToken(env);
   const hostOf = new Map();
   const pressSecret = ticketSecret(env);
-  const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret});
+  const sdkBridge = createSdkBridge({store,env,morpheus,deps,pressSecret,log});
+  const navigator = navigatorModule({ dir: deps.navigatorDir, headers: cors });
   if (store.commit) store.onCommit = () => sdkBridge.stream.notify();
   const publicUrl = (env.SA_PUBLIC_URL || '').replace(/\/+$/, '');
   const metadataUrl = (publicUrl || '') + '/.well-known/oauth-protected-resource';
@@ -93,19 +104,23 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
       const c = m.params?.clientInfo;
       if (c?.name) hostOf.set(sid, String(c.name).toLowerCase().slice(0, 40));
       return { protocolVersion: m.params?.protocolVersion || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'story-atom', version: '0.3.0' },
-        instructions: 'You are connected to Story Atom. Follow this skill exactly. Begin with story_atom_projects or story_atom_start.\n\n' + SKILL() + '\n\n' + REINFORCEMENT };
+        // WP3: at most 1.5 KB at connect; the full skill (forms, review assist, rules) is served on demand by story_atom_skill
+        instructions: CONNECT };
     }
-    if (m.method === 'tools/list') return { tools: TOOLS };
+    if (m.method === 'tools/list') return { tools: hostTools(hostOf.get(sid)) };
     if (m.method === 'ping') return {};
     if (m.method === 'tools/call') {
       const name = m.params?.name, args = m.params?.arguments || {}, t0 = Date.now();
       const base = { tool: name, user_id: who?.user_id, project_id: typeof args.project_id === 'string' ? args.project_id : null, host: hostOf.get(sid) ?? null,
         args_size: Buffer.byteLength(JSON.stringify(args)) };
       try {
+        // The window loop is retired for outside hosts (a known, non-Studio host); an unknown host passes so a lost session never locks the Studio out.
+        if (hostRefuses(hostOf.get(sid), name)) throw new Error('WINDOW_FLOW_RETIRED');
         if (WRITE_TOOLS.has(name) && !who.scopes.includes('projects:write')) throw new Error('FORBIDDEN_SCOPE');
         const run = () => callTool({ store, morpheus, deps, pressSecret,scopes:who.scopes }, who.user_id, name, args);
         // Only an owner's write runs as a transaction (loading the project's copy); anyone else goes straight to run(), which rejects them as before.
-        const txable = !!store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string';
+        const lifecycle = name === 'story_atom_projects' && ['delete','delete_preview','delete_begin','delete_commit','delete_abort'].includes(args.action);
+        const txable = !lifecycle && !!store.transaction && WRITE_TOOLS.has(name) && typeof args.project_id === 'string';
         const owner = txable && !!store.ownerOf && (await store.ownerOf(args.project_id)) === who.user_id;
         const out = owner ? await store.transaction(args.project_id, run) : await run();
         if(WRITE_TOOLS.has(name))sdkBridge.stream.notify();
@@ -113,7 +128,8 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
         // _meta is widget-only (HOST CONTRACT §5): the widget ticket rides there, never in the model's text or structuredContent
         const { _meta, ...r } = typeof out === 'object' && out ? out : { text: out };
         const text = typeof out === 'string' ? out : out?.content_text || JSON.stringify(r);
-        return { content: [{ type: 'text', text }, { type: 'text', text: REINFORCEMENT }], ...(typeof out === 'object' && out ? { structuredContent: r } : {}), ...(_meta ? { _meta } : {}) };
+        // WP3: no reminder appended to each result (it was service/app.mjs:130); the result is the tool's own text
+        return { content: [{ type: 'text', text }],...(typeof out === 'object' && out ? { structuredContent: r } : {}), ...(_meta ? { _meta } : {}) };
       } catch (e) {
         const c = code(e);
         await observe({ ...base, ok: false, latency_ms: Date.now() - t0, error_code: c });
@@ -131,6 +147,35 @@ export function createApp({ store, env = process.env, morpheus = morpheusClient(
     if (req.method === 'OPTIONS') return send(res, 204);
     try {
       if(path === '/sdk/graph-stream' && req.method === 'GET')return await sdkBridge.stream.handle(req,res);
+      // The Graph Navigator module and stylesheet a host page imports (service/sdk/navigator-module.mjs).
+      if (path.startsWith(NAVIGATOR_PATH) && (req.method === 'GET' || req.method === 'HEAD')) return await navigator(req, res, path);
+      if (path.startsWith('/upload/')) {
+        const token = path.slice('/upload/'.length);
+        if (req.method === 'PUT' || req.method === 'POST') {
+          const raw = await readRawBytes(req);
+          if (raw.error) return send(res, 400, { error: raw.error });
+          const ct = String(req.headers['content-type'] || '').toLowerCase();
+          let payload = { bytes: raw.bytes, mime_type: ct || null };
+          if (ct.includes('application/json')) {
+            try {
+              const parsed = JSON.parse(raw.bytes.toString('utf8'));
+              if (parsed && typeof parsed === 'object' && typeof parsed.text === 'string') {
+                payload = { text: parsed.text, file_name: parsed.file_name || null, mime_type: 'text/plain' };
+              }
+            } catch { /* treat as raw bytes */ }
+          }
+          try { return send(res, 200, await putReservedSource(token, payload)); }
+          catch (e) { return send(res, 404, { error: e.message || 'UPLOAD_FAILED' }); }
+        }
+        if (req.method === 'GET') {
+          const rec = await getReservedSource(token);
+          if (!rec) return send(res, 404, { error: 'NO_SUCH_UPLOAD_RESERVATION' });
+          const bodyBuf = rec.bytes ?? Buffer.from(rec.text || '', 'utf8');
+          res.writeHead(200, { 'Content-Type': rec.mime_type || 'text/plain; charset=utf-8', ...cors });
+          res.end(bodyBuf);
+          return;
+        }
+      }
       if (path === '/internal/sdk/mcp' && req.method === 'POST') {
         const b = await readBody(req);
         if (b.error) return send(res, 400, {error:'invalid_request'});

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/26-l6-media-style
+title: 26_l6_media_style
+type: note
+---
+
 # PROMPT 26 (14B) · LEVEL 6: MEDIA STYLE (`media_style`)
 
 ## 1. ENVIRONMENT & TASK

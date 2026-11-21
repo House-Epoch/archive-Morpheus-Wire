@@ -103,7 +103,7 @@ test('only canonical tools and explicit read aliases are listed',async()=>{
   const x=await fixture();
   const r=await x.bridge(x.headers,{id:1,method:'tools/list'});
   const names=r.body.result.tools.map(t=>t.name);
-  assert.ok(names.includes('story_atom_submit'));assert.ok(names.includes('get_connection_status'));assert.ok(!names.includes('save_graph'));
+  assert.ok(!names.includes('story_atom_submit')&&!names.includes('story_atom_next'),'the SDK bridge serves outside hosts: no window loop');assert.ok(names.includes('story_atom_pregraph_start'));assert.ok(names.includes('get_connection_status'));assert.ok(!names.includes('save_graph'));
   assert.ok(names.includes('story_atom_states'),'CONFIRM STATES is served through the SDK');
   assert.ok(names.includes('story_atom_workspace'),'the workspace aspect action is served through the SDK');
   const widget=r.body.result.tools.find(t=>t.name==='open_workspace');
@@ -217,6 +217,8 @@ test('navigator stream ticket stays widget-only and CSP allows only its configur
  const catalog=(await bridge(x.headers,{id:2,method:'resources/list'})).body.result;
  const resource=(await bridge(x.headers,{id:3,method:'resources/read',params:{uri:catalog.resources[0].uri}})).body.result;
  assert.deepEqual(resource.contents[0]._meta['openai/widgetCSP'].connect_domains,['https://sa.example']);
+ assert.equal(resource.contents[0].mimeType,'text/html;profile=mcp-app');
+ assert.deepEqual(resource.contents[0]._meta.ui.csp.connectDomains,['https://sa.example']);
 });
 
 test('connection verification probes the public SSE route without exposing its ticket',async()=>{
@@ -234,7 +236,7 @@ test('connection verification probes the public SSE route without exposing its t
 test('SDK approval has a real UI resource, canonical saved manifest and widget-only ticket; a press uses existing gates',async()=>{
  const x=await fixture(),ws=await createWorkspace(x.store,{project_id:x.p.id,name:'Approval test',output:'film'});
  const wave_id='wave_'+'d'.repeat(32),manifest_hash='e'.repeat(64),calls=[],forwards=[];
- const saved={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,version:1,state:'pending_approval',wave:'references',estimate_credits:'32',items:[{node:'character_ren',slot:'reference',label:'character_ren · reference',credits:32}],jobs:[]};
+ const saved={project_id:x.p.id,workspace_id:ws.id,wave_id,manifest_hash,version:1,state:'pending_approval',wave:'references',estimate_credits:'32',items:[{node:'character_ren',slot:'reference',label:'character_ren · reference',credits:32},{label:'board_0001 · clip',credits:0,video_prompt:{text:'0-8s: Plan.'.padEnd(3000,'x'),basis:'b',model:'m'}},{label:'plain clip',credits:0,video_prompt:{text:7}}],jobs:[]};
  await x.store.insert('sa_nodes',{project_id:x.p.id,id:'character_ren',name:'Ren',kind:'characters',level:4,version:1,fields:{},time_points:[]});
  const native={name:'read_wave',description:'Saved wave',inputSchema:{type:'object',properties:{project_id:{type:'string'},workspace_id:{type:'string'},wave_id:{type:'string'}}},
   annotations:{readOnlyHint:true},securitySchemes:[{type:'oauth2',scopes:['projects:read','media:read']}]};
@@ -258,6 +260,9 @@ test('SDK approval has a real UI resource, canonical saved manifest and widget-o
  const preview=await call('story_atom_approve',args),ticket=preview._meta['story_atom/press_ticket'];
  assert.ok(ticket);assert.equal(preview.structuredContent.estimate_credits,32);
  assert.equal(preview._meta['story_atom/approval'].canonical.items[0].label,'Ren · reference');
+ const items=(await call('get_approval_state',{project_id:x.p.id,workspace_id:ws.id,wave_id})).structuredContent.items;
+ assert.equal(items[1].video_prompt.length,2400);assert.ok(items[1].video_prompt.startsWith('0-8s: Plan.'));assert.ok(!JSON.stringify(items).includes('basis'));
+ assert.ok(!('video_prompt' in items[0])&&!('video_prompt' in items[2]));
  assert.equal(preview._meta['story_atom/approval'].canonical.project_name,x.p.name);
  assert.equal(preview._meta['story_atom/approval'].canonical.workspace_name,'Approval test');
  assert.equal(preview._meta['story_atom/approval'].canonical.version,1);
@@ -279,3 +284,33 @@ test('SDK approval has a real UI resource, canonical saved manifest and widget-o
  assert.equal((await call('get_approval_state',{project_id:x.p.id,workspace_id:ws.id,wave_id})).structuredContent.state,'approved');
 });
 
+
+
+test('retired Studio operations are truthful across MCP initialize, contract, and tools/list',async()=>{
+  const x=await fixture(),nativePlanner={name:'plan_trailer',description:'Plan a trailer.',inputSchema:{type:'object',properties:{project_id:{type:'string'}},required:['project_id'],additionalProperties:false},securitySchemes:[]};
+  const bridge=createSdkBridge({store:x.store,env:x.env,morpheus:{},deps:{widgetHtml:'<html/>',fetchImpl:async(_url,init)=>{
+    const body=JSON.parse(init.body);
+    if(body.action==='catalog')return Response.json({contract:'morpheus.native-media/v1',tools:[nativePlanner]});
+    return Response.json({data:{}});
+  }}});
+  const initialize=(await bridge(x.headers,{jsonrpc:'2.0',id:1,method:'initialize'})).body.result;
+  const listed=(await bridge(x.headers,{jsonrpc:'2.0',id:2,method:'tools/list'})).body.result.tools;
+  const names=new Set(listed.map(t=>t.name));
+  assert.ok(names.has('morpheus_plan_trailer'));
+  assert.deepEqual(listed.find(t=>t.name==='morpheus_plan_trailer').inputSchema,nativePlanner.inputSchema);
+  assert.ok(!listed.some(t=>t.name.startsWith('studio_')));
+  assert.doesNotMatch(initialize.instructions,/studio_(?:workspace|write_api|get_capabilities)/);
+  assert.ok(initialize.instructions.length < 2048, 'initialize carries the short CONNECT text only; full instructions stay on demand (get_skill), got ' + initialize.instructions.length);
+  const contract=(await bridge(x.headers,{jsonrpc:'2.0',id:3,method:'tools/call',params:{name:'get_workflow_contract',arguments:{}}})).body.result.structuredContent;
+  assert.equal(contract.studio_operations.status,'removed');
+  assert.ok(contract.available_tools.includes('morpheus_plan_trailer'));
+  assert.equal(contract.media_operations.tool_name_map.plan_trailer,'morpheus_plan_trailer');
+  for(const entry of Object.values(contract.studio_tool_map)) if(entry.status==='available'){
+    assert.ok(entry.tools.length>0);
+    assert.ok(entry.tools.every(name=>names.has(name)),entry.tools.join(', '));
+  }
+  for(const retired of ['studio_workspace','studio_write_api','studio_get_capabilities']){
+    const result=await x.call(retired,{});
+    assert.equal(result.structuredContent.code,'RETIRED_OR_UNKNOWN_TOOL',retired);
+  }
+});

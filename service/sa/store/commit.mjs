@@ -21,8 +21,9 @@ const idCol = t => (t === 'sa_projects' ? 'id' : 'project_id');
 const keyString = (t, row) => JSON.stringify(keyCols(t).map(c => row[c]));
 const keyObject = (t, ks) => { const v = JSON.parse(ks); return Object.fromEntries(keyCols(t).map((c, i) => [c, v[i]])); };
 const affectedOf = v => (v === undefined ? ALL : Array.isArray(v) ? new Set(v) : new Set([v]));
-const sleep = ms => new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); });
 const errText = e => String(e?.message || e);
+// Log fields of a failure: supabase.mjs puts the HTTP status and the database's own message on its STORE_ERROR errors.
+const errFields = e => ({ error: errText(e), status: e?.status ?? null, detail: e?.detail ?? null });
 
 // Same validation errors as memory.mjs / supabase.mjs.
 function checkOptions(table, o) {
@@ -78,9 +79,11 @@ async function applyRecords(base, recs) {
   return { ops };
 }
 
-export function createCommitStore({ base, enabled = () => true, log = () => {}, idleMs = 30 * 60 * 1000 }) {
+// retryDelayMs(attempt): the wait before the applier tries a failed batch again (default 1 s, 2 s, 4 s ... 30 s).
+export function createCommitStore({ base, enabled = () => true, log = () => {}, idleMs = 30 * 60 * 1000,
+  retryDelayMs = attempt => Math.min(30000, 1000 * 2 ** attempt) }) {
   const copies = new Map();       // project id -> Promise<entry>; entry = { store, active, epoch }
-  const proj = new Map();         // project id -> { queue, writing, pending, applying, seq, epoch, failure }
+  const proj = new Map();         // project id -> { queue, writing, pending, applying, seq, epoch, failure, applyError }
   const tails = new Map();        // project id -> mutex tail
   const held = new Map();         // project id -> lock holders + waiters (a project is idle only when absent)
   const lastUsed = new Map();     // project id -> time of its last transaction (or of its load)
@@ -92,7 +95,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
 
   const stateOf = p => {
     let st = proj.get(p);
-    if (!st) proj.set(p, st = { queue: [], writing: null, pending: [], applying: null, seq: 0, epoch: 0, failure: null });
+    if (!st) proj.set(p, st = { queue: [], writing: null, pending: [], applying: null, seq: 0, epoch: 0, failure: null, applyError: null, applyWake: null });
     return st;
   };
 
@@ -273,7 +276,7 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
       st.epoch++;
       copies.delete(p);
       for (const item of live) item.reject(error);
-      log({ event: 'commit_store_failed', project_id: p, error: errText(error) });
+      log({ event: 'commit_store_failed', project_id: p, ...errFields(error) });
       return;
     }
     totals.groups++;
@@ -284,22 +287,36 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
   }
 
   async function applyLoop(p, st) {
-    while (st.pending.length) await applyWithRetry(p, st.pending.splice(0));
+    while (st.pending.length) await applyWithRetry(p, st, st.pending.splice(0));
     st.applying = null;
   }
 
-  async function applyWithRetry(p, recs) {
+  // The applier's last failure of a project, kept until a batch applies: why its save is stuck, and since when.
+  function noteApplyError(st, error) {
+    st.applyError = { detail: error?.detail ?? errText(error), status: error?.status ?? null,
+      attempts: (st.applyError?.attempts ?? 0) + 1, since: st.applyError?.since ?? new Date().toISOString() };
+  }
+  const applyErrorOf = p => { const e = proj.get(p)?.applyError; return e ? { apply_error: { ...e } } : {}; };
+
+  async function applyWithRetry(p, st, recs) {
     const ops = recs.reduce((n, r) => n + r.ops.length, 0);
     for (let attempt = 0; ; attempt++) {
       const t0 = Date.now();
       try {
         await applyRecords(base, recs);
         totals.applied += recs.length;
+        st.applyError = null;
         log({ event: 'commit_applied', project_id: p, records: recs.length, ops, ms: Date.now() - t0 });
         return;
       } catch (error) {
-        log({ event: 'commit_apply_failed', project_id: p, attempt, error: errText(error) });
-        await sleep(Math.min(30000, 1000 * 2 ** attempt));
+        noteApplyError(st, error);
+        log({ event: 'commit_apply_failed', project_id: p, attempt, ...errFields(error) });
+        // Interruptible backoff: recoverProject() wakes this wait so an agent retry lands now, not in 30 s.
+        await new Promise(resolve => {
+          const timer = setTimeout(() => { st.applyWake = null; resolve(); }, retryDelayMs(attempt));
+          timer.unref?.();
+          st.applyWake = () => { clearTimeout(timer); st.applyWake = null; resolve(); };
+        });
       }
     }
   }
@@ -402,12 +419,12 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
   }
 
   // Owner of project p without loading it: from the memory copy when one is loaded, else from the base row.
-  async function ownerOf(p) {
+  async function projectMetadata(p) {
     if (typeof p !== 'string') return null;
     const entry = await loadedCopy(p);
-    const row = entry ? await entry.store.get('sa_projects', { id: p }) : await base.get('sa_projects', { id: p });
-    return row?.owner_id ?? null;
+    return entry ? entry.store.get('sa_projects', { id: p }) : base.get('sa_projects', { id: p });
   }
+  const ownerOf = async p => (await projectMetadata(p))?.owner_id ?? null;
 
   // Bulk upsert / remove: rows of enabled projects go to memory transactions, the rest to base.
   async function bulkWrite(table, rows, method) {
@@ -431,6 +448,20 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     kind: 'commit',
     commit: true,
     onCommit: null,
+
+    // agent: Roxy. Lifecycle operations must not journal into the graph they erase.
+    async lifecycle(p, fn) {
+      if (isCurrentTransaction(als.getStore(), p)) throw new Error('LIFECYCLE_IN_GRAPH_TRANSACTION');
+      const release = await acquire(p);
+      try {
+        await settle(p);
+        return await fn(base);
+      } finally {
+        copies.delete(p);
+        inBase.delete(p);
+        release();
+      }
+    },
 
     // True while a durable write of project p is queued or its records are still being applied to the base tables.
     busy(p) {
@@ -526,12 +557,67 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
         ops += row.result?.ops?.length ?? 0;
       }
       const records = [...groups.values()].reduce((n, r) => n + r.length, 0);
+      // One project that cannot apply must not stop the others: it goes on the ordinary retry loop, so it heals once the cause is fixed.
+      const failed = [];
       for (const [p, recs] of groups) {
-        await applyRecords(base, recs);
-        copies.delete(p);
-        log({ event: 'commit_recovered', project_id: p, records: recs.length });
+        try {
+          await applyRecords(base, recs);
+          copies.delete(p);
+          log({ event: 'commit_recovered', project_id: p, records: recs.length });
+        } catch (error) {
+          failed.push(p);
+          log({ event: 'commit_recover_project_failed', project_id: p, records: recs.length, ...errFields(error) });
+          const st = stateOf(p);
+          noteApplyError(st, error);
+          st.pending.push(...recs.map(r => ({ id: r.id, ops: r.ops, n: 1 })));
+          if (!st.applying) st.applying = applyLoop(p, st);
+        }
       }
-      return { records, projects: groups.size, ops };
+      return { records, projects: groups.size, ops, failed };
+    },
+
+    /**
+     * Agent-callable save recovery for ONE project (audit B4): the at-runtime counterpart of recover().
+     * Durable graph_commit rows with no applier loop in this process (written by another instance, or left
+     * behind a restart this process never recovered) would otherwise sit at job 0 forever - readback could
+     * only report them pending. This applies them once, now. When this process already has the project in
+     * flight it never double-applies: it wakes a sleeping retry instead and says so. A failed attempt joins
+     * the ordinary retry loop, exactly as a failed start-up recover() does.
+     */
+    async recoverProject(p) {
+      if (!isOn(p)) return { project_id: p, outcome: 'commit_store_off', records: 0 };
+      const release = await acquire(p);
+      try {
+        const st = proj.get(p);
+        if (st && (st.writing || st.applying || st.queue.length || st.pending.length)) {
+          const woken = typeof st.applyWake === 'function';
+          if (woken) st.applyWake();
+          const rows = await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 });
+          return { project_id: p, outcome: 'already_retrying', woken, records: rows.length, ...applyErrorOf(p) };
+        }
+        const rows = await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 }, { order: 'created_at.asc' });
+        rows.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0)
+          || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        if (!rows.length) return { project_id: p, outcome: 'nothing_pending', records: 0 };
+        const recs = rows.map(row => ({ id: row.id, ops: row.result?.ops ?? [] }));
+        try {
+          const { ops } = await applyRecords(base, recs);
+          copies.delete(p);
+          const done = proj.get(p);
+          if (done) done.applyError = null;
+          log({ event: 'commit_project_recovered', project_id: p, records: recs.length, ops });
+          return { project_id: p, outcome: 'applied', records: recs.length, ops };
+        } catch (error) {
+          const failed = stateOf(p);
+          noteApplyError(failed, error);
+          failed.pending.push(...recs.map(r => ({ id: r.id, ops: r.ops, n: 1 })));
+          if (!failed.applying) failed.applying = applyLoop(p, failed);
+          log({ event: 'commit_project_recover_failed', project_id: p, records: recs.length, ...errFields(error) });
+          return { project_id: p, outcome: 'still_pending', records: recs.length, ...applyErrorOf(p) };
+        }
+      } finally {
+        release();
+      }
     },
 
     // Resolves when every queued commit of every project is durable and applied.
@@ -556,9 +642,10 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
           settle(p).then(() => true, () => false),
           new Promise(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, waitMs)); }),
         ]).finally(() => clearTimeout(timer));
-        if (!applied || this.busy(p)) return { status: 'pending', pending_commits: (await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 })).length, counts: null };
+        // apply_error (only while the applier is failing): {detail, status, attempts, since} of its last failure
+        if (!applied || this.busy(p)) return { status: 'pending', pending_commits: (await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 })).length, counts: null, ...applyErrorOf(p) };
         const pending = await base.list('sa_runs', { project_id: p, kind: 'graph_commit', job: 0 });
-        if (pending.length) return { status: 'pending', pending_commits: pending.length, counts: null };
+        if (pending.length) return { status: 'pending', pending_commits: pending.length, counts: null, ...applyErrorOf(p) };
         return canonicalCounts(base, p);
       } finally {
         release();
@@ -566,9 +653,11 @@ export function createCommitStore({ base, enabled = () => true, log = () => {}, 
     },
 
     ownerOf,
+    projectMetadata,
 
     stats() {
-      return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied };
+      return { loaded: [...copies.keys()], commits: totals.commits, groups: totals.groups, applied: totals.applied,
+        apply_errors: Object.fromEntries([...proj].filter(([, st]) => st.applyError).map(([p, st]) => [p, { ...st.applyError }])) };
     },
   };
 

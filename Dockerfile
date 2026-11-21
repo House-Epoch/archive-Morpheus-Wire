@@ -2,16 +2,22 @@ FROM node:24-alpine AS widget
 WORKDIR /build
 COPY display/graph-navigator ./display/graph-navigator
 RUN npm ci --prefix display/graph-navigator --workspaces=false
-RUN cd display/graph-navigator && npx vite build --config vite.sdk.config.ts && node sdk/build-html.mjs
+RUN cd display/graph-navigator && npx vite build --config vite.sdk.config.ts && node sdk/build-html.mjs && npx vite build --config vite.module.config.ts
 
-FROM node:22-alpine
+FROM node:24-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --workspaces=false
+RUN npm ci --workspaces=false
 COPY service ./service
 COPY config ./config
 COPY skill ./skill
-COPY pregraph ./pregraph
 COPY skills ./skills
 COPY --from=widget /build/dist ./dist
+COPY test ./test
+COPY scripts ./scripts
+COPY docs ./docs
+COPY supabase ./supabase
+COPY eval ./eval
+COPY AGENTS.md README.package.md ./
+RUN npm test && rm -rf test scripts docs supabase eval AGENTS.md README.package.md && npm prune --omit=dev --workspaces=false
 CMD ["node","service/server.mjs"]

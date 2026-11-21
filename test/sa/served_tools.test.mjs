@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import { startStoryAtom } from '../helpers/sa_server.mjs';
 import { issueToken } from '../../service/sa/auth.mjs';
 import { settled } from '../../service/sa/runs.mjs';
+// WP4: these tests check ingest / loop mechanics on counts written for the legacy 25-token cut; they pin it (SA_SLICER=legacy).
+// The boundary cut that new builds use is tested in wp4_reads.test.mjs.
+process.env.SA_SLICER = 'legacy';
 
 const words = (n, w = 'word') => Array.from({ length: n }, (_, i) => `${w}${i}`).join(' ');
 const tp = n => `time_point_${String(n).padStart(4, '0')}`;
@@ -24,7 +27,7 @@ test('OAuth surface: tools/list is open; a tool call without a token is 401 + WW
   try {
     const list = await sa.mcp(null, 'tools/list', {});
     const names = list.tools.map(t => t.name);
-    for (const n of ['story_atom_start', 'story_atom_submit', 'story_atom_next', 'story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_source',
+    for (const n of ['story_atom_start', 'story_atom_find', 'story_atom_node', 'story_atom_window', 'story_atom_source',
       'story_atom_add_source', 'story_atom_change', 'story_atom_skill', 'story_atom_states', 'story_atom_workspace']) assert.ok(names.includes(n), n);
     // CONFIRM STATES and the workspace aspect action are served with their actions and shape field
     const states = list.tools.find(t => t.name === 'story_atom_states').inputSchema.properties.action.enum;
@@ -34,6 +37,8 @@ test('OAuth surface: tools/list is open; a tool call without a token is 401 + WW
     assert.ok(workspace.properties.aspect_ratio, 'aspect_ratio is a served field');
     assert.deepEqual(list.tools.find(t => t.name === 'story_atom_start')._meta['openai/fileParams'], ['file']);
     assert.deepEqual(list.tools.find(t => t.name === 'story_atom_add_source')._meta['openai/fileParams'], ['file']);
+    assert.ok(names.includes('story_atom_pregraph_start'), 'the one-call graph build is served');
+    assert.ok(!names.includes('story_atom_next') && !names.includes('story_atom_submit'), 'an unknown host is not shown the window loop');
     const r = await sa.mcp(null, 'tools/call', { name: 'story_atom_skill', arguments: {} }, { raw: true });
     assert.equal(r.status, 401);
     assert.equal(r.headers.get('www-authenticate'), 'Bearer resource_metadata="https://storyatom.example/.well-known/oauth-protected-resource"');
@@ -99,13 +104,14 @@ test('the whole loop over HTTP: start → extract → cleanup → L5 → living 
     assert.match(r.next.instructions, /core memory/);
     r = await sa.call(nik.token, 'story_atom_submit', { project_id, job: 'living_stage', forms: {} });
     assert.equal(r.accepted, true);
-    // characters / locations have empty born_from: the living stage validator flags them
-    assert.ok(r.validation.rejects >= 2);
+    // characters / locations have empty born_from: a readiness count, not a failure (live run 2026-11-11, item 9)
+    assert.ok(r.validation.readiness.born_from_pending >= 2);
     assert.equal(r.next.done, true);
     assert.equal(r.next.stage, 'satisfied');
     assert.equal(r.done, true);
     assert.doesNotMatch(r.continuation, /[Rr]epair/);
-    assert.ok(r.next.validation.rejects >= 2);
+    assert.ok(r.next.validation.readiness.born_from_pending >= 2);
+    assert.equal(r.next.validation.rejects, r.next.validation.problems.length);
     // reads
     const found = await sa.call(nik.token, 'story_atom_find', { project_id, query: 'julie' });
     // the same name twice in a window is one node with both time points
@@ -211,9 +217,10 @@ test('workspaces, flags and add_source → rehydrate through the served tools', 
     assert.equal((await sa.call(nik.token, 'story_atom_projects', { action: 'open', project_id })).current_workspace_id, 'workspace_trailer');
     const flags = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ kind: 'review_finding', node: tp(1), message: 'Check the opening line.' }] });
     assert.equal(flags.form.raised.length, 1);
-    const flag = flags.open.find(f => f.kind === 'review_finding');
+    // story_atom_flags returns groups by kind (WP4: no `open` list); each item carries its flag id
+    const flag = flags.groups.find(g => g.kind === 'review_finding').items[0];
     const answered = await sa.call(nik.token, 'story_atom_flags', { project_id, entries: [{ flag: flag.flag, status: 'dismissed' }] });
-    assert.ok(!answered.open.some(f => f.flag === flag.flag));
+    assert.ok(!answered.groups.some(g => g.items.some(f => f.flag === flag.flag)));
     assert.equal((await sa.call(nik.token, 'story_atom_rebase', { project_id, workspace_id: 'workspace_trailer' })).form, 'rebase_form');
     // new source: extract the new time point, then REHYDRATE instead of the living stage
     const add = await sa.call(nik.token, 'story_atom_add_source', { project_id, text: words(25, 'new') });

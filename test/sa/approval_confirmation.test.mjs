@@ -64,7 +64,7 @@ test('actual SDK tool presents canonical estimate with stable identity, human na
  const x=await fixture();
  const catalog=(await x.bridge(x.headers,{id:1,method:'tools/list'})).body.result.tools;
  const t=catalog.find(t=>t.name==='story_atom_approval');assert.ok(t);assert.equal(t._meta?.ui?.visibility,undefined);
- assert.deepEqual(t.inputSchema.properties.action.enum,['present','confirm','status','retry_delivery']);
+ assert.deepEqual(t.inputSchema.properties.action.enum,['present','confirm','status','retry_delivery','approve']);
  const p=await x.present(),again=await x.present();
  assert.equal(p.presentation_id,again.presentation_id);assert.equal(p.estimate_credits,32);assert.match(p.question,/References.*Harbour Lantern.*32 Higgsfield credits/);
  assert.equal(p.items[0].label,'Ren · cast turnaround');assert.equal(p.outcome,'awaiting_person');assert.equal(p.confirmation,null);

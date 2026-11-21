@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/03-l2-setting
+title: 03_l2_setting
+type: note
+---
+
 # PROMPT 3 (6A.1) · LEVEL 2: SETTING (`setting`)
 
 ## 1. ENVIRONMENT & TASK

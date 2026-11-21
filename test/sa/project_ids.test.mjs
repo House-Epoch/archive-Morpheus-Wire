@@ -3,6 +3,20 @@ import assert from 'node:assert/strict';
 import { createMemoryStore } from '../../service/sa/store/memory.mjs';
 import { createProject, createUser, ownedProject } from '../../service/sa/projects.mjs';
 import { callTool } from '../../service/sa/tools.mjs';
+import { createCommitStore } from '../../service/sa/store/commit.mjs';
+
+test('listing projects in production commit mode does not hydrate their graphs', async () => {
+  const base=createMemoryStore();
+  await base.insert('sa_projects',{id:'project_shelf',owner_id:'user_owner',name:'Shelf'});
+  await base.insert('sa_nodes',{project_id:'project_shelf',id:'character_a',fields:{}});
+  const store=createCommitStore({base});
+  const listed=await callTool({store},'user_owner','story_atom_projects',{action:'list'});
+  assert.equal(listed.projects[0].project_id,'project_shelf');
+  assert.deepEqual(store.stats().loaded,[]);
+  await assert.rejects(ownedProject(store,'other','project_shelf'),/NO_SUCH_PROJECT/);
+  await store.update('sa_projects',{id:'project_shelf'},{name:'Updated'});
+  assert.equal((await callTool({store},'user_owner','story_atom_projects',{action:'list'})).projects[0].name,'Updated');
+});
 
 test('new project IDs are opaque and stable while the name-derived key remains an owner-scoped alias', async () => {
   const store = createMemoryStore();
@@ -50,6 +64,10 @@ test('a migrated existing project gains a UUID public identity while every old r
     legacy_project_id: original.legacy_id,
     name: original.name,
     cover_media_id: null,
+    // Phase 4 trust gate: every listed project carries its trust state (canonical unless flagged staging_of).
+    trust: 'canonical',
+    staging_of: null,
+    promoted_at: null,
   }, 'the list separates stable identity from the original Studio storage key');
   const openedByLegacy = await callTool({ store }, 'user_owner', 'story_atom_graph', { project_id: original.legacy_id });
   const openedByUuid = await callTool({ store }, 'user_owner', 'story_atom_graph', { project_id: original.identity_id });

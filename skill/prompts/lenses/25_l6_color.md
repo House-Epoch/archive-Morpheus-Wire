@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/skill/prompts/lenses/25-l6-color
+title: 25_l6_color
+type: note
+---
+
 # PROMPT 25 (14A) · LEVEL 6: COLOR (`color`)
 
 ## 1. ENVIRONMENT & TASK

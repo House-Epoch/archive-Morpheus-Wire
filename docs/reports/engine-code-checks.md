@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/story-atom/docs/reports/engine-code-checks
+title: engine-code-checks
+type: note
+---
+
 # Engine code checks on LLM output (L-sa-build-T1)
 
 Date: 2026-10-26
