@@ -12,6 +12,9 @@ test('native catalog exposes real schemas, scopes and conservative annotations; 
   assert.equal(prepare.annotations.readOnlyHint,false);
   assert.ok(prepare.securitySchemes[0].scopes.includes('media:write'));
   assert.ok(tools.some(t=>t.name==='request_wave_approval'));
+  assert.ok(['reserve_media_upload','finalize_media_upload'].every(n=>tools.some(t=>t.name===n)),'uploads for hosts that hold bytes');
+  assert.ok(!tools.some(t=>['select_media','refresh_media_preview'].includes(t.name)));
+  assert.ok(!Object.keys(tools.find(t=>t.name==='import_exploration_image').inputSchema.properties).includes('safety'),'safety is the Studio only');
   assert.ok(tools.every(t=>!['save_graph','graph_node','approve','approve_wave','assemble_workspace'].includes(t.name)));
   assert.ok(!nativeMediaCatalog(['projects:read','media:read']).tools.some(t=>t.name==='prepare_provider_job'));
 });
@@ -50,4 +53,19 @@ test('private native route requires service authentication and valid user; body 
   assert.equal((await post({authorization:'Bearer '+token,'x-user-id':owner},{...body,owner:'user_attacker'})).status,400);
   const r=await post({authorization:'Bearer '+token,'x-user-id':owner},body);
   assert.equal(r.status,200);assert.equal((await r.json()).contract,'morpheus.native-media/v1');
+});
+test('reserving a stored upload again answers ready with no new upload address: storage refuses one for an object it already holds',async()=>{
+  const stored=[];
+  const repo={
+    media:async(_owner,action,p)=>({media_id:'media_'+'a'.repeat(32),project_id:p.project_id,status:stored.length?'ready':'pending',mime_type:p.mime_type,size:p.size,object_path:'o/'+p.project_id}),
+    upload:async path=>{if(stored.includes(path))throw Object.assign(new Error('Upload capability unavailable'),{status:502});stored.push(path);return{path,token:'t',signedUrl:'https://storage.test/u'};},
+  };
+  const args={project_id:project,idempotency_key:'explore-media-ex_1:reserve',filename:'ex_1.png',mime_type:'image/png',size:10};
+  const first=await callNativeMedia({repo},{owner,scopes},'reserve_media_upload',args);
+  assert.equal(first.data.status,'pending');
+  assert.equal(first.data.upload.url,'https://storage.test/u');
+  const again=await callNativeMedia({repo},{owner,scopes},'reserve_media_upload',args);
+  assert.equal(again.data.status,'ready');
+  assert.equal(again.meta?.upload,undefined);
+  assert.equal(again.data.upload,undefined);
 });

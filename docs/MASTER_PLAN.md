@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/master-plan
+title: MASTER_PLAN
+type: note
+---
+
 # STORY ATOM + MORPHEUS — MASTER PLAN (markdown mirror)
 **Source of truth:** FigJam "Story House" (`BKy3xQMQcZ7bjM9f197yai`), page **"Story Atom + Morpheus Master Plan"**. This file mirrors it; the board wins on any conflict. Read sections there for full prompt texts, demos and diagrams.
 
@@ -22,7 +28,7 @@ SCHEMA TREE (+ level node kinds) · MEDIA WIRING · FRAME REVIEW WIDGET · confi
 All writes go through forms; the validator checks the DAG.
 
 ## 4. Production pipeline (Morpheus Wire)
-Open workspace (output? moments? style from library or trial) → APPROVE (required media, estimate) → GENERATE REFERENCES (cast turnaround, location 3-step, prop grid, states, style transfer) → sheet stitch → GENERATE STORYBOARDS (layout sheet → one-shot 21:9 → cut 6 → frame review → regenerate/edit) → director board (internal) → GENERATE VIDEO (Seedance) / COMIC PAGES → AUDIO (A1 song, mute, voiceover) → assembly (stitch + render) → review → savings banner → DOWNLOAD → navigator.
+Open workspace (output? moments? style from library or trial) → APPROVE (required media, estimate) → GENERATE REFERENCES (cast turnaround, location 3-step, prop grid, states, style transfer) → sheet stitch → GENERATE STORYBOARDS (layout sheet → one-shot 16:9 2×2 → cut 4 → frame review → regenerate/edit) → director board (internal) → GENERATE VIDEO (Seedance) / COMIC PAGES → AUDIO (A1 song, mute, voiceover) → assembly (stitch + render) → review → savings banner → DOWNLOAD → navigator.
 
 ## 5. Skill registry (frozen unless noted)
 1 AGENT.md · 2 EXTRACT (yellow) · 3 CLEANUP (yellow) · 3B L5 PASS (new, yellow) · 4 LIVING STAGE (yellow) · 5 REHYDRATE (yellow) · 7 EXPLORE + MEDIA STYLE TRIAL · 9 FLAG RESOLUTION · 10 FRAME EDIT · 12 GENERATE STORYBOARDS · 13 GENERATE REFERENCES · 18 VIDEO · 19 COMIC PAGES · 20 AUDIO · 24 EDITOR. Each ends with a CANONICAL line naming the forms/handoffs it uses.

@@ -115,7 +115,7 @@ test('stale_set marks links stale; keep old restores the version before a rebase
  await assert.rejects(media(db,'derive_reserve',{project_id:PROJECT,clean_media_id:t.media_id,size:12}),/media_not_ready/);
  const w=await media(db,'derive_clean_reserve',{project_id:PROJECT,of_media_id:old.media_id,filename:'tail.mp4',mime_type:'video/mp4',size:5});
  const listed=(await media(db,'list_media',{project_id:PROJECT})).media.map(x=>x.media_id);
- assert.ok(!listed.includes(t.media_id));assert.ok(!listed.includes(w.media_id));
+ assert.ok(!listed.includes(t.media_id));assert.ok(listed.includes(w.media_id),'a derived clean copy is listed');
  assert.equal((await media(db,'media_capability',{project_id:PROJECT,media_id:old.media_id})).tagged,null);
  await db.query("insert into storage.objects(bucket_id,name,metadata) values('mwcp-media',$1,'{\"size\":12,\"mimetype\":\"image/png\"}')",[t.object_path]);
  await media(db,'derive_finalize',{project_id:PROJECT,media_id:t.media_id,sha256:'a'.repeat(64)});

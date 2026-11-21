@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/deployment/readme
+title: README
+type: note
+---
+
 # Existing deployment reconciliation
 
 Fresh databases apply the normal migration chain. Existing UUID-era deployments

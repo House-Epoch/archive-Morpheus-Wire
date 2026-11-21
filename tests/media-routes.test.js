@@ -16,6 +16,7 @@ test('round 2: location step 1 is a Nano Banana 2.1 draft (1.5 credits), text on
   assert.equal(draft.fallback, null);
   assert.equal(draft.media_role, 'image_references', 'an optional image 1: the picked exploration picture');
   assert.equal(draft.tool, 'generate_image');
+  // Grounding is not a priced argument: location and prop routes get search only at the Replicate dispatch (jobs.js replicateParams).
   assert.deepEqual(providerArguments('location_draft').arguments.params, { model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
   assert.equal(priceSlot(WS, { node: 'location_bar', slot: 'location_draft' }).credits, 1.5);
 
@@ -41,7 +42,7 @@ test('source sizes per Figma: landscape views 2048x1152, icon and prop 2048x2048
   assert.equal(ROUTES.prop_grid.aspect, 'grid');
 });
 
-test('time-point frame routes take the workspace aspect; storyboard keeps its 21:9 template', () => {
+test('time-point frame routes take the workspace aspect; board frames keep their fixed 16:9 canvas', () => {
   for (const name of ['frame_edit', 'frame_regenerate']) {
     const r = ROUTES[name];
     assert.equal(r.aspect, 'workspace', name);
@@ -52,8 +53,10 @@ test('time-point frame routes take the workspace aspect; storyboard keeps its 21
     assert.deepEqual(providerArguments(name).arguments.params, { model: NANO, thinking_level: 'high', resolution: '1k' });
     assert.equal(priceSlot(WS, { node: 'time_point_0001', slot: name, time_point: 'time_point_0001' }).credits, 1.5, name);
   }
-  assert.equal(ROUTES.storyboard.aspect, undefined);
-  assert.equal(ROUTES.storyboard.args.aspect_ratio, '21:9');
+  assert.equal(ROUTES.storyboard, undefined, 'the grid route is deleted (Phase 5)');
+  assert.equal(ROUTES.board_frame.aspect, undefined);
+  assert.equal(ROUTES.board_frame.args.aspect_ratio, '16:9');
+  assert.equal(ROUTES.board_frame.size, '1376x768');
   assert.equal(ROUTES.cover_edit, undefined, 'the project cover belongs to Story Atom');
 });
 
@@ -68,19 +71,16 @@ test('one cast fills OPTION 2 exactly: A B C across, D eyes full width, E profil
   for (const p of layout) assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.width <= BOARD.cast.w && p.y + p.height <= BOARD.cast.h, p.piece);
 });
 
-test('2 to 6 cast are full sheets in a 2 × 3 grid of 738 × 415', () => {
-  const sheets = n => castSidebarLayout(n);
-  for (let n = 2; n <= 6; n++) {
-    const layout = sheets(n);
-    assert.equal(layout.length, n);
-    assert.ok(layout.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415), 'n=' + n);
+test('2 cast are stacked full sheets, 3 to 5 are column cards, 6 are a 2 × 3 grid of 738 × 415', () => {
+  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.x, p.y, p.width, p.height]), [['sheet', 173, 0, 1132, 637], ['sheet', 173, 637, 1132, 637]]);
+  for (const [n, W] of [[3, 491], [4, 367], [5, 293]]) {
+    const layout = castSidebarLayout(n);
+    assert.equal(layout.length, 7 * n);
+    assert.ok(layout.filter(p => p.piece === 'icon').every(p => p.width === W && p.height === W), 'n=' + n);
   }
-  // Cells fill left → right, top → bottom; six cast fill the whole 2 × 3 grid.
-  const six = sheets(6);
+  const six = castSidebarLayout(6);
+  assert.ok(six.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415));
   assert.deepEqual(six.map(p => [p.x, p.y]), [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]]);
-  assert.deepEqual(sheets(2).map(p => [p.x, p.y]), [[0, 11], [741, 11]]);
-  // The old stacked and column layouts are gone.
-  assert.ok(!sheets(3).some(p => p.piece !== 'sheet'));
 });
 
 test('7 to 9 cast show front and back at 234 × 416; 10 to 18 cast show front only', () => {

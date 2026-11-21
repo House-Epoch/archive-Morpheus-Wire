@@ -84,7 +84,7 @@ test('receipt and status parsing: Higgsfield job ids and jobs_wait results', () 
   const polled = pollStatuses(text({ jobs: [
     { index: 0, job_id: id, status: 'completed', results: [{ url: 'https://cdn.higgsfield.ai/a.png', thumbnail_url: 'https://cdn.higgsfield.ai/a_t.webp' }] },
     { index: 1, job_id: id2, status: 'lookup_failed', error: 'Generation not found', retryable: false }], all_terminal: true }), [id, id2]);
-  assert.deepEqual(polled, [{ job_id: id, state: 'done', urls: ['https://cdn.higgsfield.ai/a.png'] }, { job_id: id2, state: 'failed', status: 'lookup_failed' }]);
+  assert.deepEqual(polled, [{ job_id: id, state: 'done', urls: ['https://cdn.higgsfield.ai/a.png'] }, { job_id: id2, state: 'failed', status: 'lookup_failed', error: 'Generation not found' }], 'a failure keeps the provider\'s own reason');
   assert.equal(pollStatuses(text({ jobs: [{ index: 0, job_id: id, status: 'in_progress' }], all_terminal: false }), [id])[0].state, 'running');
   assert.deepEqual(pollStatuses(text({ jobs: [{ index: 0, job_id: id, status: 'completed', result_url: 'http://plain.test/a.png' }] }), [id])[0].urls, []);
   assert.throws(() => pollStatuses({ isError: true, content: [] }, [id]), /provider_poll_failed/);

@@ -22,6 +22,7 @@ export const link = {
 export const oneTarget = v => Boolean(v.node) !== Boolean(v.targets);
 
 export const schemas = {
+  delete_project_media: z.object({...project, confirm_project_id: projectId, dry_run:z.boolean().default(false)}).strict(),
   service_status: z.object({}).strict(),
   get_profile: z.object({}).strict(),
   list_media: z.object({ ...project, ...page, ...session }).strict(),

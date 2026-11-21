@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/storyhouse-contract
+title: STORYHOUSE_CONTRACT
+type: note
+---
+
 # STORYHOUSE SHARED CONTRACT — v0.2
 Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" → SHARED CONTRACT** section, the source of truth. If this file and the board disagree, the board wins. Identical copy in `morpheus-cloud-mcp/docs/`.
 
@@ -5,7 +11,7 @@ Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" 
 - **project**: container; one core, many workspaces.
 - **core**: graph + all references + all media; the only place truth lives.
 - **workspace**: ordered time point IDs + output type + media style + style ref + media pointers; scopes generate, cost, stale.
-- **time point** (`chr_NNNN`): one moment = one frame = 5 s. Roots of the DAG.
+- **time point** (`chr_NNNN`): one moment = one frame = 8 s. Roots of the DAG.
 - **board**: 6 consecutive time points. User says "storyboard"; code says `director-boards`.
 - **identity**: base look of a cast member; age variant = new identity.
 - **state**: differences only, pinned to time point IDs.
@@ -17,7 +23,7 @@ Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" 
 - **required media**: a slot the workspace needs and lacks.
 - **stale**: base changed, must rebuild · **rebase**: `rebase=true`, new base.
 - **flag**: `open | resolved | dismissed` (NO = dismissed).
-- **approval**: APPROVE button or explicit contextual saved-wave chat/voice confirmation through story_atom_approval; regenerate button gates remain.
+- **approval**: the person (APPROVE button, or present then confirm in chat/voice through story_atom_approval), or the agent's own approve when the person delegated it in chat; regenerate button gates remain.
 - **born_from[]**: a node's specific parents per the LEVEL DAG.
 
 ## 2. Ownership
@@ -42,7 +48,7 @@ Generated from the FigJam **Story House → "Story Atom + Morpheus Master Plan" 
 1. Truth only in core; workspaces never edit core truth.
 2. Every frame/clip links to its original time point (snap-back).
 3. Every failure raises a flag.
-4. Nothing paid without canonical person approval: APPROVE button or contextual saved-wave chat/voice confirmation (regenerate/editor widget gates remain).
+4. Nothing paid without the person's approval: APPROVE button, contextual saved-wave chat/voice confirmation, or the agent's own approve when the person delegated it in chat (regenerate/editor widget gates remain).
 5. Budget ceiling = hard stop + flag (from route-table estimates).
 6. Contract change = version bump + both repo copies.
 7. **Node writes are forms**: schema forms generated from this contract; flat fields, enums for kinds, one glossary line per field, one node per entry, batched; code validates and rejects mismatches; an empty optional field raises a flag, never a failed write; prompts say what to capture, not how to format.
@@ -84,4 +90,4 @@ Snapshot → `details`→`appearance` → wardrobe kind → wardrobe nodes + `wo
 
 ## Current conversation approval revision
 
-A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+The person approves a frozen saved wave by default, with the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable. If the person told you in chat that you may approve on their behalf, you may call action `approve` with delegated_in_chat:true yourself for that frozen wave; nothing about the delegation is stored, and every approval returns the price and items. The person can withdraw this any time in chat; then go back to present and confirm.

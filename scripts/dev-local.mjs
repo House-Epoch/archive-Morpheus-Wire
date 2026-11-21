@@ -18,11 +18,15 @@
 //     an OAuth grant. At start, a stored grant for the dev owner is checked (initialize + tools/list, free). Without one,
 //     the script tries HIGGSFIELD_MCP_ACCESS_TOKEN, then HIGGSFIELD_API_KEY as a bearer (Higgsfield's MCP answers 401 to
 //     the platform API key today), then, with HIGGSFIELD_API_KEY set (and DEV_HIGGSFIELD_PLATFORM not 0), the DEV-ONLY
-//     PLATFORM PATH: scripts/dev-higgsfield-platform.mjs serves Higgsfield's image tools (media_import_url, generate_image,
+//     PLATFORM PATH: scripts/dev-higgsfield-platform.mjs serves Higgsfield's tools (media_import_url, generate_image, generate_video,
 //     jobs_wait) at http://127.0.0.1:<PORT>/dev/higgsfield-platform/mcp on top of the platform REST API the Studio uses
 //     (POST marketing-studio/image/flare, GET requests/{id}/status, POST files/generate-upload-url), and Higgsfield
-//     discovery points there. Every image route runs as GPT Image 2.5 Flare on that path (DEV_HF_FLARE_QUALITY, default
-//     medium); video and audio routes are refused at prepare. The rest of the pipeline is the real one: route table,
+//     discovery points there. With REPLICATE_API_TOKEN set, every Nano Banana 2.1 image route is made on Replicate
+//     google/nano-banana-2.1 by the app itself (src/core/execution/replicate-images.js, both search groundings on), as in production;
+//     the other image routes, and nano routes without that token, run as GPT Image 2.5 Flare on that path (DEV_HF_FLARE_QUALITY,
+//     default high). Video routes (Seedance 2.5, 480p) go to POST bytedance/seedance-2.5/reference-to-video on the same platform API;
+//     Replicate is used only with DEV_VIDEO_PROVIDER=replicate (needs REPLICATE_API_TOKEN). Audio routes are refused at prepare
+//     unless OPENAI_API_KEY enables the dev voiceover. The rest of the pipeline is the real one: route table,
 //     waves, APPROVE, queue, input bridge, output vetting, dissecting and linking. A real sign-in replaces it: open
 //     http://127.0.0.1:<PORT>/dev/providers/higgsfield/connect once. Grants are sealed with a dev PROVIDER_TOKEN_KEY kept
 //     in .dev-local/provider-token.key.
@@ -100,6 +104,9 @@ if (!(await db.query("select 1 from pg_namespace where nspname='dev_local'")).ro
   await db.exec(BOOTSTRAP_SQL + 'create schema dev_local;create table dev_local.migrations(name text primary key,applied_at timestamptz not null default now());');
   log({ event: 'dev_db_created', dir: join(DIR, 'pg') });
 }
+// The media deletion guard migration attaches Story Atom's sa_project_write_guard(), which production shares from Story Atom's
+// migrations. This database has no Story Atom tables, so it is stubbed here; the local Story Atom keeps its own deletion lock.
+await db.exec('create or replace function public.sa_project_write_guard() returns trigger language plpgsql as $$ begin return new; end $$;');
 const files = (await readdir(join(ROOT, 'migrations'))).filter(f => f.endsWith('.sql')).map(f => f.slice(0, -4)).sort();
 const order = [...MIGRATIONS, ...files.filter(f => !MIGRATIONS.includes(f))];
 const applied = new Set((await db.query('select name from dev_local.migrations')).rows.map(r => r.name));
@@ -141,7 +148,9 @@ const bucketApi = {
     return { data: { path, token, signedUrl: BASE + '/dev-storage/' + encodePath(path) + '?exp=' + exp + '&token=' + token }, error: null };
   },
   createSignedUrl: async path => ({ data: { signedUrl: BASE + '/dev-storage/' + encodePath(path) }, error: null }),
-  createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: BASE + '/dev-storage/' + encodePath(path), error: null })), error: null }),
+  // Like Supabase: a path with no stored object answers with a per-row error and no URL.
+  createSignedUrls: async paths => ({ data: await Promise.all(paths.map(async path => await exists(objectFile(path))
+    ? { path, signedUrl: BASE + '/dev-storage/' + encodePath(path), error: null } : { path, signedUrl: null, error: 'Object not found' })), error: null }),
   upload: async (path, body, { contentType, upsert } = {}) => {
     try {
       if (!upsert && await exists(objectFile(path))) return { data: null, error: Object.assign(Error('The resource already exists'), { statusCode: '409' }) };
@@ -184,10 +193,13 @@ const appEnv = {
   NODE_ENV: 'development',
   PUBLIC_ORIGIN: 'https://localhost', // loadConfig accepts only https origins; nothing listens there.
   PROVIDER_TOKEN_KEY: providerTokenKey,
-  PROVIDER_DISPATCH_ENABLED: 'true',
-  QUEUE_RUNNER_ENABLED: 'true', ROUTES_NOT_READY: env.ROUTES_NOT_READY ?? '',
+  // MW_DEV_NO_DISPATCH=1 turns the queue runner and provider dispatch off (proof runs that must never submit paid work).
+  PROVIDER_DISPATCH_ENABLED: env.MW_DEV_NO_DISPATCH === '1' ? 'false' : 'true',
+  QUEUE_RUNNER_ENABLED: env.MW_DEV_NO_DISPATCH === '1' ? 'false' : 'true', ROUTES_NOT_READY: env.ROUTES_NOT_READY ?? '',
   ...(keys.service ? { SERVICE_TOKEN: keys.service } : {}),
   ...(keys.openai ? { OPENAI_API_KEY: keys.openai, ...(env.OPENAI_IMAGE_MODEL ? { OPENAI_IMAGE_MODEL: env.OPENAI_IMAGE_MODEL } : {}) } : {}),
+  // Nano Banana 2.1 image routes on Replicate (the app's own path, the same as production).
+  ...(keys.replicate ? { REPLICATE_API_TOKEN: keys.replicate } : {}),
   ...(keys.openai ? { WHISPER_URL: 'https://api.openai.com/v1/audio/transcriptions', WHISPER_API_KEY: keys.openai, WHISPER_MODEL: env.WHISPER_MODEL || 'whisper-1' } : {}),
   ...(env.FFMPEG_PATH ? { FFMPEG_PATH: env.FFMPEG_PATH } : {}),
   ...(env.FFPROBE_PATH ? { FFPROBE_PATH: env.FFPROBE_PATH } : {}),
@@ -206,7 +218,7 @@ async function readInput(url) {
   const row = (await db.query("select metadata->>'mimetype' type from storage.objects where bucket_id=$1 and name=$2", [BUCKET, path])).rows[0];
   return { bytes: await readFile(file), mime: row?.type || 'application/octet-stream' };
 }
-const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, replicateKey: keys.replicate, openaiKey: keys.openai, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
+const platform = PLATFORM ? higgsfieldPlatform({ key: keys.higgsfield, videoProvider: env.DEV_VIDEO_PROVIDER === 'replicate' ? 'replicate' : 'higgsfield', replicateKey: keys.replicate, openaiKey: keys.openai, readInput, media: fileMediaStore(join(DIR, 'higgsfield-platform-media.json')), log,
   quality: env.DEV_HF_FLARE_QUALITY || 'high', outputHostAllowed: host => hostAllowed(host, [...OUTPUT_HOSTS.higgsfield, ...extraHosts]) }) : null;
 const platformGrant = async () => PLATFORM && (await repo.provider('conn_get', { owner: DEV_USER, provider: 'higgsfield' }))?.authorization_server === PLATFORM_AS;
 // Discovery: Higgsfield resolves to the local platform adapter only while the dev owner's grant is the platform one.

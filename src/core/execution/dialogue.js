@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EXTEND_TAIL_SECONDS } from './routes.js';
 
-// Dialogue overrun recovery (docs/samo 03, 01 rule 17). 25 source words = 1 time point = 5 s is a hard rule; dialogue is
+// Dialogue overrun recovery (docs/samo 03, 01 rule 17). 25 source words = 1 time point = 8 s is a hard rule; dialogue is
 // neither pre-split nor pre-stretched. After a clip renders, code (no agent) transcribes its audio with Whisper and compares
 // it word for word with the dialogue of the clip's time points. Each time point whose dialogue is fully present is struck.
 // At the first missing or cut-off one, ONE automatic extension runs: the last seconds of the clip are the input video of a

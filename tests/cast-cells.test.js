@@ -62,7 +62,7 @@ test('cast cells: step 1 front and portrait, step 2 from them; placed in the gui
     assert.ok(got.every((v, i) => Math.abs(v - COLOR[piece][i]) <= 3), `${slot} is exactly the ${piece} picture: ${got}`);
   }
   const listed = (await s.repo.media(users[0], 'list_media', { project_id: PROJECT })).media.map(m => m.media_id);
-  assert.ok(!listed.includes(r.sheet) && !r.cells.some(c => listed.includes(c.media_id)), 'the pictures and the sheet are internal');
+  assert.ok(listed.includes(r.sheet) && r.cells.every(c => listed.includes(c.media_id)), 'the pictures and the sheet are listed like any other media');
 });
 
 test('the composed sheet keeps the guide lines between the cells', async () => {

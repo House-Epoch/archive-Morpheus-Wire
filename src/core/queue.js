@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { cancelProviderJob, collectProviderJob, executeProviderJob, readProviderJob } from './execution/jobs.js';
-import { prepareWaveItem } from './tools/execution.js';
+import { frameOneDone, prepareWaveItem } from './tools/execution.js';
+import { blockedBy, blockedSentence } from './execution/review.js';
 
 // The media job queue. Admission and the newest-request-wins rule live in SQL (mwcp_execution prepare + mwcp_usurp):
 // a newer request for the same output cancels an older one still queued; one already running finishes and its result
@@ -24,12 +26,27 @@ export async function requeueWaiting(ctx, q, { tried, now = Date.now() } = {}) {
   tried?.set(q.job_id, now);
   const old = (await readProviderJob(ctx, { project_id: q.project_id, job_id: q.job_id })).data;
   if (!old.wave_id || !old.item_key) return { skipped: 'not_a_wave_item' };
+  // A parent that failed (or that this wave never makes) never lands: the job is settled as blocked, with its reason, and waits for
+  // the review of the wave (review.js blockedBy), instead of being looked up every minute forever.
+  const blocked = await (async () => {
+    const wave = await ctx.repo.wave(ctx.owner, 'read', { project_id: q.project_id, wave_id: old.wave_id });
+    return blockedBy(ctx, q.project_id, wave, await ctx.repo.execution(ctx.owner, 'read', { project_id: q.project_id, job_id: q.job_id }));
+  })().catch(() => null);
+  // A parent no job of this wave makes may still come from another wave: only a parent that failed here settles the job as blocked.
+  if (blocked?.reason === 'parent_failed') return { blocked };
   for (const w of old.waiting_parent ?? []) {
+    // A board frame waiting for its frame 1 in the same wave: ready once frame 1's latest job is final.
+    if (w.wave_id && w.item) {
+      if (!frameOneDone(await ctx.repo.wave(ctx.owner, 'read', { project_id: q.project_id, wave_id: w.wave_id }), w.item)) return { waiting: w.step + ' of ' + w.node };
+      continue;
+    }
     const links = (await ctx.repo.media(ctx.owner, 'node_links', { project_id: q.project_id, node: w.node })).links ?? [];
     if (!links.some(l => l.slot === w.slot && !l.is_stale)) return { waiting: w.step + ' of ' + w.node };
   }
-  const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.provider,
-    idempotency_key: ('reprep_' + q.job_id).slice(0, 100) })).data;
+  // A fresh key per re-prepare attempt: the spec changes as parents land, so reusing one key across attempts is a
+  // same-key/different-spec idempotency_conflict, not a retry. The new job still supersedes by output in SQL.
+  const fresh = (await prepareWaveItem(ctx, { project_id: q.project_id, wave_id: old.wave_id, item: old.item_key, provider: old.native ? undefined : old.provider,
+    idempotency_key: ('reprep_' + q.job_id + '_' + randomUUID().slice(0, 8)).slice(0, 100) })).data;
   tried?.delete(q.job_id);
   return { replaced_by: fresh.job_id, state: fresh.state };
 }
@@ -63,7 +80,13 @@ export function queueRunner(deps) {
         catch (error) {
           if (error.message === 'parent_not_ready') {
             const r = await requeueWaiting(ctx, q, { tried }).catch(e => ({ error: e.message }));
-            if (!r.skipped) log({ event: 'queue_parent_waiting', job_id: q.job_id, ...r });
+            if (!r.skipped && !r.blocked) log({ event: 'queue_parent_waiting', job_id: q.job_id, ...r });
+            if (r.blocked && !flagged.has(q.job_id)) {
+              flagged.add(q.job_id);
+              log({ event: 'queue_parent_blocked', job_id: q.job_id, reason: r.blocked.reason, parent_job_id: r.blocked.parent_job_id ?? null });
+              await storyAtom.raiseFlag(q.owner_user_id, { project_id: q.project_id, kind: 'provider_failure', node: r.blocked.node ?? null,
+                message: 'Job ' + q.job_id + ' is blocked. ' + blockedSentence(r.blocked) + ' Review the wave (review_results) and redo both.' }).catch(() => {});
+            }
             // A re-prepare the wave refuses (the item's jobs used up, say) would otherwise retry quietly forever: flag it once (blind audit).
             if (r.error && !flagged.has(q.job_id)) {
               flagged.add(q.job_id);

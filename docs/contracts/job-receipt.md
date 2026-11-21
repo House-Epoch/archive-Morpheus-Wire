@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/job-receipt
+title: job-receipt
+type: note
+---
+
 # Job receipt, spend budgets and the job ledger
 
 Status: **v1 (approved; built in PR B)**. Kinds: `morpheus.job_receipt/v1`, `morpheus.budget/v1`. Provider tool names come from public

@@ -137,3 +137,45 @@ test('the health probe needs an authenticated ok: a 401 or 404 keeps the outage 
   assert.equal(await right.probe(), true);
   assert.equal(right.status().state, 'connected');
 });
+
+test('Story Atom outage telemetry reports only fixed endpoint, status, elapsed time and error class', async () => {
+  const logs = [];
+  let clock = 100;
+  const client = (fetchImpl, timeoutMs = 2000) => storyAtom({
+    url: 'http://story.test', serviceToken: 'x'.repeat(40), repo: {}, timeoutMs,
+    now: () => clock, fetchImpl, log: event => logs.push(event),
+  });
+  const upstream = client(async () => {
+    clock += 23;
+    return { status: 503, ok: false, json: async () => ({ error: 'private_upstream_detail', problems: ['omitted'] }) };
+  });
+  await assert.rejects(upstream.workspaceNodes(users[0], PROJECT, 'workspace_main'), /story_atom_unavailable/);
+
+  const network = client(async () => {
+    clock += 11;
+    throw Error('http://private-host/path?token=hidden');
+  });
+  await assert.rejects(network.boardInputs(users[0], { project_id: PROJECT, workspace_id: 'workspace_main', time_point: 'time_point_0001' }),
+    /story_atom_unavailable/);
+
+  const timeout = client(async (_url, { signal }) => new Promise((resolve, reject) => {
+    const failOnAbort = () => reject(signal.reason);
+    if (signal.aborted) failOnAbort();
+    else signal.addEventListener('abort', failOnAbort, { once: true });
+  }), 1);
+  await Promise.all([
+    assert.rejects(timeout.requiredMedia(users[0], PROJECT, 'workspace_main'), /story_atom_unavailable/),
+    new Promise(resolve => setTimeout(resolve, 5)), // keep the event loop alive until AbortSignal.timeout fires
+  ]);
+
+  const failures = logs.filter(event => event.event === 'story_atom_call_failed');
+  assert.deepEqual(failures.map(({ action, status, error_class }) => [action, status, error_class]), [
+    ['workspace_nodes', 503, 'upstream_5xx'],
+    ['board_inputs', null, 'network_error'],
+    ['required_media', null, 'timeout'],
+  ]);
+  assert.deepEqual(failures.map(event => Object.keys(event).sort()), Array(3).fill(['action', 'elapsed_ms', 'error_class', 'event', 'status']));
+  assert.ok(failures.every(event => Number.isFinite(event.elapsed_ms) && event.elapsed_ms >= 0));
+  assert.ok(!JSON.stringify(failures).includes('private-host'));
+  assert.ok(!JSON.stringify(failures).includes('private_upstream_detail'));
+});

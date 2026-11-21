@@ -1,3 +1,4 @@
+import { logLine } from '../log.js';
 import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import https from 'node:https';
@@ -62,7 +63,7 @@ export async function vetOutputUrl(text, { hosts, lookup = dnsLookup }) {
   if (url.protocol !== 'https:' || url.username || url.password || (url.port && url.port !== '443') || isIP(url.hostname.replace(/^\[|\]$/g, ''))
     || !hostAllowed(url.hostname.toLowerCase(), hosts)) {
     // The host only (never the signed path or query), so an operator can confirm a provider's result CDN for PROVIDER_OUTPUT_HOSTS_JSON.
-    console.log(JSON.stringify({ event: 'output_origin_refused', host: url.hostname.toLowerCase(), protocol: url.protocol }));
+    logLine({ event: 'output_origin_refused', host: url.hostname.toLowerCase(), protocol: url.protocol });
     throw fail('output_origin_not_allowed');
   }
   let addresses;

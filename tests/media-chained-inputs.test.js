@@ -23,7 +23,7 @@ function harness({ links = {}, sa = {}, states = {}, saError = null } = {}) {
   h.spec = () => h.prepared.at(-1).spec;
   h.ctx = {
     owner: OWNER, config: { executionEnabled: true },
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { h.submitted++; throw new Error('the fake provider is never called'); } }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { h.submitted++; throw new Error('the fake provider is never called'); } }) },
     repo: {
       execution: async (owner, action, p) => {
         if (action === 'read') return h.byId.get(p.job_id);
@@ -76,10 +76,11 @@ test('cast_turnaround: with no style input, image 2 is the STYLE REFERENCE read 
   assert.deepEqual(h.saCalls.at(-1), { project_id: PROJECT, workspace_id: null, node: 'character_julie' });
 });
 
-test('a cast with no style input and no STYLE REFERENCE in Story Atom is refused (style_not_confirmed) and nothing is stored', async () => {
+test('owner ruling 2026-11-11: a cast with no style input and no STYLE REFERENCE in Story Atom is prepared and warned, never refused', async () => {
   const h = harness({ sa: { style_ref: null } });
-  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_turnaround', { node: 'character_julie', graph: CAST })), err => err.message === 'style_not_confirmed');
-  assert.equal(h.byKey.size, 0);
+  const out = await prepareProviderJob(h.ctx, prep('cast_turnaround', { node: 'character_julie', graph: CAST }));
+  assert.ok(out.data.warnings.some(w => ['style_reference_missing', 'style_unanchored'].includes(w.code)), JSON.stringify(out.data.warnings));
+  assert.equal(h.byKey.size, 1);
 });
 
 test('a caller style input wins: Story Atom is not asked for the style reference', async () => {
@@ -94,7 +95,7 @@ test('location_icon: image 1 is the location\'s step 1 draft (its current link),
   const h = harness({ sa: SA_STYLE, links: { location_diner: [link('location_draft', DRAFT)] } });
   await prepareProviderJob(h.ctx, prep('location_icon', { node: 'location_diner', graph: { name: 'Diner', contents: ['booth'], lighting: 'warm amber' } }));
   assert.deepEqual(h.spec().inputs, [image(DRAFT, 'location_diner'), image(STYLE, 'media_style_0001')]);
-  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'icon', slot: 'location_icon' });
+  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'icon', slot: 'location_icon', association_meta: { made_with: 4 } });
 });
 
 test('sub-location: image 1 is its PARENT\'s step 1 draft, never its own', async () => {
@@ -144,14 +145,18 @@ test('prop_mode: a prop state is refused (prop_state_via_grid) even when confirm
   assert.equal(h.byKey.size, 0);
 });
 
-test('a state that is not confirmed, dropped or unknown to Story Atom is refused (state_not_confirmed) and nothing is stored', async () => {
-  const cases = [{ confirmed: false, dropped: false }, { confirmed: true, dropped: true }, null];
-  for (const record of cases) {
-    const h = harness({ states: { state_julie_tired: record === null ? null : { ...STATE, ...record } }, links: { character_julie: [link('cast_turnaround', SHEET)] } });
-    await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.' })),
-      err => err.message === 'state_not_confirmed' && err.status === 409, JSON.stringify(record));
-    assert.equal(h.byKey.size, 0);
+test('a state that is not confirmed or dropped is a warning (state_not_confirmed): the job goes ahead on its base image; a state Story Atom does not know with no parent is refused (state_base_unknown)', async () => {
+  for (const [i, record] of [{ confirmed: false, dropped: false }, { confirmed: true, dropped: true }].entries()) {
+    const h = harness({ states: { state_julie_tired: { ...STATE, ...record } }, links: { character_julie: [link('cast_turnaround', SHEET)] } });
+    const out = await prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.', idempotency_key: 'chain-state-warn-000' + i }));
+    assert.ok(out.data.warnings.some(w => w.code === 'state_not_confirmed'), JSON.stringify(record));
+    assert.equal(out.data.readiness.ready, false);
+    assert.deepEqual(h.spec().inputs, [image(SHEET, 'character_julie')], 'the base is the state\'s own of_node');
   }
+  const unknown = harness({ states: { state_julie_tired: null }, links: { character_julie: [link('cast_turnaround', SHEET)] } });
+  await assert.rejects(prepareProviderJob(unknown.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.' })),
+    err => err.message === 'state_base_unknown' && err.status === 409);
+  assert.equal(unknown.byKey.size, 0);
 });
 
 test('a state route with no node is refused (state_node_required); Story Atom unreachable is passed on (503)', async () => {
@@ -162,15 +167,19 @@ test('a state route with no node is refused (state_node_required); Story Atom un
   assert.equal(down.byKey.size, 0);
 });
 
-test('a state\'s media never feeds another state (state_from_state); a caller input that is not the own identity sheet is refused', async () => {
+test('a state\'s media never feeds another state: the caller input is used with a warning (state_from_state); a caller input that is not the own identity sheet is used with a warning (state_input_not_identity)', async () => {
   const h = harness({ states: { state_julie_tired: STATE }, links: { character_julie: [link('cast_turnaround', SHEET)] } });
-  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.',
-    inputs: [{ role: 'image_references', media_id: media('x'), node: 'state_julie_open' }] })), err => err.message === 'state_from_state');
-  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.',
-    inputs: [{ role: 'image_references', media_id: media('x') }] })), err => err.message === 'state_input_not_identity');
-  assert.equal(h.byKey.size, 0);
-  // The own identity sheet, given by the caller, is accepted as the input.
-  await prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.', inputs: [{ role: 'image_references', media_id: SHEET }] }));
+  const a = await prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.', idempotency_key: 'chain-steer-from-state',
+    inputs: [{ role: 'image_references', media_id: media('x'), node: 'state_julie_open' }] }));
+  assert.ok(a.data.warnings.some(w => w.code === 'state_from_state'));
+  assert.deepEqual(h.spec().inputs, [image(media('x'), 'state_julie_open')], 'the caller input is accepted as given');
+  const b = await prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.', idempotency_key: 'chain-steer-not-identity',
+    inputs: [{ role: 'image_references', media_id: media('x') }] }));
+  assert.ok(b.data.warnings.some(w => w.code === 'state_input_not_identity'));
+  // The own identity sheet, given by the caller, is accepted with no warning.
+  const c = await prepareProviderJob(h.ctx, prep('cast_state', { node: 'state_julie_tired', prompt: 'Edit image 1. Change.', idempotency_key: 'chain-steer-own-sheet', inputs: [{ role: 'image_references', media_id: SHEET }] }));
+  // cast_state is a preset route, so the caller prompt also carries the preset warnings; no state_* warning is raised.
+  assert.deepEqual(c.data.warnings.filter(w => w.code.startsWith('state_')), []);
   assert.deepEqual(h.spec().inputs, [{ role: 'image_references', media_id: SHEET }]);
 });
 

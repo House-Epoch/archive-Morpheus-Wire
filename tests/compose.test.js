@@ -5,7 +5,7 @@ import { fitText, TEXT_FLOOR } from '../src/core/compose/text.js';
 import { cellParagraphs, layoutCells, panelLayoutSheet, shotLayoutSheet, singleCellSheet, SHOT_LAYOUT } from '../src/core/compose/layout-sheet.js';
 import { TURNAROUND, STORYBOARD, dissectPropGrid, dissectStoryboard, dissectTurnaround, frameBox, propGridShape } from '../src/core/compose/dissect.js';
 import { CAST_CAP, castItems, castSheet, differenceKey, locationItems, locationSheet, priorityPack, propItems, propSheet, resolveAt, reuseFor } from '../src/core/compose/reference-sheets.js';
-import { BOARD, bandParagraphs, castSidebarLayout, composeDirectorBoard, frameRect } from '../src/core/compose/director-board.js';
+import { BOARD, bandParagraphs, bandRect, castSidebarLayout, composeDirectorBoard, frameRect } from '../src/core/compose/director-board.js';
 
 const solid = (width, height, color) => sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer();
 const size = async b => { const m = await sharp(b).metadata(); return [m.width, m.height]; };
@@ -29,11 +29,11 @@ test('text auto-fit: less text prints bigger, more text smaller, never below the
   assert.match(flood.lines.at(-1), /…$/);
 });
 
-test('shot layout sheet: 3×2 at 3024×1296, each cell only its own graph details, never source text', async () => {
-  const tps = [1, 2, 3, 4, 5, 6].map(TP);
+test('shot layout sheet: 2×2 at 2016×1134, each cell only its own graph details, never source text', async () => {
+  const tps = [1, 2, 3, 4].map(TP);
   const sheet = await shotLayoutSheet(tps);
-  assert.deepEqual(await size(sheet.bytes), [3024, 1296]);
-  assert.deepEqual(sheet.cells.map(c => [c.x, c.y, c.width, c.height]), [[0, 0, 1008, 648], [1008, 0, 1008, 648], [2016, 0, 1008, 648], [0, 648, 1008, 648], [1008, 648, 1008, 648], [2016, 648, 1008, 648]]);
+  assert.deepEqual(await size(sheet.bytes), [2016, 1134]);
+  assert.deepEqual(sheet.cells.map(c => [c.x, c.y, c.width, c.height]), [[0, 0, 1008, 567], [1008, 0, 1008, 567], [0, 567, 1008, 567], [1008, 567, 1008, 567]]);
   for (const c of sheet.cells) {
     const text = c.lines.join(' ');
     assert.match(text, /LOCATION: Diner/); assert.match(text, /CAST: Julie, Evan Mercer/);
@@ -42,8 +42,8 @@ test('shot layout sheet: 3×2 at 3024×1296, each cell only its own graph detail
   }
   assert.equal(sheet.cells[0].time_point, 'time_point_0001');
   // Fewer time points (a location change split the board): the remaining cells stay empty.
-  const four = layoutCells(tps.slice(0, 4), SHOT_LAYOUT);
-  assert.deepEqual(four.map(c => Boolean(c.lines)), [true, true, true, true, false, false]);
+  const three = layoutCells(tps.slice(0, 3), SHOT_LAYOUT);
+  assert.deepEqual(three.map(c => Boolean(c.lines)), [true, true, true, false]);
   // A sparse cell prints larger than a crowded one.
   const sparse = layoutCells([{ time_point: 'time_point_0001' }, { ...TP(2), action: 'x '.repeat(400) }], SHOT_LAYOUT);
   assert.ok(sparse[0].font_size > sparse[1].font_size);
@@ -85,33 +85,35 @@ test('prop grid: cols = ceil(√N), rows = ceil(N÷cols), nearest supported rati
   for (const [i, c] of cells.entries()) { assert.deepEqual(await size(c), [512, 512]); assert.deepEqual(await pixel(c, 256, 256), reds[i]); }
 });
 
-test('storyboard: 3024×1296 → six 1008×648 cells → trim 40 top / 41 bottom → 1008×567 → 1088×612 for the board', async () => {
+test('storyboard: 2016×1134 → four 1008×567 cells → cut inside the 3 px guide lines → 1008×567 original → 1088×612 for the board', async () => {
   const regions = [];
-  for (let i = 0; i < 6; i++) {
-    const x = (i % 3) * 1008, y = Math.floor(i / 3) * 648;
-    regions.push({ x, y, w: 1008, h: 40, color: [255, 0, 0] }, { x, y: y + 40, w: 1008, h: 567, color: [10 * (i + 1), 100, 200] }, { x, y: y + 607, w: 1008, h: 41, color: [0, 0, 255] });
+  for (let i = 0; i < 4; i++) {
+    const x = (i % 2) * 1008, y = Math.floor(i / 2) * 567, c = [10 * (i + 1), 100, 200];
+    // The guide's lines are black (3 px, inside the cell); the clear inside is the frame.
+    regions.push({ x, y, w: 1008, h: 567, color: [0, 0, 0] }, { x: x + 3, y: y + 3, w: 1002, h: 561, color: c });
   }
-  const grid = await painted(3024, 1296, regions);
-  const frames = await dissectStoryboard(grid, 6);
-  assert.equal(frames.length, 6);
+  const grid = await painted(2016, 1134, regions);
+  const frames = await dissectStoryboard(grid, 4);
+  assert.equal(frames.length, 4);
   for (const [i, f] of frames.entries()) {
     assert.deepEqual(await size(f.original), [1008, 567]);
     assert.deepEqual(await size(f.board), [1088, 612]);
-    assert.deepEqual(await pixel(f.original, 0, 0), [10 * (i + 1), 100, 200], 'no top trim line left');
-    assert.deepEqual(await pixel(f.original, 1007, 566), [10 * (i + 1), 100, 200], 'no bottom trim line left');
+    assert.deepEqual(await pixel(f.original, 0, 0), [10 * (i + 1), 100, 200], 'no guide line left at the top');
+    assert.deepEqual(await pixel(f.original, 1007, 566), [10 * (i + 1), 100, 200], 'no guide line left at the bottom');
   }
-  assert.deepEqual(frameBox(4), { x: 1011, y: 690, w: 1002, h: 564 }, 'inside the cell\'s 3 px lines, the 16:9 band centered');
-  assert.equal((await dissectStoryboard(grid, 4)).length, 4);
+  assert.deepEqual(frameBox(3), { x: 1011, y: 570, w: 1002, h: 561 }, "inside the cell's 3 px lines: the whole clear cell is the frame");
+  assert.equal((await dissectStoryboard(grid, 2)).length, 2);
+  await assert.rejects(dissectStoryboard(grid, 5), /invalid_request/);
 });
 
 test('storyboard checks: every cut frame is checked; a blank frame is marked and the other frames continue', async () => {
   const noise = (width, height) => sharp({ create: { width, height, channels: 3, noise: { type: 'gaussian', mean: 128, sigma: 50 } } }).png().toBuffer();
-  const grid = await sharp(await noise(3024, 1296)).composite([{ input: await solid(1008, 648, { r: 9, g: 9, b: 9 }), left: 1008, top: 0 }]).png().toBuffer();
-  const frames = await dissectStoryboard(grid, 6);
-  assert.equal(frames.length, 6, 'a blank frame does not stop the cut');
+  const grid = await sharp(await noise(2016, 1134)).composite([{ input: await solid(1008, 567, { r: 9, g: 9, b: 9 }), left: 1008, top: 0 }]).png().toBuffer();
+  const frames = await dissectStoryboard(grid, 4);
+  assert.equal(frames.length, 4, 'a blank frame does not stop the cut');
   assert.deepEqual(frames[1].problems, ['blank']);
   assert.equal(frames[1].ok, false);
-  for (const i of [0, 2, 3, 4, 5]) assert.deepEqual([frames[i].problems, frames[i].ok], [[], true], 'frame ' + i);
+  for (const i of [0, 2, 3]) assert.deepEqual([frames[i].problems, frames[i].ok], [[], true], 'frame ' + i);
   assert.deepEqual(await size(frames[1].original), [1008, 567], 'the marked frame is still kept as cut');
 });
 
@@ -201,41 +203,55 @@ test('director board sidebar tiers: exact pixel spec, inside the 1479×1274 cast
   const overlap = parts => parts.some((a, i) => parts.some((b, j) => j > i && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
   const one = castSidebarLayout(1);
   assert.deepEqual(one.map(p => [p.piece, p.width, p.height]), [['front', 391, 696], ['back', 391, 696], ['icon', 695, 695], ['eyes', 1479, 386], ['strip_1', 490, 190], ['strip_2', 490, 190], ['strip_3', 490, 190]]);
-  // 2–6 cast: full sheets in a 2 × 3 grid of 738 × 415, filled left → right, top → bottom.
-  const GRID = [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]];
-  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.width, p.height]), [['sheet', 738, 415], ['sheet', 738, 415]]);
-  for (const n of [2, 3, 4, 5, 6]) {
-    const parts = castSidebarLayout(n);
-    assert.equal(new Set(parts.map(p => p.cast)).size, n);
-    assert.ok(parts.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415), 'tier ' + n);
-    assert.deepEqual(parts.map(p => [p.x, p.y]), GRID.slice(0, n), 'grid tier ' + n);
+  assert.deepEqual(castSidebarLayout(2).map(p => [p.piece, p.x, p.y, p.width, p.height]), [['sheet', 173, 0, 1132, 637], ['sheet', 173, 637, 1132, 637]]);
+  for (const [n, W] of [[3, 491], [4, 367], [5, 293]]) {
+    const parts = castSidebarLayout(n), fw = Math.floor((W - 3) / 2);
+    assert.equal(parts.length, 7 * n); assert.equal(new Set(parts.map(p => p.cast)).size, n);
+    const card = parts.filter(p => p.cast === 0), by = Object.fromEntries(card.map(p => [p.piece, p]));
+    assert.deepEqual([by.front.width, by.front.height, by.back.width], [fw, Math.round(fw * 16 / 9), fw]);
+    assert.deepEqual([by.icon.width, by.icon.height, by.eyes.width, by.eyes.height], [W, W, W, Math.round(W * 386 / 1479)]);
+    const sw = Math.floor((W - 6) / 3);
+    assert.deepEqual([by.strip_1.width, by.strip_1.height, by.strip_3.width], [sw, Math.round(sw * 0.75), sw]);
+    assert.equal(new Set(parts.map(p => p.y)).size, new Set(card.map(p => p.y)).size, 'same y for all columns');
+    assert.ok(inArea(parts), 'card fits ' + n);
+    assert.ok(parts.filter(p => p.piece === 'icon').every((p, i) => p.x === parts.find(q => q.piece === 'icon').x + i * (W + 3)), '3 px column gaps');
   }
+  const GRID = [[0, 11], [741, 11], [0, 429], [741, 429], [0, 847], [741, 847]];
+  const six = castSidebarLayout(6);
+  assert.ok(six.every(p => p.piece === 'sheet' && p.width === 738 && p.height === 415));
+  assert.deepEqual(six.map(p => [p.x, p.y]), GRID);
   const nine = castSidebarLayout(9);
   assert.equal(nine.length, 18); assert.ok(nine.every(p => p.width === 234 && p.height === 416));
   assert.deepEqual(nine.slice(0, 2).map(p => [p.cast, p.piece]), [[0, 'front'], [0, 'back']]);
   assert.equal(nine[1].x - nine[0].x, 237, '3 px gaps');
   assert.deepEqual(castSidebarLayout(12).map(p => p.piece), Array(12).fill('front'));
   assert.equal(castSidebarLayout(25).length, 18);
-  for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 10, 18]) { const p = castSidebarLayout(n); assert.ok(inArea(p), 'tier ' + n); assert.ok(!overlap(p), 'overlap tier ' + n); }
+  assert.equal(castSidebarLayout(19).length, 18);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 9, 10, 18, 19]) { const p = castSidebarLayout(n); assert.ok(inArea(p), 'tier ' + n); assert.ok(!overlap(p), 'overlap tier ' + n); }
   // Frames and bands, and the sidebar, on the 5040×2160 canvas.
-  assert.deepEqual([0, 1, 2, 3, 4, 5].map(i => [frameRect(i).x, frameRect(i).y]), [[56, 56], [1200, 56], [2344, 56], [56, 1108], [1200, 1108], [2344, 1108]]);
-  assert.ok(frameRect(5).y + 612 + BOARD.band <= 2160);
-  assert.ok(frameRect(2).x + 1088 < BOARD.sidebar.x);
+  assert.deepEqual([0, 1, 2, 3].map(i => [frameRect(i).x, frameRect(i).y]), [[188, 32], [1788, 32], [188, 1096], [1788, 1096]]);
+  assert.deepEqual(frameRect(3), { x: 1788, y: 1096, width: 1568, height: 882 });
+  assert.deepEqual(bandRect(3), { x: 1788, y: 1978, width: 1568, height: 150 });
+  assert.equal(32 + 882 + 150 + 32, 1096); assert.equal(bandRect(3).y + bandRect(3).height, 2128, '32 px bottom margin');
+  assert.equal(2160 - 2128, 32); assert.equal(188, (3544 - (2 * 1568 + 32)) / 2); assert.equal(1788 - (188 + 1568), 32);
+  assert.ok(frameRect(1).x + 1568 < BOARD.sidebar.x);
+  assert.equal(BOARD.band_text_max, 28);
   assert.equal(BOARD.sidebar.x + BOARD.sidebar.w, 5023);
   assert.ok(BOARD.location.y + BOARD.location.h <= 2160 && BOARD.cast.y + BOARD.cast.h < BOARD.location.y);
   assert.deepEqual(bandParagraphs(TP(1)), ['Julie slides the locket across the counter.', 'JULIE: "Keep it."', 'VERBATIM SOURCE TEXT 1']);
 });
 
 test('director board composed at 5040×2160: frames in place, cast sidebar, location top-down', async () => {
-  const frames = await Promise.all([1, 2, 3, 4, 5, 6].map(async n => ({ ...TP(n), image: await solid(1008, 567, { r: 20 * n, g: 0, b: 90 }) })));
+  const frames = await Promise.all([1, 2, 3, 4].map(async n => ({ ...TP(n), image: await solid(1008, 567, { r: 20 * n, g: 0, b: 90 }) })));
   const julie = { node: 'character_julie', images: { front: await solid(648, 1152, '#0f0'), back: await solid(648, 1152, '#0a0'), icon: await solid(752, 752, '#00f'), eyes: await solid(752, 197, '#ff0'), strip: await solid(752, 197, '#0ff') } };
   const board = await composeDirectorBoard({ frames, cast: [julie], location: await solid(2048, 1152, '#f0f') });
-  assert.deepEqual(await size(board.bytes), [5040, 2160]);
-  for (const i of [0, 4]) { const r = frameRect(i); assert.deepEqual(await pixel(board.bytes, r.x + 600, r.y + 300), [20 * (i + 1), 0, 90]); }
+  assert.deepEqual(await size(board.bytes), [5040, 2160]); assert.equal(board.frames, 4);
+  for (const i of [0, 3]) { const r = frameRect(i); assert.deepEqual(await pixel(board.bytes, r.x + 600, r.y + 300), [20 * (i + 1), 0, 90]); }
   assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 100, BOARD.cast.y + 300), [0, 255, 0], 'A front');
   assert.deepEqual(await pixel(board.bytes, BOARD.cast.x + 1000, BOARD.cast.y + 300), [0, 0, 255], 'C icon');
   assert.deepEqual(await pixel(board.bytes, BOARD.location.x + 700, BOARD.location.y + 400), [255, 0, 255], 'location top-down');
   await assert.rejects(composeDirectorBoard({ frames: [] }), /invalid_board/);
+  await assert.rejects(composeDirectorBoard({ frames: [1, 2, 3, 4, 5, 6, 7].map(TP) }), /invalid_board/, 'at most 6 frames');
 });
 
 test('the cell guide holds each cell number and its verbatim source text', async () => {
@@ -272,4 +288,15 @@ test('location sheet maximizes top-down width to fill remaining space when place
     ],
     'cast items interleave by piece rank so all cast fronts/backs stay together on the top row'
   );
+});
+
+test('the text band drops source that only repeats the action', () => {
+  assert.deepEqual(bandParagraphs({ action: 'Ada claims the corners, presses her positions and talks.', verbatim: 'He claims the corners, presses her positions and talks.', dialogue: [] }), ['Ada claims the corners, presses her positions and talks.']);
+  assert.deepEqual(bandParagraphs({ action: 'Ada waits.', verbatim: 'The rain has not stopped since morning.', dialogue: [] }), ['Ada waits.', 'The rain has not stopped since morning.']);
+});
+
+test('the text band does not repeat a spoken line in the source under it', () => {
+  const band = bandParagraphs({ action: 'Ada warns Bo.', verbatim: '"Stand back," Ada said. The rain did not stop.', dialogue: [{ speaker: 'Ada', line: 'Stand back,' }] });
+  assert.equal(band.filter(p => p.includes('Stand back')).length, 1);
+  assert.ok(band.some(p => p.includes('The rain did not stop')));
 });

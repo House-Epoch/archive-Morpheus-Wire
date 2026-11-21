@@ -25,7 +25,7 @@ async function wired(t, { transcripts = [] } = {}) {
   const heard = [...transcripts], trimmed = [];
   const tokenKey = randomBytes(32).toString('base64');
   const s = await stack({
-    env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token, PROVIDER_TOKEN_KEY: tokenKey, PROVIDER_DISPATCH_ENABLED: 'true' },
+    env: { SA_INTERNAL_URL: sa.url, SERVICE_TOKEN: sa.token, PROVIDER_TOKEN_KEY: tokenKey, PROVIDER_DISPATCH_ENABLED: 'true', AUTO_CLIP_EXTENSION: 'true' },
     discover: async () => ({ resource: remote.url }),
     fetchOutput: async (provider, url, o) => { const bytes = o.expectedKind === 'video' ? mp4() : png(); return { bytes, ...verifyOutput(bytes, null, o.expectedKind), source_host: new URL(url).hostname }; },
     storyAtom: repo => storyAtom({ url: sa.url, serviceToken: sa.token, repo, now: () => clock.now }),
@@ -141,7 +141,7 @@ test('Whisper check: a clip whose dialogue is cut off gets ONE automatic extensi
   const extension = await read(ext.job_id);
   assert.deepEqual([extension.spec.route, extension.wave_id, extension.output_key], ['clip_extend', null, WS + ':board_0001_clip:extension']);
   assert.equal(extension.spec.arguments.params.prompt, 'Finish scene dialogue. At the station. JULIE: red coat');
-  assert.deepEqual([extension.spec.arguments.params.mode, extension.spec.arguments.params.resolution, extension.spec.arguments.params.generate_audio], ['video_edit', '480p', true]);
+  assert.deepEqual([extension.spec.arguments.params.mode, extension.spec.arguments.params.resolution, extension.spec.arguments.params.generate_audio], ['video_edit', '720p', true]);
   assert.deepEqual(extension.spec.inputs.map(i => i.role), ['video_references']);
   assert.deepEqual(extension.spec.dialogue.map(d => d.time_point), ['time_point_0002']);
   // Covered by the clip's approval: admitted without a new one.

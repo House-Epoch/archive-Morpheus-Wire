@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/vault-skeleton
+title: vault-skeleton
+type: note
+---
+
 # Vault skeleton
 
 Status: **v0.7**. Kind map for `graph_skeleton = vault-v1`. Leftover projects stay `v1.5`.
@@ -75,4 +81,3 @@ The six levels are an extraction and contextual organization scheme, **not** six
 **Acceptance query:** Given a Time point, retrieve all cast present, their speech, and their actions from stored links. Given a Cast member, retrieve their participation, dialogue and movement at Time points. Distinguish absent data from unknown/incomplete data. The read projection is deterministic and non-authoring. Period queries resolve ordered contained points without assuming a single linear clock.
 
 **Implementation status:** This is the agreed contract. The existing `vault_at_time` spine projection covers some point reads. Actor/time write constraints, story-order-aware indexing, full time-period queries, bidirectional coverage, and source-coverage audits still require runtime tests and, where missing, implementation before release readiness is claimed.
-

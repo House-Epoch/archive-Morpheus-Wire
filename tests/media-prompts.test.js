@@ -24,10 +24,11 @@ test('location step 2 without contents keeps the rest of the sentence, lighting 
     'The reference image is a top-down floor plan of ALLEY. Render a perspective view at eye level inside this exact space, matching the floor plan\'s layout and object placement. Crisp detail, rich real textures, dusk light, no people, no text.');
 });
 
-test('location step 2 refuses a missing lighting (preset_field_missing), never drops the fragment or invents one',()=>{
+test('location step 2 with no lighting drops the fragment and invents none (owner ruling 2026-11-11: a descriptive field never blocks)',()=>{
   for (const lighting of [undefined, null, '', '   ']) {
-    assert.throws(() => P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting}),
-      err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting', String(lighting));
+    const out = P.locationPerspectivePrompt({name:'ALLEY', contents:[], lighting});
+    assert.match(out, /Crisp detail, rich real textures, no people, no text\./, String(lighting));
+    assert.ok(!/undefined|null/.test(out));
   }
 });
 
@@ -109,19 +110,26 @@ test('prop state grid with an odd cell count adds white padding and says so; no 
 });
 
 // CAST STEP 1 (Story House 420:2381), verbatim: the sentences are the spec's, the [FIELDS] are filled, one spec line per line.
-const CAST_HEAD = 'Edit image, maintain guided cells, paint ONE character, EVAN MERCER, into the labeled cells of image 1, each cell filled edge to edge.';
+const CAST_HEAD = 'Image 1 is the template: follow its lines and panel borders exactly; do not move, redraw, add or change any line or border. Replace the grey mannequin in every panel with ONE character, EVAN MERCER, in exactly the same pose, framing, crop and scale as the mannequin in that panel, each panel filled edge to edge.';
+const CAST_PANELS = [
+  "Panel A (left): full-body FRONT view, the whole figure from head to feet, in the mannequin's pose and scale.",
+  'Panel B (middle): full-body BACK view, the same pose and scale as A.',
+  "Panel C (right, large): three-quarter bust icon, head and shoulders, in the mannequin's angle and framing.",
+  "Panel D (top-right strip): close-up of both eyes, framed as the mannequin's eyes.",
+  'Bottom-right strip: E1 left profile of the head, E2 right profile of the head (the mirror of E1), E3 back of the head.'];
 const CAST_CELLS = [
   'Cell A (left): full-body FRONT view, standing, neutral pose, arms relaxed, head to feet inside the cell.',
   'Cell B (middle): full-body BACK view, same pose and same scale as A.',
-  'Cell C (right, large): three-quarter face portrait, head and shoulders, on pure white.',
+  'Cell C (right, large): three-quarter face portrait, head and shoulders.',
   'Cell D (top-right strip): close-up of both eyes.',
   'Bottom-right strip: E1 left profile of the head, E2 right profile of the head, E3 back of the head.'];
-const CAST_TAIL = 'Same person, same face, same proportions and same wardrobe in every cell. Cells A, B, D and E on a soft white-to-grey gradient; cell C on pure white. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.';
+const CAST_TAIL = "Same person, same face, same proportions and same wardrobe in every cell. Keep each panel's plain studio background. Even neutral studio light. No text, labels, numbers, borders or watermarks inside the cells.";
+const CAST_PRINTS = 'Any print on clothing is invented: never a real band, brand or logo.';
 const castFields = { style_line: 'Graphic noir, muted teal.', name: 'EVAN MERCER', appearance: 'mid-40s, short dark hair', age: '45', wardrobe: 'grey suit' };
 
 test('cast turnaround is the verbatim CAST STEP 1 prompt with the graph fields filled (no mark, no photo)',()=>{
-  assert.equal(P.castTurnaroundPrompt(castFields), [CAST_HEAD, 'Character: mid-40s, short dark hair. Age 45. Wearing grey suit.', ...CAST_CELLS, CAST_TAIL,
-    'Match the art style, palette and rendering of image 2 exactly. Graphic noir, muted teal.'].join('\n'));
+  assert.equal(P.castTurnaroundPrompt(castFields), [CAST_HEAD, 'Character: mid-40s, short dark hair. Age 45. Wearing grey suit.', ...CAST_PANELS, CAST_TAIL, CAST_PRINTS,
+    'Match the art style, palette and rendering of image 2 exactly, never a face, body or person from it. Graphic noir, muted teal.'].join('\n'));
 });
 
 test('cast turnaround: the mark sentence appears only when there is a notable mark, in the strip position',()=>{
@@ -132,26 +140,48 @@ test('cast turnaround: the mark sentence appears only when there is a notable ma
   assert.ok(!P.castTurnaroundPrompt(castFields).includes('Replace the bottom-right strip'));
 });
 
-test('cast turnaround: the photo line is added only with image 3, straight after the character line',()=>{
+test('cast turnaround with a portrait: edit the template with the person from image 1, the portrait overriding the words',()=>{
   const s = P.castTurnaroundPrompt({ ...castFields, photo: true }).split('\n');
-  assert.equal(s[2], 'Match the person in image 3 exactly.');
-  assert.ok(s[1].startsWith('Character: '));
-  assert.ok(!P.castTurnaroundPrompt(castFields).includes('image 3'));
+  assert.ok(s[0].startsWith('Edit image 2. Image 2 is a character reference sheet template:'));
+  assert.ok(s[0].includes('Replace the grey mannequin in every panel with the person from image 1,'));
+  assert.ok(s[1].startsWith('Image 1 is the identity reference: one real, specific person.'));
+  assert.ok(s[1].includes('image 1 overrides any written description'));
+  assert.ok(s[1].includes('Do not beautify, slim, age, de-age, average or genericise the face'));
+  assert.equal(s[2], 'Match their build and weight as seen in image 1: do not make them leaner, taller, more muscular or more polished than they are.');
+  assert.equal(s[3], 'Wearing grey suit.');
+  assert.ok(s.includes(CAST_PRINTS));
+  assert.equal(s.at(-1), 'Take only the colour palette and rendering from image 3, never a face, body or person. Graphic noir, muted teal.');
+  assert.ok(!s.join(' ').includes('mid-40s'), 'no written look competes with the portrait');
 });
 
-test('board edit prompt numbers each scene as pure action with no dialogue or text allowed',()=>{
+test('cast turnaround with a portrait keeps the panels and the mark',()=>{
+  const s = P.castTurnaroundPrompt({ ...castFields, photo: true, mark: 'scar across left eyebrow' });
+  for (const panel of CAST_PANELS) assert.ok(s.includes(panel));
+  assert.ok(s.includes('Replace the bottom-right strip with one close-up of scar across left eyebrow.'));
+});
+
+test('cast turnaround without a portrait keeps its words and names no identity image',()=>{
+  const s = P.castTurnaroundPrompt(castFields);
+  assert.ok(s.startsWith('Image 1 is the template:'));
+  assert.ok(s.includes('Character: mid-40s, short dark hair.'));
+  assert.ok(!s.includes('identity reference'));
+});
+
+test('board edit prompt pins each scene to its 2x2 quadrant with blank pure-white unused cells and 90% safe margin',()=>{
   assert.equal(P.boardEditPrompt({frames:[
     {shot:'wide', action:'Evan slides the glass down the bar top', speaker:'EVAN', line:'Sit down.'},
     {shot:'close', action:'Mara looks at the door', speaker:'', line:''},
   ]}),
-    'Edit image, maintain guided cells, paint all 2 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1 (wide): Evan slides the glass down the bar top. Scene 2 (close): Mara looks at the door. ' + P.BOARD_TAIL);
+    'Edit image, maintain guided cells, paint all 2 scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order. Scene 1 — Cell 1 (top-left) (wide): Evan slides the glass down the bar top. Scene 2 — Cell 2 (top-right) (close): Mara looks at the door. Leave Cell 3 (bottom-left), Cell 4 (bottom-right) of the 2×2 grid completely blank pure white; never stretch 2 scenes across the full canvas or into a 1×2 layout. ' + P.BOARD_TAIL);
 });
 
-test('board edit prompt accepts 1 to 6 frames and rejects 0 or 7',()=>{
+test('board edit prompt accepts 1 to 4 frames and rejects 0 or 5',()=>{
   const f = {action:'a'};
-  for (let n = 1; n <= 6; n++) assert.ok(P.boardEditPrompt({frames:Array(n).fill(f)}).includes(`paint all ${n} scenes`));
+  for (let n = 1; n <= 4; n++) assert.ok(P.boardEditPrompt({frames:Array(n).fill(f)}).includes(`paint all ${n} scenes`));
+  assert.ok(!P.boardEditPrompt({frames:Array(4).fill(f)}).includes('completely blank pure white'), '4 frames leave no unused cells');
+  assert.ok(P.BOARD_TAIL.includes('90% safe margin'));
   assert.throws(()=>P.boardEditPrompt({frames:[]}), /board_frames_out_of_range/);
-  assert.throws(()=>P.boardEditPrompt({frames:Array(7).fill(f)}), /board_frames_out_of_range/);
+  assert.throws(()=>P.boardEditPrompt({frames:Array(5).fill(f)}), /board_frames_out_of_range/);
 });
 
 test('board input order is the cell guide, location, cast, props, with the style as text',()=>{

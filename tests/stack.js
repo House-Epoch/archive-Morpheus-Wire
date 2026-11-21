@@ -44,6 +44,9 @@ export function makeRepo(db, { auth, storage } = {}) {
         : { data: { user: null }, error: Error('fixture identity denied') }),
     },
     from: table => {
+      // The account's provider selection (sa_users, studio_prefs) lives in tables this media-only database does not have: answered as
+      // PostgREST answers a missing relation, so a job with no provider named runs on the Wallet (tests/account-provider.test.js covers the read).
+      if (['sa_users', 'studio_prefs'].includes(table)) { const absent = { select: () => absent, eq: () => absent, limit: async () => ({ data: null, error: { code: 'PGRST205', message: 'relation not found' } }) }; return absent; }
       if (!['mwcp_media', 'beta_terms_acceptances'].includes(table)) throw Error('Unexpected test relation');
       const filters = [];
       const builder = {
@@ -60,7 +63,11 @@ export function makeRepo(db, { auth, storage } = {}) {
       from: () => ({
         createSignedUploadUrl: async path => ({ data: { token: 'upload-token', signedUrl: signed('upload/' + path) }, error: null }),
         createSignedUrl: async path => ({ data: { signedUrl: signed(path) }, error: null }),
-        createSignedUrls: async paths => ({ data: paths.map(path => ({ path, signedUrl: signed(path) })), error: null }),
+        // Like Supabase: a path with no stored object answers with a per-row error and no URL.
+        createSignedUrls: async paths => {
+          const stored = new Set((await db.query("select name from storage.objects where bucket_id='mwcp-media' and name=any($1)", [paths])).rows.map(r => r.name));
+          return { data: paths.map(path => stored.has(path) ? { path, signedUrl: signed(path), error: null } : { path, signedUrl: null, error: 'Object not found' }), error: null };
+        },
         // Supabase records size and mimetype in the object metadata, which finalize checks.
         upload: async (path, body, { contentType, upsert }) => {
           if (upsert) await db.query("delete from storage.objects where bucket_id='mwcp-media' and name=$1", [path]);
@@ -80,7 +87,7 @@ export function makeRepo(db, { auth, storage } = {}) {
 
 export const sdkService = { role: 'sdk', name: 'morpheus-cloud-sdk', version: 'test', defaultOrigin: 'https://plugin.test', redirectPolicy: 'allowlist', ui: '<!doctype html><title>workspace</title>' };
 
-export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, waveFor } = {}) {
+export async function stack({ service = mcpService, env = {}, discover, fetchOutput, storyAtom, transcribe, trimTail, runFfmpeg, replicate, videoPrompter = null, higgsfield, waveFor } = {}) {
   const db = await fixture();
   const token = nonce();
   await db.query("update public.mwcp_tokens set hash=$1 where hash='token0'", [hash(token)]);
@@ -88,7 +95,7 @@ export async function stack({ service = mcpService, env = {}, discover, fetchOut
   const base = makeRepo(db);
   // waveFor(wave) wraps the wave gateway for one test (the app copies the repo, so the wrap must be made here).
   const repo = waveFor ? { ...base, wave: waveFor(base.wave) } : base;
-  const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail, runFfmpeg });
+  const app = createApp({ env: environment, service, repo, discover, fetchOutput, storyAtom: storyAtom?.(repo), transcribe, trimTail, runFfmpeg, replicate, videoPrompter, higgsfield });
   const server = app.listen(0, '127.0.0.1');
   await new Promise(r => server.on('listening', r));
   const url = 'http://127.0.0.1:' + server.address().port;

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/09-repo-ownership
+title: 09-repo-ownership
+type: note
+---
+
 > DECIDED WITH NIK (ownership seams): Story Atom owns projects and users. Morpheus Wire keys everything off Story Atom's project ids (sa_* tables are NOT keyed to mwcp_projects; invert any such reference). Widgets call Story Atom only; Story Atom hands media jobs to Morpheus Wire over the private service token. Morpheus never invents or renames ids.
 
 # 09 · REPO OWNERSHIP

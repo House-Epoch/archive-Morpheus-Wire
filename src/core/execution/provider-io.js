@@ -13,7 +13,9 @@
 // stored in the private mwcp-media bucket and finalized with provenance and the job's frozen association.
 
 import { validateProviderArguments } from './provider-session.js';
-import { generationCopy, tagLinkFor } from "./links.js";
+import { generationCopy, nodeRequired, notLinked, tagLinkFor } from "./links.js";
+// A link handed to a provider is fetched during the same call: it stays short, unlike the owner's links.
+const PROVIDER_LINK_TTL_SECONDS = 300;
 
 const fail = (message, status = 502) => Object.assign(Error(message), { status });
 
@@ -40,7 +42,7 @@ export function payloadOf(result) {
 // ---------------------------------------------------------------- inputs
 export const mediasField = promptField => [...promptField.split('.').slice(0, -1), 'medias'].join('.');
 
-function importedId(result) {
+export function importedId(result) {
   if (!result || result.isError) throw fail('provider_import_failed');
   const p = payloadOf(result);
   const id = [p?.media_id, p?.media?.id, p?.id].find(v => typeof v === 'string' && ID.test(v));
@@ -52,52 +54,59 @@ function importedId(result) {
 // copy of it, which is untagged. Its name-tagged copy is stamped now under the node the input names, stored as a short-
 // lived object for this job only, imported, and removed. It is never a media row.
 // Binds every frozen input of an approved job to a provider value and returns the bindings, in input order.
-export async function bridgeInputs(ctx, session, tools, job, execute) {
+// upload(url) -> value replaces the provider's import tool (a Replicate job: the bytes go to Replicate's file store, replicate-images.js);
+// then no input is bound to a provider job id, which only the provider that made it can read.
+// A native Higgsfield job (server key) keeps its imported inputs in the adapter's memory, so they are imported anew at every dispatch
+// (fresh) and never taken from a job id of another account.
+export async function bridgeInputs(ctx, session, tools, job, execute, { upload = null } = {}) {
   const inputs = job.spec.inputs || [];
   if (!inputs.length) return [];
-  if ((job.inputs_bound || []).length === inputs.length) return job.inputs_bound;
+  const fresh = Boolean(job.spec.native) && !upload;
+  if (!fresh && (job.inputs_bound || []).length === inputs.length) return job.inputs_bound;
   const io = ioFor(job.spec.provider);
   const importTool = () => {
     const tool = tools.find(t => t.name === io.importTool);
     if (!tool) throw fail('provider_tool_not_found', 404);
     return tool;
   };
+  const importValue = async args => {
+    if (upload) return upload(args.url);
+    validateProviderArguments(importTool(), args);
+    return importedId(await session.call(io.importTool, args));
+  };
   const bindings = [];
   for (const [ordinal, input] of inputs.entries()) {
-    const known = (job.inputs_bound || []).find(b => b.ordinal === ordinal);
+    const known = fresh ? null : (job.inputs_bound || []).find(b => b.ordinal === ordinal);
     if (known) { bindings.push(known); continue; }
     const asset = await ctx.repo.media(ctx.owner, 'media_capability', { project_id: job.project_id, media_id: input.media_id });
     if (asset.status !== 'ready') throw fail('media_not_ready', 409);
-    const tag = asset.variant === 'clean' && asset.needs_tag ? await tagLinkFor(ctx, job.project_id, input.node, input.media_id) : null;
-    if (asset.variant === 'clean' && asset.needs_tag && !tag) throw fail(input.node ? 'input_node_not_linked' : 'input_node_required', 409);
+    const tag = asset.variant === 'clean' && asset.needs_tag ? await tagLinkFor(ctx, job.project_id, input.node, input.media_id, { also: job.workspace_id ? [job.workspace_id] : [] }) : null;
+    if (asset.variant === 'clean' && asset.needs_tag && !tag) {
+      if (input.node) throw notLinked(ctx, { node: input.node, role: input.role, media_id: input.media_id });
+      throw nodeRequired(ctx, { role: input.role, media_id: input.media_id });
+    }
     if (tag) {
-      const copy = await generationCopy(ctx, job.project_id, input.media_id, { role: tag.role, node: input.node, label: tag.label ?? undefined });
+      const copy = await generationCopy(ctx, job.project_id, input.media_id, { role: tag.role, node: tag.node ?? input.node, label: tag.label ?? undefined });
       const path = `${job.project_id}/${input.media_id}/gen-${job.job_id}-${ordinal}.png`;
       await ctx.repo.store(path, copy.bytes, copy.mime_type);
       let value;
       try {
-        const args = { url: await ctx.repo.preview(path), type: kindOf(copy.mime_type) };
-        validateProviderArguments(importTool(), args);
-        value = importedId(await session.call(io.importTool, args));
+        value = await importValue({ url: await ctx.repo.preview(path, PROVIDER_LINK_TTL_SECONDS), type: kindOf(copy.mime_type) });
       } finally { await removeCopy(ctx, job, path, input); }
       bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
       continue;
     }
     // Made by a recorded job on this provider: the provider already holds it under that job id.
-    if (asset.provider === job.spec.provider && asset.provider_job_id && UUID.test(asset.provider_job_id)) {
+    if (!upload && !job.spec.native && asset.provider === job.spec.provider && asset.provider_job_id && UUID.test(asset.provider_job_id)) {
       bindings.push({ role: input.role, media_id: input.media_id, value: asset.provider_job_id, source: 'provider_job' });
       continue;
     }
-    const tool = importTool();
     // Signed for five minutes and imported at once: the provider fetches it during this call.
-    const url = await ctx.repo.preview(asset.object_path);
-    const args = { url, type: kindOf(asset.mime_type) };
-    validateProviderArguments(tool, args);
-    const value = importedId(await session.call(io.importTool, args));
+    const value = await importValue({ url: await ctx.repo.preview(asset.object_path, PROVIDER_LINK_TTL_SECONDS), type: kindOf(asset.mime_type) });
     bindings.push({ role: input.role, media_id: input.media_id, value, source: 'imported' });
   }
   const bound = await execute(ctx, 'bind_inputs', { project_id: job.project_id, job_id: job.job_id, bindings });
-  return bound.inputs_bound;
+  return fresh ? bindings : bound.inputs_bound;
 }
 
 // The short-lived generation copy is deleted once the provider has taken it. A failed delete is flagged, never a failed job.
@@ -164,7 +173,11 @@ export function pollStatuses(result, ids) {
     const e = p.jobs.find(x => x?.job_id === job_id) || p.jobs.find(x => x?.index === index);
     const status = String(e?.status || '').toLowerCase();
     if (DONE.has(status)) return { job_id, state: 'done', urls: resultUrls(e) };
-    if (FAILED.has(status)) return { job_id, state: 'failed', status };
+    // The provider's own reason, when its status entry carries one: it reaches the job view and the flag (jobs.js providerErrorOf).
+    if (FAILED.has(status)) {
+      const why = [e?.error, e?.error_message, e?.message, e?.reason, e?.detail].find(v => typeof v === 'string' && v.trim());
+      return { job_id, state: 'failed', status, ...(why ? { error: why.trim().slice(0, 300) } : {}) };
+    }
     return { job_id, state: 'running', status: status || 'unknown' };
   });
 }

@@ -26,9 +26,12 @@ test('the Studio is matched by its exact client name and lands as a chat surface
 });
 
 test('other hosts get no allow list, and the generic client gets none', () => {
-  for (const host of HOSTS.filter(h => h.id !== 'studio')) assert.equal(host.allow, undefined, host.id);
+  for (const host of HOSTS.filter(h => !['studio', 'claude', 'chatgpt'].includes(h.id))) assert.equal(host.allow, undefined, host.id);
+  // Claude and ChatGPT hold bytes themselves: the two upload tools by name, nothing else app-only.
+  for (const id of ['claude', 'chatgpt']) assert.deepEqual(HOSTS.find(h => h.id === id).allow, UPLOADS, id);
   assert.deepEqual(negotiate({ clientInfo: { name: 'some-agent' }, service: mcpService }).allow_tools, []);
-  assert.deepEqual(negotiate({ clientInfo: { name: 'openai-mcp' }, service: mcpService }).allow_tools, []);
+  assert.deepEqual(negotiate({ clientInfo: { name: 'openai-mcp' }, service: mcpService }).allow_tools, UPLOADS);
+  assert.deepEqual(negotiate({ clientInfo: { name: 'claude' }, service: mcpService }).allow_tools, UPLOADS);
   assert.deepEqual(negotiate({ hint: 'grok', service: mcpService }).allow_tools, []);
 });
 
@@ -104,5 +107,28 @@ test('over HTTP a generic client is still refused the upload tools', async () =>
     const r = await s.call('reserve_media_upload', { project_id: PROJECT, idempotency_key: 'generic-reserve-0001', filename: 'a.png', mime_type: 'image/png', size: 4 });
     assert.equal(r.isError, true);
     assert.match(r.content[0].text, /unknown_tool/);
+  } finally { await s.close(); }
+});
+
+test('over HTTP a claude host on a chat surface reserves with data.upload, PUTs nothing here, and the Studio never gets data.upload', async () => {
+  const s = await stack();
+  try {
+    const args = n => ({ project_id: PROJECT, idempotency_key: n, filename: 'a.png', mime_type: 'image/png', size: 4 });
+    const list = (await s.rpc('tools/list', {}, { client: 'claude' })).body.result.tools.map(t => t.name);
+    for (const name of UPLOADS) assert.ok(list.includes(name), 'claude misses ' + name);
+    for (const name of APP_TOOLS) assert.ok(!list.includes(name), 'claude lists ' + name);
+    const reserved = await s.call('reserve_media_upload', args('claude-reserve-0001'), { client: 'claude' });
+    assert.notEqual(reserved.isError, true, JSON.stringify(reserved.content));
+    assert.match(reserved.content[0].text, /Upload: PUT the bytes to https:\/\/storage\.test\/upload\/.*content-type: image\/png/);
+    // Nothing was PUT, so finalize checks the stored bytes and refuses; the reservation stays pending.
+    const media_id = /media_[0-9a-f]{32}/.exec(reserved.content[0].text)?.[0];
+    const early = await s.call('finalize_media_upload', { project_id: PROJECT, media_id, idempotency_key: 'claude-finalize-0001' }, { client: 'claude' });
+    assert.equal(early.isError, true);
+    assert.doesNotMatch(early.content[0].text, /unknown_tool/);
+    const studio = await s.call('reserve_media_upload', args('studio-reserve-0002'), { client: 'studio' });
+    assert.doesNotMatch(studio.content[0].text, /Upload: PUT/);
+    assert.match(studio._meta.upload.signedUrl, /^https:\/\/storage\.test\/upload\//);
+    const refused = await s.call('select_media', { project_id: PROJECT, idempotency_key: 'claude-select-0001', media_id: 'media_' + 'a'.repeat(32), session_id: 's', expected_selection_revision: 0 }, { client: 'claude' });
+    assert.match(refused.content[0].text, /unknown_tool/);
   } finally { await s.close(); }
 });

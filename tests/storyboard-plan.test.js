@@ -33,13 +33,24 @@ test('a storyboard plan reads cast sheet crops, the location icon and top-down, 
   assert.equal(dissect.board.location_topdown, m('a'));
 });
 
-test('THE ONE GATE: a cast member with an empty sheet field refuses the board, naming who; a skip goes in without sheet pieces', async () => {
-  await assert.rejects(storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_new', name: 'New', billing: 2 }] }, slotsOf),
-    err => err.message === 'CAST_SHEET_MISSING' && JSON.stringify(err.details.cast) === JSON.stringify([{ node: 'character_new', name: 'New' }]));
-  await assert.rejects(storyboardPlan({ ...bi, cast: [{ node: 'character_ada', name: 'Ada', billing: 1, sheet: 'yes' }] }, slotsOf), /CAST_SHEET_MISSING/, 'only a media id or skip fills it');
-  const { compose, omitted } = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_extra', name: 'Extra', billing: 2, sheet: 'skip' }] }, slotsOf);
-  assert.deepEqual(compose.cast.map(c => c.node), ['character_ada']);
-  assert.ok(omitted.some(o => o.node === 'character_extra' && o.kind === 'cast'));
+test('a cast member with an empty sheet field is left out (omitted, reason sheet_missing) with one CAST_SHEET_MISSING warning naming who; a skip goes in without sheet pieces', async () => {
+  const noSheet = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_new', name: 'New', billing: 2 }] }, slotsOf);
+  assert.deepEqual(noSheet.compose.cast.map(c => c.node), ['character_ada']);
+  assert.ok(noSheet.omitted.some(o => o.node === 'character_new' && o.kind === 'cast' && o.reason === 'sheet_missing'));
+  // The bi here has no frame manifests, so the plan also says so (frame_manifest_missing); the sheet warning is still the one.
+  assert.deepEqual(noSheet.warnings.map(w => w.code), ['CAST_SHEET_MISSING', 'frame_manifest_missing']);
+  assert.deepEqual(noSheet.warnings[0].cast, [{ node: 'character_new', name: 'New' }]);
+  // Neither 'skip' nor a media id, but a linked picture of her (role reference): that picture is her reference until the sheet exists
+  // (live run 2026-11-11 item 8: frames went out with no picture of either character while both had one linked).
+  const yes = await storyboardPlan({ ...bi, cast: [{ node: 'character_ada', name: 'Ada', billing: 1, sheet: 'yes' }] }, slotsOf);
+  assert.deepEqual(yes.compose.cast.map(c => [c.node, c.images]), [['character_ada', { front: m('7') }]]);
+  assert.deepEqual(yes.base_cast, ['character_ada']);
+  assert.equal(yes.warnings[0].code, 'cast_base_picture_used');
+  assert.ok(!yes.warnings.some(w => w.code === 'CAST_SHEET_MISSING'));
+  const skipped = await storyboardPlan({ ...bi, cast: [...bi.cast, { node: 'character_extra', name: 'Extra', billing: 2, sheet: 'skip' }] }, slotsOf);
+  assert.deepEqual(skipped.compose.cast.map(c => c.node), ['character_ada']);
+  assert.ok(skipped.omitted.some(o => o.node === 'character_extra' && o.kind === 'cast'));
+  assert.deepEqual(skipped.warnings.map(w => w.code), ['frame_manifest_missing'], 'no sheet warning for a skip; no manifest here');
 });
 
 test('a place with no final top-down (a stale one included) never holds the board and is never replaced by the draft: it goes in without its sheet', async () => {
@@ -70,6 +81,23 @@ test('states at time T: each entity carries its confirmed states with their time
   assert.deepEqual(compose.props[0].states[0].images, { cell: m('1') });
 });
 
+test('a state with no picture (and no twin with one) is left out and named: the person is drawn from the identity, the board is not refused', async () => {
+  const withStates = { ...bi, cast: [{ ...bi.cast[0], states: [
+    { node: 'state_ada_soaked', time_points: ['time_point_0001'], differences: 'Soaked' },
+    { node: 'state_ada_wet', time_points: ['time_point_0002'], differences: 'Soaked' },
+    { node: 'state_ada_tired', time_points: ['time_point_0002'], differences: 'Tired' }] }] };
+  const none = await storyboardPlan(withStates, slotsOf);
+  assert.equal(none.compose.cast[0].states, undefined, 'no state has a picture: the identity crops stand');
+  assert.deepEqual(none.omitted.filter(o => o.kind === 'state').map(o => o.node), ['state_ada_soaked', 'state_ada_wet', 'state_ada_tired']);
+  const { composeBoardSheets } = await import('../src/core/compose/service.js');
+  await assert.rejects(composeBoardSheets({}, { project_id: 'project_x', node: 'time_point_0001', time_points: none.compose.time_points,
+    cast: [{ ...none.compose.cast[0], images: {} }] }), /references_missing/, 'a person with no front at all is still refused');
+  const twin = slotsWith({ state_ada_wet: [{ slot: 'cast_state_front', role: 'state', media_id: m('e') }] });
+  const some = await storyboardPlan(withStates, twin);
+  assert.deepEqual(some.compose.cast[0].states.map(s => s.node), ['state_ada_soaked', 'state_ada_wet'], 'a twin with a picture keeps the pair (reuse)');
+  assert.deepEqual(some.omitted.filter(o => o.kind === 'state').map(o => o.node), ['state_ada_tired']);
+});
+
 test('props and sub-locations with no picture are named as omitted, never dropped silently', async () => {
   const { compose, omitted } = await storyboardPlan({ ...bi, props: [...bi.props, { node: 'prop_bare', name: 'bare', connections: 1 }],
     location: { ...bi.location, sublocations: [...bi.location.sublocations, { node: 'location_cellar', connections: 1 }] } }, slotsOf);
@@ -77,13 +105,12 @@ test('props and sub-locations with no picture are named as omitted, never droppe
   assert.deepEqual(omitted, [{ node: 'location_cellar', kind: 'sublocation' }, { node: 'prop_bare', kind: 'prop' }]);
 });
 
-test('a priced storyboard item freezes its time points, and the item request carries them to the prepare', async () => {
+test('a priced frame item freezes its time point, and the item request carries it to the prepare', async () => {
   const { priceSlot, waveItemRequest } = await import('../src/core/execution/waves.js');
-  const tps = ['time_point_0001', 'time_point_0002'];
-  const item = priceSlot('workspace_main', { node: 'time_point_0001', slot: 'storyboard', kind: 'board', time_point: 'time_point_0001', time_points: tps });
-  assert.deepEqual(item.time_points, tps);
+  const item = priceSlot('workspace_main', { node: 'time_point_0001', slot: 'board_frame', route: 'board_frame', kind: 'board', time_point: 'time_point_0001', time_points: ['time_point_0001'] });
+  assert.deepEqual(item.time_points, ['time_point_0001']);
   const ctx = { owner: 'user_x', repo: { wave: async () => ({ workspace_id: 'workspace_main', items: [item] }) } };
-  assert.deepEqual((await waveItemRequest(ctx, { project_id: 'project_x', wave_id: 'wave_x', item_key: item.key })).time_points, tps);
+  assert.deepEqual((await waveItemRequest(ctx, { project_id: 'project_x', wave_id: 'wave_x', item_key: item.key })).time_points, ['time_point_0001']);
 });
 
 test('a wave item takes the appearance, age, wardrobe and mark of a person from the Story Atom identity answer', async () => {
@@ -120,7 +147,7 @@ test('a stored cast sheet that was never linked is linked to its wave item perso
   assert.ok(r.data.dissected.media.length >= 6);
 });
 
-test('a whole cast sheet stays internal: never handed to Story Atom, listed, or delivered; its crops are', async () => {
+test('a whole cast sheet is not handed to Story Atom as the node media, but is delivered; its crops are', async () => {
   const { isHiddenLink } = await import('../src/core/board-policy.js');
   const { afterLink } = await import('../src/core/execution/links.js');
   const { readyMedia } = await import('../src/core/tools/media.js');
@@ -135,7 +162,7 @@ test('a whole cast sheet stays internal: never handed to Story Atom, listed, or 
   assert.deepEqual(handed, [m('2')], 'only the portrait crop reaches Story Atom');
   const dctx = { owner: 'u', repo: { media: async () => ({ status: 'ready', variant: 'clean', job_id: 'job_' + 'c'.repeat(32), metadata: {} }),
     execution: async () => ({ spec: { route: 'cast_turnaround' } }) } };
-  await assert.rejects(readyMedia(dctx, 'project_x', m('1')), /board_internal/);
+  assert.equal((await readyMedia(dctx, 'project_x', m('1'))).status, 'ready', 'the whole sheet is deliverable');
 });
 
 test('every storyboard cell guide is written on the shared 3 px grid: same size, same line pixels, text added only inside the cells', async () => {
@@ -145,9 +172,33 @@ test('every storyboard cell guide is written on the shared 3 px grid: same size,
   const sheet = await shotLayoutSheet([{ time_point: 'time_point_0001', source: 'A pot is set down.' }, { time_point: 'time_point_0002', source: 'Morning light.' }]);
   const a = await sharp(sheet.bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
   const b = await sharp(await guideBytes('storyboard_grid')).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  assert.deepEqual([a.info.width, a.info.height], [3024, 1296]);
+  assert.deepEqual([a.info.width, a.info.height], [2016, 1134]);
   const px = (r, x, y) => r.data.subarray((y * r.info.width + x) * 3, (y * r.info.width + x) * 3 + 3).join(',');
-  for (const [x, y] of [[0, 300], [1, 300], [2, 300], [1006, 300], [1009, 300], [2016, 900], [1500, 646], [1500, 649]]) assert.equal(px(a, x, y), px(b, x, y), x + ',' + y);
+  for (const [x, y] of [[0, 300], [1, 300], [2, 300], [1006, 300], [1009, 300], [2015, 900], [1500, 564], [1500, 569]]) assert.equal(px(a, x, y), px(b, x, y), x + ',' + y);
   assert.equal(px(b, 1, 300), '0,0,0');
   assert.equal(px(b, 3, 300), '255,255,255', 'the line is 3 px');
+});
+
+test('same_as_members fallback: currentSlots and storyboardPlan resolve cast crops linked on a folded short-name alias and remember the alias for tagLinkFor', async () => {
+  const { currentSlots, tagLinkFor } = await import('../src/core/execution/links.js');
+  const byNode = {
+    character_julie_miller: [],
+    character_julie: [
+      { slot: 'cast_turnaround_front', role: 'reference', media_id: m('1'), is_stale: false, association_meta: { label: 'Julie · FRONT' } },
+      { slot: 'cast_turnaround_back', role: 'reference', media_id: m('2'), is_stale: false },
+      { slot: 'cast_turnaround_icon', role: 'icon', media_id: m('3'), is_stale: false },
+    ],
+  };
+  const ctx = { owner: 'user_x', repo: { media: async (o, action, p) => (action === 'node_links' ? { links: byNode[p.node] ?? [] } : {}) } };
+  const biAlias = {
+    ...bi,
+    cast: [{ node: 'character_julie_miller', name: 'Julie Miller', billing: 1, sheet: m('1'), same_as_members: ['character_julie'] }],
+    props: [],
+    location: null,
+  };
+  const { compose } = await storyboardPlan(biAlias, (node, also) => currentSlots(ctx, 'project_alias', node, 'ws_1', also));
+  assert.deepEqual(compose.cast[0].images, { front: m('1'), back: m('2'), icon: m('3') });
+  // Downstream tagLinkFor on the canonical node finds the link stored on the folded alias without needing explicit `also`
+  const tag = await tagLinkFor(ctx, 'project_alias', 'character_julie_miller', m('1'));
+  assert.deepEqual(tag, { role: 'reference', label: 'Julie · FRONT', node: 'character_julie' });
 });

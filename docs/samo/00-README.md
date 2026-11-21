@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/00-readme
+title: 00-README
+type: note
+---
+
 > DECIDED WITH NIK: no credit tracking, no budget ceiling, no savings banner anywhere. Only a cost estimate at APPROVE. Any leftover mention of ceiling or savings in these docs is superseded.
 
 # SAMO MASTER SPECS — Story Atom + Morpheus Wire (Story House)

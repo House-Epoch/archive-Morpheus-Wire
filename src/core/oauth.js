@@ -1,3 +1,4 @@
+import { logLine } from './log.js';
 import { z } from 'zod';
 import { SCOPES, callback } from './config.js';
 import { challenge, hash, nonce } from './db.js';
@@ -22,7 +23,7 @@ export function oauthRoutes(app, repo, config) {
   const sameResource = value => { try { const u = new URL(value); return u.origin + u.pathname === resource; } catch { return false; } };
 
   // Shared-token mode: the shared homepage owns sign-in, so this service must not present itself as the authorization server.
-  const sharedAs = config.sharedToken && config.homepage ? config.homepage : null;
+  const sharedAs = config.sharedToken && config.homepage ? (config.authorizationIssuer || config.homepage) : null;
   const authServer = {
     issuer, authorization_response_iss_parameter_supported: true,
     authorization_endpoint: issuer + '/oauth/authorize', token_endpoint: issuer + '/oauth/token',
@@ -30,7 +31,7 @@ export function oauthRoutes(app, repo, config) {
     response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
     token_endpoint_auth_methods_supported: ['none'], code_challenge_methods_supported: ['S256'], scopes_supported: SCOPES,
   };
-  const protectedResource = { resource, authorization_servers: [config.homepage || issuer], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_name: config.name };
+  const protectedResource = { resource, authorization_servers: [sharedAs || issuer], scopes_supported: SCOPES, bearer_methods_supported: ['header'], resource_name: config.name };
   app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp'], (_q, s) => s.json(protectedResource));
   app.get(['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/mcp'], (_q, s) => (sharedAs ? s.redirect(302, sharedAs + '/.well-known/oauth-authorization-server') : s.json(authServer)));
   const handOff = status => (req, res, next) => (sharedAs ? res.redirect(status, sharedAs + req.originalUrl) : next());
@@ -51,7 +52,7 @@ export function oauthRoutes(app, repo, config) {
   // Rejections are logged with the callback's origin and path (never codes, states or tokens) so a host's new
   // callback shape shows up in the logs instead of as a bare 400.
   const where = uri => { try { const u = new URL(uri); return (u.origin + u.pathname).slice(0, 200); } catch { return String(uri).slice(0, 80); } };
-  const rejected = (step, error, detail) => { if (!config.test) console.log(JSON.stringify({ event: 'oauth_rejected', step, error, ...detail })); };
+  const rejected = (step, error, detail) => { if (!config.test) logLine({ event: 'oauth_rejected', step, error, ...detail }); };
 
   // Dynamic registration. Every client is public and uses PKCE, whatever auth method it asked for.
   app.post(['/oauth/register', '/register'], handOff(307), async (req, res) => {

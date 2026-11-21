@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/contracts/media-associations
+title: media-associations
+type: note
+---
+
 # Media assets and node associations
 
 Status: **v1 (approved for PR A)**. Kinds: `morpheus.media_asset/v1`, `morpheus.node_media/v1`.

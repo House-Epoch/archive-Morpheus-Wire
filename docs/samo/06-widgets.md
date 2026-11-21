@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/06-widgets
+title: 06-widgets
+type: note
+---
+
 # 06 · WIDGETS (served by Story Atom SDK, one HTML set for every host)
 
 ## Design direction (Nik)

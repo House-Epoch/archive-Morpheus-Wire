@@ -20,7 +20,7 @@ function harness({ sa = {} } = {}) {
   h.spec = () => h.prepared.at(-1).spec;
   h.ctx = {
     owner: OWNER, config: {},
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
     repo: {
       execution: async (owner, action, p) => {
         if (action !== 'prepare') throw new Error('unexpected ' + action);
@@ -42,13 +42,13 @@ const prep = (route, extra = {}) => ({ project_id: PROJECT, idempotency_key: 'fi
 // ---------------------------------------------------------------- fD: the story gate (row 2.0) beside the style gate
 const fakeGraph = graph => ({ storyAtom: { graphFields: async () => graph }, owner: OWNER });
 
-test('fD: a references wave needs the story confirmed as well as the style (story_not_confirmed); both set passes', async () => {
-  await assert.rejects(assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: false }), PROJECT, WS),
-    err => err.message === 'story_not_confirmed' && err.status === 409 && err.details.reason === 'story_not_confirmed');
-  await assert.rejects(assertStyleConfirmed(fakeGraph({ style_ref: media('s') }), PROJECT, WS), err => err.message === 'story_not_confirmed');
+test('fD: a references wave needs the story confirmed as well as the style (story_not_confirmed, an advisory warning); both set has none', async () => {
+  const unconfirmed = await assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: false }), PROJECT, WS);
+  assert.deepEqual(unconfirmed.map(w => [w.code, w.reason]), [['story_not_confirmed', 'story_not_confirmed']]);
+  assert.deepEqual((await assertStyleConfirmed(fakeGraph({ style_ref: media('s') }), PROJECT, WS)).map(w => w.code), ['story_not_confirmed']);
   // The style is checked first: no style means style_not_confirmed, whatever the story says.
-  await assert.rejects(assertStyleConfirmed(fakeGraph({ style_ref: null, story_confirmed: true }), PROJECT, WS), err => err.message === 'style_not_confirmed');
-  await assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: true }), PROJECT, WS);
+  assert.deepEqual((await assertStyleConfirmed(fakeGraph({ style_ref: null, story_confirmed: true }), PROJECT, WS)).map(w => w.code), ['style_not_confirmed']);
+  assert.deepEqual(await assertStyleConfirmed(fakeGraph({ style_ref: media('s'), story_confirmed: true }), PROJECT, WS), []);
 });
 
 // ---------------------------------------------------------------- fC: a state served by a twin's media is not priced
@@ -78,7 +78,7 @@ test('fC: waveItems prices the references wave without the reused state (no job,
   const ctx = { owner: OWNER, storyAtom: { requiredMedia: async () => required, staleSet: async () => [] }, repo: {} };
   const out = await waveItems(ctx, PROJECT, WS, 'references');
   assert.deepEqual(out.items.map(i => i.node), ['state_red']);
-  assert.equal(out.items[0].credits, 1.5, 'the one state still left is priced');
+  assert.equal(out.items[0].credits, 2, 'the one state still left is priced (a 2k character sheet edit)');
   assert.deepEqual(out.reused, [{ node: 'state_wet', source: 'state_wet_twin' }, { node: 'state_wet_twin', source: 'state_wet_twin' }]);
 });
 
@@ -86,10 +86,10 @@ test('fC: waveItems prices the references wave without the reused state (no job,
 test('fE: a required item with a route prices by that route (identity variant on a cast slot); without one, by its slot', async () => {
   const variant = priceSlot(WS, { node: 'character_julie_age', slot: 'cast_turnaround', route: 'identity_variant', kind: 'reference', parent: 'character_julie' });
   assert.equal(variant.route, 'identity_variant');
-  assert.equal(variant.credits, 1.5);
+  assert.equal(variant.credits, 2);
   const base = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround', kind: 'reference' });
   assert.equal(base.route, 'cast_turnaround');
-  assert.equal(base.credits, 1.5);
+  assert.equal(base.credits, 2);
   const required = [
     { node: 'character_julie_age', slot: 'cast_turnaround', route: 'identity_variant', kind: 'reference', parent: 'character_julie' },
     { node: 'prop_locket', slot: 'prop_base', route: 'prop_base', kind: 'reference' },
@@ -97,8 +97,9 @@ test('fE: a required item with a route prices by that route (identity variant on
   ];
   const ctx = { owner: OWNER, storyAtom: { requiredMedia: async () => required, staleSet: async () => [] }, repo: {} };
   const out = await waveItems(ctx, PROJECT, WS, 'references');
-  assert.deepEqual(out.items.map(i => i.route), ['identity_variant', 'prop_base', 'prop_grid']);
-  assert.equal(out.items[0].credits, 1.5);
+  // build order (waves.js buildOrder, Nik 2026-11-06): an edit of another node's picture (the age variant names its parent) follows the identity items
+  assert.deepEqual(out.items.map(i => i.route), ['prop_base', 'prop_grid', 'identity_variant']);
+  assert.equal(out.items.find(i => i.route === 'identity_variant').credits, 2, 'a 2k character sheet edit (Nik 2026-10-31)');
 });
 
 // ---------------------------------------------------------------- fB: the prop slice fills the prop routes (presetFields)

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executionTools } from '../src/core/tools/execution.js';
+import { waveJobKey } from '../src/core/execution/jobs.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import { castTurnaroundPrompt, identityVariantPrompt } from '../src/core/prompts/presets.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
@@ -39,7 +40,7 @@ function harness({ wave = fakeWave(), graph = GRAPH, links = { character_julie: 
   h.spec = i => h.prepared[i ?? h.prepared.length - 1].spec;
   h.ctx = {
     owner: OWNER, config: {},
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
     repo: {
       wave: async (owner, action, p) => {
         if (action !== 'read') throw new Error('unexpected ' + action);
@@ -65,13 +66,17 @@ function harness({ wave = fakeWave(), graph = GRAPH, links = { character_julie: 
   return h;
 }
 // The caller's whole input: wave, item and idempotency key. Anything else is refused by the schema.
-const call = (h, extra = {}) => prepareTool.run(h.ctx, prepareTool.input.parse({ project_id: PROJECT, wave_id: WAVE, item: CAST.key, idempotency_key: 'wave-prepare-0001', ...extra }));
+const call = (h, extra = {}) => prepareTool.run(h.ctx, prepareTool.input.parse({ project_id: PROJECT, wave_id: WAVE, item: CAST.key, idempotency_key: 'wave-prepare-0001', provider: 'higgsfield', ...extra }));
 const code = (promise, expected) => assert.rejects(promise, err => err.message === expected, expected);
 
 // ---------------------------------------------------------------- the caller supplies no route, node, inputs, fields or arguments
 test('the schema takes the wave, the item, the provider and an idempotency key; nothing the graph should supply', () => {
   const base = { project_id: PROJECT, wave_id: WAVE, item: CAST.key, idempotency_key: 'wave-prepare-0001' };
-  assert.equal(prepareTool.input.parse(base).provider, 'higgsfield', 'the provider defaults to Higgsfield');
+  assert.equal(prepareTool.input.parse(base).provider, undefined, 'the provider is optional: left out, the account selection or the Morpheus Wallet');
+  // Runway is a choice the Studio can send: accepted at the schema, then refused as provider_not_supported (board-size-provider.test.js).
+  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'runway' }).success, true, 'runway reaches the service and gets a coded refusal');
+  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'morpheus_wallet' }).success, true);
+  assert.equal(prepareTool.input.safeParse({ ...base, provider: 'nowhere' }).success, false);
   for (const field of ['route', 'node', 'parent_node', 'inputs', 'graph', 'arguments', 'prompt', 'prompt_field', 'tool', 'time_point', 'association', 'output_key']) {
     assert.equal(prepareTool.input.safeParse({ ...base, [field]: 'caller value' }).success, false, field + ' is not a caller field');
   }
@@ -99,15 +104,21 @@ test('an approved wave prepares its cast turnaround and identity variant with th
   assert.equal(h.prepared[0].wave_id, WAVE);
   assert.equal(h.prepared[0].item_key, CAST.key);
   assert.equal(h.prepared[0].workspace_id, WS, 'the workspace is the wave\'s');
-  assert.equal(h.prepared[0].idempotency_key, 'wave-prepare-0001');
+  // One canonical key per wave item + frozen spec (audit B6): the caller's key no longer decides, so approval,
+  // Studio and a manual agent prepare of the same request all land on the job that already exists.
+  assert.equal(h.prepared[0].idempotency_key, waveJobKey(WAVE, CAST.key, castSpec));
 
   await call(h, { item: VARIANT.key, idempotency_key: 'wave-prepare-0002' });
   const variantSpec = h.spec(1);
   assert.equal(variantSpec.route, 'identity_variant', 'the stored route, not the slot cast_turnaround');
   assert.equal(variantSpec.tool, VARIANT.tool);
-  assert.equal(variantSpec.arguments.params.prompt, identityVariantPrompt({ style_line: GRAPH.style_line, name: GRAPH.name, appearance: GRAPH.appearance, age: GRAPH.age, wardrobe: GRAPH.wardrobe, mark: GRAPH.mark }).trim());
-  // The parent's current base sheet is its one input (identity_variant takes no other image).
-  assert.deepEqual(variantSpec.inputs, [{ role: 'image_references', media_id: SHEET, node: 'character_julie' }]);
+  // Owner ruling 2026-11-11: the STYLE REFERENCE goes into every image route; an edit of a sheet takes it as its last image, said in one line.
+  assert.equal(variantSpec.arguments.params.prompt, identityVariantPrompt({ style_line: GRAPH.style_line, name: GRAPH.name, appearance: GRAPH.appearance, age: GRAPH.age, wardrobe: GRAPH.wardrobe, mark: GRAPH.mark }).trim()
+    + '\nImage 2 is the STYLE REFERENCE: take only its colour palette and rendering, never a face, body, object or place from it.');
+  // The parent's current base sheet is image 1, the style reference image 2.
+  assert.deepEqual(variantSpec.inputs[0], { role: 'image_references', media_id: SHEET, node: 'character_julie' });
+  assert.equal(variantSpec.inputs[1].media_id, STYLE);
+  assert.equal(variantSpec.inputs.length, 2);
   assert.equal(h.prepared[1].item_key, VARIANT.key);
   assert.ok(h.waveReads.length >= 2 && h.waveReads.every(p => p.wave_id === WAVE && p.project_id === PROJECT), 'every read is the wave of the project');
 });

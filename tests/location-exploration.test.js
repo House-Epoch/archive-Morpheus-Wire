@@ -26,7 +26,7 @@ function harness({ links = {} } = {}) {
   h.spec = () => h.prepared.at(-1).spec;
   h.ctx = {
     owner: OWNER, config: { executionEnabled: true },
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { throw new Error('the fake provider is never called'); } }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL], call: async () => { throw new Error('the fake provider is never called'); } }) },
     repo: {
       execution: async (owner, action, p) => {
         if (action !== 'prepare') throw new Error('unexpected ' + action);

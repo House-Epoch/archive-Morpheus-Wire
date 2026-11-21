@@ -23,6 +23,7 @@ async function wired(t){
     const user=state.tokens.get(req.body.token);res.json(user?{active:true,user_id:user}:{active:false});
   });
   app.post('/internal/required_media',(_q,res)=>res.json({items:[{node:'character_julie',slot:'cast_turnaround',kind:'cast'}]}));
+  app.post('/internal/workspace_nodes',(_q,res)=>res.json({nodes:[],time_points:[]}));
   app.post('/internal/stale_set',(_q,res)=>res.json({items:[]}));
   // A references wave needs a confirmed style reference (MEDIA_LOCKED §2, row 2.0).
   app.post('/internal/graph_fields',(_q,res)=>res.json({style_ref:'media_style_0001',story_confirmed:true}));
@@ -95,9 +96,9 @@ test('both new internal routes require service authentication and the owned proj
   assert.equal(w.verifies().length,0);assert.equal((await w.read(wave.wave_id)).state,'pending_approval');await w.emptyEffects();
 });
 
-test('changed canonical cost, manifest, item list, version and superseded waves are rejected before SA verification',async t=>{
+test('changed manifest, item list, version and superseded waves are rejected before SA verification; the estimate is never a condition',async t=>{
   const w=await wired(t),wave=await w.pending(),body=w.binding(wave);w.grant(body);
-  for(const mutation of [{estimate_credits:body.estimate_credits+1},{manifest_hash:'0'.repeat(64)},{items_hash:'0'.repeat(64)},{expected_version:body.expected_version+1}]){
+  for(const mutation of [{manifest_hash:'0'.repeat(64)},{items_hash:'0'.repeat(64)},{expected_version:body.expected_version+1}]){
     assert.equal((await w.post('/internal/confirm_wave',{...body,...mutation})).status,409);
   }
   assert.equal((await w.post('/internal/confirm_wave',{...body,press_id:'press_'+'a'.repeat(32)})).status,400,'no widget proof is accepted here');
@@ -139,4 +140,12 @@ test('lost approval response after the atomic commit is recovered only by read a
   assert.equal(w.verifies().length,1);assert.equal(approvals,1,'read reconciliation never approves');
   await assert.rejects(confirmConversationWave(ctx,body),/approval_presentation_stale/);
   assert.equal(approvals,1);assert.equal(w.verifies().length,1);await w.emptyEffects();
+});
+
+test('no price blocking: a confirmation without an estimate, or with a different one, approves the frozen wave the person confirmed',async t=>{
+  const w=await wired(t),wave=await w.pending(),body=w.binding(wave);
+  const {estimate_credits:_estimate,...noEstimate}=body;w.grant(noEstimate);
+  const r=await w.post('/internal/confirm_wave',noEstimate);
+  assert.equal(r.status,200,JSON.stringify(r.body??null));
+  assert.equal((await w.read(wave.wave_id)).state,'approved');
 });

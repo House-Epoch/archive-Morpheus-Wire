@@ -4,7 +4,10 @@ import sharp from 'sharp';
 // pictures made here, not provider jobs. OPENAI_API_KEY; OPENAI_IMAGE_MODEL (default gpt-image-2.5-flare); quality low.
 // With reference pictures the edits endpoint takes them as image[] in the order the prompt names them (image 1, image 2, ...).
 // Not configured: null, and a route that needs it is refused (openai_images_not_configured).
-export const OPENAI_IMAGE_MODEL = 'gpt-image-2.5-flare';
+import { OPENAI_GPT, providerModelId } from './routes.js';
+// The default model id lives in the routes.js MODELS registry (Phase 8); OPENAI_IMAGE_MODEL (env) still overrides it.
+export const OPENAI_IMAGE_MODEL = providerModelId(OPENAI_GPT, 'openai');
+
 export const OPENAI_IMAGE_SIZES = Object.freeze({ square: '1024x1024', portrait: '1024x1536', landscape: '1536x1024' });
 const GENERATE = 'https://api.openai.com/v1/images/generations', EDIT = 'https://api.openai.com/v1/images/edits';
 const REF_MAX_PX = 1536;

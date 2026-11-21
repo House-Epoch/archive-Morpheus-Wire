@@ -59,20 +59,21 @@ test('tool lists: the media layer only; deleted tools are gone and refused; inst
     const init = await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'gemini-cli', version: '1' } }, { client: 'gemini' });
     const instructions = init.body.result.instructions;
     assert.match(instructions, /Story Atom owns the story graph/);
-    assert.match(instructions, /APPROVE/); assert.match(instructions, /480p/);
+    assert.match(instructions, /request_wave_approval/); assert.match(instructions, /720p/);
     assert.doesNotMatch(instructions, /vault|graph_node|morpheus_story_atom/);
     assert.ok(init.body.result.capabilities.prompts);
     const SKILL_ORDER = ['morpheus_media_style', 'morpheus_generate_references', 'morpheus_director_boards', 'morpheus_video', 'morpheus_audio_and_assembly',
-      'morpheus_provider_execution', 'morpheus_base_references', 'morpheus_state_references', 'morpheus_reference_identity_tagging', 'morpheus_visual_review_and_refinement', 'morpheus_output_routing', 'morpheus_workflow_orchestrator'];
+      'morpheus_provider_execution', 'morpheus_base_references', 'morpheus_state_references', 'morpheus_reference_identity_tagging', 'morpheus_visual_review_and_refinement', 'morpheus_output_routing',
+      'morpheus_comic_production', 'morpheus_product_showcase', 'morpheus_music_video', 'morpheus_trailer_production', 'morpheus_spatial_staging', 'morpheus_workflow_orchestrator'];
     const prompts = await s.rpc('prompts/list', {}, { client: 'gemini' });
     assert.deepEqual(prompts.body.result.prompts.map(p => p.name), SKILL_ORDER);
     for (const [name, required] of [
       ['morpheus_media_style', ['style_ref', 'STYLE REFERENCE ONLY', 'style_transfer', 'morpheus_provider_execution']],
-      ['morpheus_generate_references', ['cast_turnaround', 'Seedream 5 Flash', 'CONFIRM STATES', 'request_wave_approval', 'link_node_media']],
-      ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'frame_flag', 'frame_regenerate']],
-      ['morpheus_video', ['omni_reference', '480p', 'Finish scene dialogue.', 'NO style reference']],
+      ['morpheus_generate_references', ['cast_turnaround', 'Nano Banana 2.1', 'CONFIRM STATES', 'request_wave_approval', 'link_node_media']],
+      ['morpheus_director_boards', ['storyboard', 'ONE LOCATION PER BOARD', 'board_frame', 'frame_regenerate']],
+      ['morpheus_video', ['omni_reference', '720p', 'Finish scene dialogue.', 'grounding video']],
       ['morpheus_audio_and_assembly', ['set_master_audio', 'set_clip_audio', 'text2speech_v2']],
-      ['morpheus_provider_execution', ['prepare_provider_job', 'params.prompt', 'allow_above_480p', 'execute_provider_job', 'collect_provider_job', 'request_wave_approval']],
+      ['morpheus_provider_execution', ['prepare_provider_job', 'params.prompt', 'cost_info', 'execute_provider_job', 'collect_provider_job', 'request_wave_approval']],
     ]) {
       const response = await s.rpc('prompts/get', { name }, { client: 'gemini' });
       const text = response.body.result.messages[0].content.text;
@@ -134,7 +135,9 @@ test('the sdk service serves the inline widget with host-specific MIME types', a
     assert.equal(media._meta['openai/outputTemplate'], uri);
     assert.equal((await s.rpc('resources/list', {}, { client: 'chatgpt' })).body.result.resources[0].uri, uri);
     assert.equal((await s.rpc('resources/read', { uri }, { client: 'chatgpt' })).body.result.contents[0].uri, uri);
-    assert.deepEqual(list.find(t => t.name === 'reserve_media_upload')._meta.ui.visibility, ['app']);
+    // ChatGPT and Claude hold bytes themselves: the two upload tools are model-visible for them; the other app-only tools stay widget-only.
+    for (const name of ['reserve_media_upload', 'finalize_media_upload']) assert.equal(list.find(t => t.name === name)._meta.ui?.visibility, undefined, name);
+    for (const name of ['select_media', 'refresh_media_preview']) assert.deepEqual(list.find(t => t.name === name)._meta.ui.visibility, ['app'], name);
     const mark = await fetch(s.url + '/brand/morpheus-mark.svg');
     assert.match(mark.headers.get('content-type'), /^image\/svg\+xml/);
     const init = (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'openai-mcp', version: '1' } })).body.result;
@@ -145,6 +148,8 @@ test('the sdk service serves the inline widget with host-specific MIME types', a
     assert.equal((await s.rpc('resources/list', {}, { client: 'gemini' })).body.result.resources.length, 0);
     const reserved = await s.call('reserve_media_upload', { project_id: PROJECT, idempotency_key: 'reserve-0001', filename: 'a.png', mime_type: 'image/png', size: 4 }, { client: 'claude' });
     assert.match(reserved._meta.upload.signedUrl, /^https:\/\/storage\.test\/upload\/project_julie\/media_[0-9a-f]{32}\/a\.png$/);
+    // An outside host's model reads the PUT address in the digest: one object, the reserved type, a stated lifetime.
+    assert.deepEqual(reserved.structuredContent.data.upload, { method: 'PUT', url: reserved._meta.upload.signedUrl, headers: { 'content-type': 'image/png' }, expires_in: 7200 });
     // The person sees clean copies only; the model reads ids, the widget gets the whole payload.
     const listed = await s.call('list_media', { project_id: PROJECT }, { client: 'claude' });
     assert.equal(listed.structuredContent.data.media.length, 1);
@@ -177,4 +182,23 @@ test('OpenAI domain verification serves the configured token as plain text, 404 
       assert.equal(await r.text(), body);
     } finally { await s.close(); }
   }
+});
+
+test('instructions teach the outside-host flow to Claude and ChatGPT, not to the Studio or one-call hosts; the contract and policy carry it too', async () => {
+  const s = await stack();
+  try {
+    const init = async (name, client) => (await s.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name, version: '1' } }, { client })).body.result.instructions;
+    for (const [name, client] of [['claude', 'claude'], ['openai-mcp', 'chatgpt']]) {
+      const text = await init(name, client);
+      for (const needle of ['story_atom_pregraph_start', 'story_atom_run', 'story_atom_graph_note_write', 'reserve_media_upload', 'request_wave_approval', '25-word time points'])
+        assert.ok(text.includes(needle), client + ' misses ' + needle);
+      assert.doesNotMatch(text, /story_atom_next|story_atom_submit/);
+    }
+    assert.doesNotMatch(await init('morpheuswire-studio', 'studio'), /Outside hosts/);
+    assert.doesNotMatch(await init('grok-client', 'grok'), /Outside hosts/);
+    const { workflowContract } = await import('../src/core/tools/doctrine.js');
+    assert.match(workflowContract().transport_note, /story_atom_pregraph_start/);
+    const policy = await s.call('get_agent_policy', { length: 20000 }, { client: 'claude' });
+    assert.match(policy.content[0].text, /Outside hosts: Claude, ChatGPT/);
+  } finally { await s.close(); }
 });

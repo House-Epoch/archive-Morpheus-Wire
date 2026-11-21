@@ -57,20 +57,36 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
   };
   const markDown = () => { if (downSince === null) { downSince = now(); log({ event: 'story_atom_unreachable' }); } };
 
-  async function call(path, body, user = null) {
+  async function call(path, body, user = null, callTimeoutMs = timeoutMs) {
     if (!enabled) throw fail('story_atom_not_configured', 503);
+    const startedAt = now();
+    const signal = AbortSignal.timeout(callTimeoutMs);
+    const action = path.startsWith('/internal/') ? path.slice('/internal/'.length) : 'internal_call';
     let response;
     try {
       response = await fetchImpl(url + path, {
-        method: 'POST', signal: AbortSignal.timeout(timeoutMs),
+        method: 'POST', signal,
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + serviceToken, ...(user ? { [USER_HEADER]: user } : {}) },
         body: JSON.stringify(body ?? {}),
       });
-    } catch { markDown(); throw fail('story_atom_unavailable', 503); }
-    if (response.status >= 500) { markDown(); throw fail('story_atom_unavailable', 503); }
+    } catch {
+      log({ event: 'story_atom_call_failed', action, status: null, elapsed_ms: Math.max(0, now() - startedAt),
+        error_class: signal.aborted ? 'timeout' : 'network_error' });
+      markDown(); throw fail('story_atom_unavailable', 503);
+    }
+    if (response.status >= 500) {
+      log({ event: 'story_atom_call_failed', action, status: response.status, elapsed_ms: Math.max(0, now() - startedAt),
+        error_class: 'upstream_5xx' });
+      markDown(); throw fail('story_atom_unavailable', 503);
+    }
     markUp();
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw fail(typeof data?.error === 'string' && /^[a-z_]{1,64}$/.test(data.error) ? data.error : 'story_atom_rejected', response.status === 404 ? 404 : 409);
+    if (!response.ok) {
+      // Story Atom's own refusal (a lowercase code, optional plain-language problems) is passed on to the person's agent, never reduced to a generic failure.
+      const coded = typeof data?.error === 'string' && /^[a-z_]{1,64}$/.test(data.error);
+      const problems = Array.isArray(data?.problems) ? data.problems.filter(x => typeof x === 'string').slice(0, 5).map(x => x.slice(0, 240)) : [];
+      throw fail(coded ? data.error : 'story_atom_rejected', response.status === 404 ? 404 : 409, { public: coded, ...(problems.length ? { problems } : {}) });
+    }
     return data ?? {};
   }
 
@@ -94,7 +110,7 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     // Held items go first: while any is waiting, a new one queues behind it so Story Atom sees them in order.
     const waiting = enabled && downSince === null ? (await repo.outbox('pending', { limit: 1 })).items.length > 0 : true;
     if (!waiting) {
-      try { await deliver(kind, path, payload, user); return { delivered: true, held: false }; }
+      try { const response = await deliver(kind, path, payload, user); return { delivered: true, held: false, ...(kind === 'link_media' ? { response } : {}) }; }
       catch (error) { if (error.message !== 'story_atom_unavailable') throw error; }
     }
     await repo.outbox('hold', { owner_user_id: user, project_id: payload.project_id ?? null, kind, payload });
@@ -172,6 +188,9 @@ export function storyAtom({ url, serviceToken, repo, fetchImpl = globalThis.fetc
     graphNoteWrite: (user, body) => call('/internal/graph_note_write', body, user),
     graphNoteInbox: (user, body) => call('/internal/graph_note_inbox', body, user),
     projectWorkspaces: (user, project_id) => call('/internal/project_workspaces', { project_id }, user).then(d => list(d.workspaces)),
+    mediaChanged: (user, payload) => call('/internal/media_changed', payload, user),
+    workspaceNodes: (user, project_id, workspace_id) => call('/internal/workspace_nodes', { project_id, workspace_id }, user),
+    storyMap: (user, project_id) => call('/internal/story_map', { project_id }, user, Math.max(timeoutMs, 30_000)),
     staleSet: (user, project_id, workspace_id) => call('/internal/stale_set', { project_id, workspace_id }, user).then(d => list(d.items)),
     linkMedia: (user, payload) => sendOrHold('link_media', PATHS.link_media, user, payload),
     raiseFlag: (user, payload) => sendOrHold('raise_flag', PATHS.raise_flag, user, { source: 'system', ...payload }),

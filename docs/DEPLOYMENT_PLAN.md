@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/deployment-plan
+title: DEPLOYMENT_PLAN
+type: note
+---
+
 # STORY HOUSE — DEPLOYMENT PLAN (v0.2, up to the wrapper)
 Mirrors the DEPLOYMENT section on the Master Plan board. Board wins. Copy in morpheus-cloud-mcp/docs.
 

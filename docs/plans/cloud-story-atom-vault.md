@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/plans/cloud-story-atom-vault
+title: cloud-story-atom-vault
+type: note
+---
+
 # Cloud Story Atom vault — developer handoff
 
 Status: **ready to implement**. Decisions below are locked. Do not reopen them in the same pass.

@@ -1,4 +1,4 @@
-import { ROUTES_NOT_READY } from './execution/routes.js';
+import { ROUTES_NOT_READY, NATIVE_VIDEO_ROUTES, VIDEO_RESOLUTION } from './execution/routes.js';
 import { OUTPUT_HOSTS } from './execution/provider-output.js';
 
 export const SCOPES = ['projects:read', 'projects:write', 'media:read', 'media:write'];
@@ -37,6 +37,13 @@ function outputHosts(text) {
   return out;
 }
 
+// CLIP_RESOLUTION: unset is 720p (VIDEO_RESOLUTION); 480p, 720p or 1080p otherwise. Anything else is a boot error.
+export const CLIP_RESOLUTIONS = Object.freeze(['480p', '720p', '1080p']);
+function clipResolutionOf(value) {
+  if (value === undefined || value === '') return VIDEO_RESOLUTION;
+  if (!CLIP_RESOLUTIONS.includes(value)) throw Error('Invalid CLIP_RESOLUTION');
+  return value;
+}
 // Story Atom's private address (*.railway.internal speaks plain HTTP inside the project network).
 function internalUrl(value) {
   if (!value) return null;
@@ -66,12 +73,19 @@ export function loadConfig(env, service) {
     storyAtomUrl: internalUrl(env.SA_INTERNAL_URL),
     serviceToken: serviceToken(env.SERVICE_TOKEN),
     queueRunner: service.role === 'mcp' && env.QUEUE_RUNNER_ENABLED === 'true',
-    // Routes the agent cannot start yet (routes.js ROUTES_NOT_READY): that default, or the comma list ROUTES_NOT_READY names ('' = none).
-    routesNotReady: env.ROUTES_NOT_READY === undefined ? ROUTES_NOT_READY : new Set(env.ROUTES_NOT_READY.split(',').map(s => s.trim()).filter(Boolean)),
+    // Routes the agent cannot start yet (routes.js ROUTES_NOT_READY): that default (plus clip while HIGGSFIELD_API_KEY is unset), or the comma list ROUTES_NOT_READY names ('' = none).
+    routesNotReady: env.ROUTES_NOT_READY === undefined ? (env.HIGGSFIELD_API_KEY ? ROUTES_NOT_READY : new Set([...ROUTES_NOT_READY, ...NATIVE_VIDEO_ROUTES])) : new Set(env.ROUTES_NOT_READY.split(',').map(s => s.trim()).filter(Boolean)),
     outputHosts: outputHosts(env.PROVIDER_OUTPUT_HOSTS_JSON),
+    // The clip resolution (routes.js setClipResolution, applied by app.js). 720p is the default. A resolution with no PRICE_TABLE entry is
+    // never refused: its cost is reported as not known (no price blocking, owner decision 2026-11-09).
+    clipResolution: clipResolutionOf(env.CLIP_RESOLUTION),
+    // The automatic dialogue extension of a clip starts on its own only when AUTO_CLIP_EXTENSION is 'true'. Off by default: with price
+    // approval gone, nothing may start a paid extension without this explicit opt-in.
+    autoClipExtension: env.AUTO_CLIP_EXTENSION === 'true',
     issuer,
     resource: issuer + '/mcp',
     homepage,
+    authorizationIssuer: env.OAUTH_ISSUER ? origin(env.OAUTH_ISSUER) : homepage,
     browserOrigins,
     peers,
     extraRedirects: jsonList(env.OAUTH_REDIRECT_URIS_JSON, 'redirect allowlist').map(x => callback(x, { loopback: true })),

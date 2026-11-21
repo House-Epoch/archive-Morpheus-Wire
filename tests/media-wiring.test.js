@@ -5,7 +5,7 @@ import { prepareProviderJob } from '../src/core/execution/jobs.js';
 import { priceSlot } from '../src/core/execution/waves.js';
 import * as compose from '../src/core/compose/service.js';
 import { BOARD_TAIL as P_BOARD_TAIL, LOCATION_FINAL_PROMPT, boardEditPrompt, boardInputOrder, castTurnaroundPrompt, locationPerspectivePrompt, propBasePrompt, propGridEditPrompt } from '../src/core/prompts/presets.js';
-import { PRESET_ROUTES, missingPresetFields, orderPresetInputs } from '../src/core/prompts/route-prompts.js';
+import { PRESET_ROUTES, missingPresetFields, orderPresetInputs, presetPrompt } from '../src/core/prompts/route-prompts.js';
 import { keepDraftAsTopdown, presetAssociation } from '../src/core/execution/preset-links.js';
 import { CAST_TEMPLATE } from '../src/core/compose/cast-template.js';
 
@@ -28,7 +28,7 @@ function harness({ links = {}, sa = {}, saError = null } = {}) {
   h.spec = () => h.prepared.at(-1).spec;
   h.ctx = {
     owner: OWNER, config: {},
-    providers: { session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [TOOL] }) },
     repo: {
       execution: async (owner, action, p) => {
         if (action !== 'prepare') throw new Error('unexpected ' + action);
@@ -53,13 +53,23 @@ const prep = (route, extra = {}) => ({ project_id: PROJECT, idempotency_key: 'wi
 const rejectsWith = (promise, code) => assert.rejects(promise, err => err.message === code || err.details?.reason === code || String(err.message).includes(code), code);
 
 // ---------------------------------------------------------------- item 1: the server builds the prompt
-test('item 1: a caller prompt on a preset route is refused (preset_route_prompt) and nothing is stored', async () => {
+test('item 1: a caller prompt on a preset route replaces the template (warning preset_prompt_replaced); the job is prepared with the caller prompt', async () => {
   const h = harness({ sa: { style_line: 'Noir.' } });
-  for (const route of ['cast_turnaround', 'identity_variant', 'prop_base', 'prop_grid', 'location_draft', 'location_icon', 'location_final', 'location_state', 'sublocation', 'storyboard']) {
-    await assert.rejects(prepareProviderJob(h.ctx, prep(route, { prompt: 'A caller prompt.' })), err => err.message === 'preset_route_prompt' && err.details.route === route, route);
-  }
-  assert.equal(h.prepared.length, 0);
-  assert.deepEqual([...PRESET_ROUTES].sort(), ['cast_turnaround', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'prop_base', 'prop_grid', 'storyboard', 'sublocation']);
+  const out = await prepareProviderJob(h.ctx, prep('cast_turnaround', { prompt: 'A caller prompt.', inputs: [{ role: 'image_references', media_id: media('s'), step: 'style' }] }));
+  assert.equal(h.spec().arguments.params.prompt, 'A caller prompt.');
+  assert.ok(out.data.warnings.some(w => w.code === 'preset_prompt_replaced' && w.route === 'cast_turnaround'));
+  assert.ok(out.data.warnings.some(w => w.code === 'preset_field_missing'), 'the graph fields are missing: the caller prompt stands in for them');
+  assert.equal(out.data.readiness.ready, false);
+  await prepareProviderJob(h.ctx, prep('prop_base', { node: 'prop_locket', prompt: 'A prop.' }));
+  assert.equal(h.spec().arguments.params.prompt, 'A prop.');
+  // A prop grid still needs its states: a caller prompt does not stand in for them.
+  await assert.rejects(prepareProviderJob(h.ctx, prep('prop_grid', { node: 'prop_locket', prompt: 'A grid.', dissect: { kind: 'prop_grid', cells: [{ node: 'prop_locket' }] } })),
+    err => err.message === 'preset_field_missing');
+  assert.equal(h.prepared.length, 2);
+});
+
+test('item 1: the preset routes are the fifteen that build their prompt in code', () => {
+  assert.deepEqual([...PRESET_ROUTES].sort(), ['board_frame', 'cast_state', 'cast_turnaround', 'frame_regenerate', 'identity_variant', 'location_draft', 'location_final', 'location_icon', 'location_state', 'product_hero', 'prop_base', 'prop_grid', 'storyboard', 'sublocation', 'wardrobe']);
 });
 
 test('item 1: cast_turnaround prompt is the code template of the graph fields; other routes still take the caller prompt', async () => {
@@ -70,8 +80,12 @@ test('item 1: cast_turnaround prompt is the code template of the graph fields; o
   const params = h.spec().arguments.params;
   assert.equal(params.prompt, castTurnaroundPrompt({ style_line: 'Oil paint, muted palette.', name: 'Julie', appearance: 'red coat, late 30s', age: '38', wardrobe: 'red wool coat', mark: 'scar on left cheek' }).trim());
   assert.deepEqual([params.model, params.aspect_ratio], ['nano_banana_2_1', '16:9']);
-  await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
-  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'invalid_request', 'an edit route still needs its caller prompt');
+  // Owner ruling 2026-11-11: only the subject (the name) is required; missing descriptive fields are prepared and named in a warning.
+  const partial = await prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: { name: 'Julie' }, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] }));
+  assert.deepEqual(partial.data.warnings.find(w => w.code === 'graph_field_missing').fields, ['appearance', 'age', 'wardrobe']);
+  await rejectsWith(prepareProviderJob(h.ctx, prep('cast_turnaround', { graph: {}, inputs: [{ role: 'image_references', media_id: style, step: 'style' }] })), 'preset_field_missing');
+  // cast_state is a preset route now (its template needs name and state): with neither in the graph and no caller prompt, it is refused.
+  await assert.rejects(prepareProviderJob(h.ctx, prep('cast_state', {})), err => err.message === 'preset_field_missing', 'a state route with no graph fields is refused');
   // A state route needs its node and a confirmed state (6.5); its caller prompt stands and its one input is its own identity sheet.
   const st = harness({ sa: { state: { node: 'state_julie_tired', of_node: 'character_julie', confirmed: true, dropped: false } },
     links: { character_julie: [{ slot: 'cast_turnaround', role: 'reference', media_id: media('c'), is_stale: false }] } });
@@ -89,11 +103,16 @@ test('item 1 (round 2): location_icon is the perspective prompt with the style m
   assert.match(h.spec().arguments.params.prompt, /Match the art style, palette and rendering of image 2 exactly\.$/);
   assert.deepEqual(h.spec().inputs.map(i => i.media_id), [draft, style]);
   assert.deepEqual(h.saCalls.at(-1), { project_id: PROJECT, workspace_id: null, node: null }, 'contents are read from Story Atom when the caller leaves them out');
-  // LIGHTING is required: a perspective without it is refused before any job is written, never sent without the fragment.
-  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: icon })), err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting');
-  await assert.rejects(prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth' }, inputs: icon })), err => err.message === 'preset_field_missing' && err.details.missing.join() === 'lighting');
-  // The draft alone: the STYLE REFERENCE is read from Story Atom, and this Story Atom has none, so the route is refused.
-  await assert.rejects(prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner', lighting: 'warm amber' }, inputs: [icon[0]] })), err => err.message === 'style_not_confirmed');
+  // Owner ruling 2026-11-11: no lighting is a warning naming the field (the fragment drops out), never a refusal.
+  const dark = await prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner' }, inputs: icon }));
+  assert.deepEqual(dark.data.warnings.find(w => w.code === 'graph_field_missing').fields, ['lighting']);
+  assert.ok(!/undefined/.test(h.spec().arguments.params.prompt));
+  await prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth' }, inputs: icon }));
+  // The draft alone and no STYLE REFERENCE in Story Atom: prepared without the style line naming an image 2, and warned.
+  const unstyled = await prepareProviderJob(h.ctx, prep('location_icon', { graph: { name: 'Diner', lighting: 'warm amber' }, inputs: [icon[0]] }));
+  assert.deepEqual(h.spec().inputs.map(i => i.media_id), [draft]);
+  assert.ok(!/image 2/.test(h.spec().arguments.params.prompt));
+  assert.ok(unstyled.data.warnings.some(w => w.code === 'style_unanchored'));
   await prepareProviderJob(h.ctx, prep('location_final', { inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: media('b'), step: 'perspective' }] }));
   assert.equal(h.spec().arguments.params.prompt, LOCATION_FINAL_PROMPT);
   assert.equal(h.spec().inputs.length, 2, 'step 3 takes the two images only: no style image');
@@ -106,9 +125,9 @@ test('round 2: location and sub-location outputs link by role and slot to their 
   assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'reference', slot: 'location_draft' });
   await prepareProviderJob(h.ctx, prep('sublocation', { node: 'sublocation_booth', parent_node: 'location_diner', graph: { name: 'Booth', lighting: 'warm amber' },
     inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: style, step: 'style' }] }));
-  assert.deepEqual(h.spec().association, { node: 'sublocation_booth', role: 'icon', slot: 'location_icon', association_meta: { parent_node: 'location_diner' } });
+  assert.deepEqual(h.spec().association, { node: 'sublocation_booth', role: 'icon', slot: 'location_icon', association_meta: { parent_node: 'location_diner', made_with: 2 } });
   await prepareProviderJob(h.ctx, prep('location_final', { node: 'location_diner', inputs: [{ role: 'image_references', media_id: draft, step: 'draft' }, { role: 'image_references', media_id: style, step: 'perspective' }] }));
-  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'reference', slot: 'location_topdown' });
+  assert.deepEqual(h.spec().association, { node: 'location_diner', role: 'reference', slot: 'location_topdown', association_meta: { made_with: 4 } });
   assert.equal(presetAssociation('storyboard', { node: 'time_point_0001' }), null, 'a storyboard names its own association');
   assert.deepEqual(presetAssociation('cast_turnaround', { node: 'character_julie' }), { node: 'character_julie', role: 'sheet', slot: 'cast_turnaround' }, 'a wave-made cast sheet is linked and cut');
   assert.deepEqual(keepDraftAsTopdown({ node: 'location_diner', draft_media_id: draft }),
@@ -134,18 +153,21 @@ test('item 2: unset STYLE LINE is read from Story Atom; a caller value wins and 
 
   const caller = harness({ sa: { style_line: 'Should not be used.' } });
   await prepareProviderJob(caller.ctx, prep('location_draft', { graph: { name: 'Diner', style_line: 'Caller style.', contents: [] } }));
-  assert.equal(caller.saCalls.length, 0);
+  // Story Atom is asked once, for the style reference picture only (owner ruling 2026-11-11); the caller's style line stands.
+  assert.equal(caller.saCalls.length, 1);
   assert.match(caller.spec().arguments.params.prompt, /^Caller style\..*Dollhouse cutaway/);
 });
 
-test('item 2: a Story Atom that cannot answer leaves the field missing (refused); unreachable is passed on', async () => {
+test('item 2: a Story Atom that cannot answer leaves the style line missing (prepared, warned: the look is unanchored); unreachable is passed on', async () => {
   const missing = harness({ saError: Object.assign(new Error('story_atom_rejected'), { status: 404 }) });
-  await assert.rejects(prepareProviderJob(missing.ctx, prep('storyboard', { dissect: { kind: 'storyboard', board: { time_points: [{ time_point: 'time_point_0001', verbatim: 'Hi.' }] } } })),
-    err => err.message === 'preset_field_missing' && err.details.missing.join() === 'style_line');
-  assert.equal(missing.prepared.length, 0);
+  const out = await prepareProviderJob(missing.ctx, prep('prop_base', { node: 'prop_locket', graph: { name: 'Locket', look: 'gold' } }));
+  assert.deepEqual(out.data.warnings.find(w => w.code === 'graph_field_missing')?.fields, ['style_line']);
+  assert.ok(out.data.warnings.some(w => w.code === 'style_unanchored'));
+  assert.equal(missing.prepared.length, 1);
   const down = harness({ saError: Object.assign(new Error('story_atom_unavailable'), { status: 503 }) });
   await assert.rejects(prepareProviderJob(down.ctx, prep('location_draft', { graph: { name: 'Diner' } })), err => err.message === 'story_atom_unavailable');
-  assert.deepEqual(missingPresetFields('prop_base', { name: 'Locket', look: 'gold', style_line: '  ' }), ['style_line'], 'a blank field is missing');
+  assert.deepEqual(missingPresetFields('prop_base', { name: '  ', look: 'gold' }), ['name'], 'a blank field is missing');
+  assert.deepEqual(missingPresetFields('prop_base', { name: 'Locket', style_line: '  ' }), [], 'the style line and look never block');
   assert.deepEqual(missingPresetFields('prop_grid', { states: [] }), ['name'], 'the state grid needs no STYLE LINE: its base carries it');
 });
 
@@ -190,18 +212,13 @@ test('item 4: board inputs are the cell guide (grid input png), location, cast, 
   assert.throws(() => boardInputOrder({ cast: ['C'] }), /board_template_required/);
 });
 
-test('item 4: the storyboard prompt is the style sentence, then the scene edit built from the frames\' verbatim and dialogue', async () => {
-  const dissect = { kind: 'storyboard', board: { time_points: [
-    { time_point: 'time_point_0001', verbatim: 'Julie waits.', dialogue: [{ speaker: 'JULIE', line: 'Where is he?' }] },
-    { time_point: 'time_point_0002', verbatim: 'Evan sits.', dialogue: [] }] } };
-  const h = harness();
-  await prepareProviderJob(h.ctx, prep('storyboard', { dissect, graph: { style_line: 'Hand-inked noir.' } }));
-  assert.equal(h.spec().arguments.params.prompt, 'Hand-inked noir. ' + boardEditPrompt({ frames: [
-    { action: 'Julie waits.' }, { action: 'Evan sits.' }] }));
-  assert.equal(h.spec().arguments.params.aspect_ratio, '21:9');
-  assert.equal(h.spec().inputs, undefined, 'the inputs come from compose_board_sheets, not the prompt');
+test('item 4: the board edit prompt is the style sentence, then the scene edit built from the frames\' verbatim and dialogue', () => {
+  // Phase 5: the storyboard route is deleted, so no job reaches this builder in production; it is exercised directly
+  // as a library builder (the style sentence, then the scene edit built from the frames' verbatim and dialogue).
+  assert.equal(presetPrompt('storyboard', { style_line: 'Hand-inked noir.', frames: [{ action: 'Julie waits.' }, { action: 'Evan sits.' }] }),
+    'Hand-inked noir. ' + boardEditPrompt({ frames: [{ action: 'Julie waits.' }, { action: 'Evan sits.' }] }));
   assert.equal(boardEditPrompt({ frames: [{ action: 'Evan waits', speaker: 'EVAN', line: 'Hi.' }] }),
-    'Edit image, maintain guided cells, paint all 1 scenes into the cells of image 1 in ONE image, one scene per cell, in order. Scene 1: Evan waits. ' + P_BOARD_TAIL);
+    'Edit image, maintain guided cells, paint all 1 scenes into the 2×2 quadrant cells of image 1 in ONE image, one scene per quadrant cell, in order. Scene 1 — Cell 1 (top-left): Evan waits. Leave Cell 2 (top-right), Cell 3 (bottom-left), Cell 4 (bottom-right) of the 2×2 grid completely blank pure white; never stretch 1 scene across the full canvas or into a 1×2 layout. ' + P_BOARD_TAIL);
 });
 
 // ---------------------------------------------------------------- round 2: no drift analysis, no automatic top-down choice
@@ -224,11 +241,11 @@ test('item 6: an identity variant is priced as its own edit route, with its pare
   const variant = priceSlot(WS, { node: 'character_julie_age', slot: 'cast_turnaround', route: 'identity_variant', kind: 'reference', parent: 'character_julie' });
   assert.equal(variant.route, 'identity_variant');
   assert.equal(variant.model, 'nano_banana_2_1');
-  assert.equal(variant.credits, 1.5);
+  assert.equal(variant.credits, 2);
   assert.equal(variant.parent, 'character_julie');
   const base = priceSlot(WS, { node: 'character_julie', slot: 'cast_turnaround' });
   assert.equal(base.route, 'cast_turnaround');
-  assert.equal(base.credits, 1.5);
+  assert.equal(base.credits, 2);
   assert.equal(base.parent, undefined);
 });
 
@@ -256,9 +273,11 @@ test('item 6: identity variant input is the parent\'s current base sheet; no par
 
   await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { graph, parent_node: 'character_julie', inputs: [{ role: 'image_references', media_id: media('f') }] })),
     err => err.message === 'identity_variant_input_fixed');
-  // A caller prompt on the variant is refused before anything is read or stored.
-  await assert.rejects(prepareProviderJob(h.ctx, prep('identity_variant', { graph, prompt: 'Edit image 1. Aged.', parent_node: 'character_julie' })),
-    err => err.message === 'preset_route_prompt');
+  // A caller prompt on the variant replaces its template, with a warning (agent steer); the parent's sheet is still the input.
+  const replaced = await prepareProviderJob(h.ctx, prep('identity_variant', { graph, prompt: 'Edit image 1. Aged.', parent_node: 'character_julie' }));
+  assert.equal(h.spec().arguments.params.prompt, 'Edit image 1. Aged.');
+  assert.ok(replaced.data.warnings.some(w => w.code === 'preset_prompt_replaced'));
+  assert.deepEqual(h.spec().inputs, [{ role: 'image_references', media_id: sheet, node: 'character_julie' }]);
 });
 
 // ---------------------------------------------------------------- input order helper
@@ -275,7 +294,9 @@ test('round 2: location_icon and sub-location take the draft first and the style
   const s = { role: 'image_references', media_id: media('s'), step: 'style' }, d = { role: 'image_references', media_id: media('d'), step: 'draft' };
   for (const route of ['location_icon', 'sublocation']) {
     assert.deepEqual(orderPresetInputs(route, [s, d]).map(i => i.step), ['draft', 'style'], route);
-    assert.throws(() => orderPresetInputs(route, [d]), err => err.message === route + '_inputs', route);
+    // No style reference yet: the draft alone (owner ruling 2026-11-11); the draft itself is never optional.
+    assert.deepEqual(orderPresetInputs(route, [d]).map(i => i.step), ['draft'], route);
+    assert.throws(() => orderPresetInputs(route, [s]), err => err.message === route + '_inputs', route);
     assert.throws(() => orderPresetInputs(route, [d, s, s]), err => err.message === route + '_inputs', route);
   }
   const b = { role: 'image_references', media_id: media('b'), step: 'base' };
@@ -290,4 +311,32 @@ test('item 7: the three skills that paraphrased these prompts say the service bu
     const text = await readFile(new URL('../skills/' + name + '/SKILL.md', import.meta.url), 'utf8');
     assert.match(text, /service builds the prompt/i, name);
   }
+});
+
+// Video clip inputs (Nik 2026-10-31): six slots in a fixed order; the grounding video is optional and omitted cleanly when absent.
+test('timed prompt windows: 8 s per time point, the last end clamped to the 30 s clip (4 frames end 24–30)', async () => {
+  const { beatWindow } = await import('../src/core/tools/execution.js');
+  const { clipSeconds } = await import('../src/core/execution/routes.js');
+  assert.deepEqual([0, 1, 2, 3].map(i => beatWindow(i, clipSeconds(4))), [[0, 8], [8, 16], [16, 24], [24, 30]]);
+  assert.deepEqual([0, 1, 2].map(i => beatWindow(i, clipSeconds(3))), [[0, 8], [8, 16], [16, 24]], '3 frames are 24 s, no clamp');
+});
+
+test('clip inputs: director board, location, cast, prop, style reference, then the grounding video (video_references) when linked', async () => {
+  const { clipInputOrder } = await import('../src/core/tools/execution.js');
+  const sheets = { location: 'media_loc', cast: 'media_cast', prop: 'media_prop' };
+  const base = { dirBoard: 'media_board', sheets, styleRef: 'media_style_ref', styleNode: 'media_style', bi: { location: { name: 'Diner' }, cast: [{ name: 'Julie' }], props: [{ name: 'Locket' }] } };
+  const six = clipInputOrder({ ...base, grounding: 'media_drive' });
+  assert.deepEqual(six.inputs.map(i => [i.media_id, i.role]), [['media_board', 'image_references'], ['media_loc', 'image_references'], ['media_cast', 'image_references'],
+    ['media_prop', 'image_references'], ['media_style_ref', 'image_references'], ['media_drive', 'video_references']]);
+  assert.equal(six.inputs[4].node, 'media_style');
+  assert.deepEqual(six.orderedInputs.map(i => i.label).slice(0, 1).concat(six.orderedInputs.at(-1).label), ['Director Board', 'Grounding Video']);
+  assert.ok(six.inputs.every(i => !('label' in i)), 'labels stay out of the provider inputs');
+  const five = clipInputOrder(base);
+  assert.deepEqual(five.inputs.map(i => i.media_id), ['media_board', 'media_loc', 'media_cast', 'media_prop', 'media_style_ref']);
+  assert.ok(!five.inputs.some(i => i.role === 'video_references'), 'no grounding video, no placeholder');
+  const sparse = clipInputOrder({ dirBoard: 'media_board', sheets: { cast: 'media_cast' }, grounding: 'media_drive' });
+  assert.deepEqual(sparse.inputs.map(i => i.media_id), ['media_board', 'media_cast', 'media_drive'], 'missing slots are skipped, never padded');
+  // The clip route accepts a video_references input (enforced by prepare through the route's video_role).
+  const { ROUTES } = await import('../src/core/execution/routes.js');
+  assert.deepEqual([ROUTES.clip.media_role, ROUTES.clip.video_role], ['image_references', 'video_references']);
 });

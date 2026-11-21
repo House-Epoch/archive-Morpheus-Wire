@@ -45,7 +45,7 @@ export function missingReferences(kind, images) {
 
 // Time point resolve (04, no generation): for an entity at T, the state pinned to T, else its identity/base. A state's media is
 // the reused source's when it has identical differences with another state of the same identity (reuseFor).
-// A board covers up to six time points: an entity takes its look at the first of them where it appears.
+// A board covers up to four time points: an entity takes its look at the first of them where it appears.
 export function resolveAt(entity, timePoints) {
   const at = [].concat(timePoints);
   const states = entity.states || [];
@@ -57,6 +57,12 @@ export function resolveAt(entity, timePoints) {
     return { node: states[src].node, images: states[src].images, state: true, reused: src !== i };
   }
   return { node: entity.node, images: entity.images, state: false };
+}
+export function resolveAllAt(entity, timePoints) {
+  const at = [].concat(timePoints), seen = new Set(), out = [];
+  for (const t of at) { const r = resolveAt(entity, [t]); if (!seen.has(r.node)) { seen.add(r.node); out.push(r); } }
+  return out.length ? out : [resolveAt(entity, at)];
+
 }
 
 // Rows of one height for every image; the tallest rows that hold all of them. None fits at the floor height: cut the

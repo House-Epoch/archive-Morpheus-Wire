@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import sharp from 'sharp';
 import { safeError } from '../src/core/app.js';
-import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, expectedRatio, manualRetryImageJob, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
+import { NEEDS_CHECK_MS, WORKSPACE_RATIOS, collectProviderJob, executeProviderJob, expectedRatio, manualRetryImageJob, prepareProviderJob, routeArguments } from '../src/core/execution/jobs.js';
 import { fetchProviderOutput } from '../src/core/execution/provider-output.js';
 import { ROUTES, NANO, GPT, providerArguments } from '../src/core/execution/routes.js';
 import { toolContractHash } from '../src/core/execution/provider-session.js';
@@ -85,7 +85,7 @@ function harness({ jobs = [], statusOf = () => ({ status: 'running' }), outputs,
         retry_of: original.job_id, spec: { ...original.spec, manual_retry_of: original.job_id } };
       store.set(retry.job_id, retry); return view(retry);
     } },
-    providers: { session: async (provider, owner, fn) => fn(session) },
+    providers: { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn(session) },
     storyAtom: { isDown: () => false, raiseFlag: async (owner, payload) => { h.flags.push(payload); return { ok: true }; } },
     outputs: outputs ?? (async () => ({ bytes: Buffer.alloc(8), mime: 'image/png', size: 8, sha256: 'a'.repeat(64), source_host: 'cdn.higgsfield.ai' })),
   };
@@ -130,11 +130,11 @@ test('ambiguous image job cannot be manually resubmitted', async () => {
 test('route arguments: omitted values take the route table, a different model or ratio is refused as route_mismatch', () => {
   const cast = ROUTES.cast_turnaround;
   const applied = routeArguments('cast_turnaround', cast, { params: { prompt: PROMPT } }, 'params.prompt');
-  assert.deepEqual(applied.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
+  assert.deepEqual(applied.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '2k' });
 
   assert.throws(() => routeArguments('cast_turnaround', cast, { params: { model: GPT } }, 'params.prompt'), err => {
     assert.equal(err.message, 'route_mismatch'); assert.equal(err.status, 400);
-    assert.deepEqual(err.details, { route: 'cast_turnaround', fields: ['model'] }); return true;
+    assert.deepEqual(err.details, { route: 'cast_turnaround', fields: ['model'], models: [NANO] }); return true;
   });
 
   assert.throws(() => routeArguments('cast_turnaround', cast, { params: { model: GPT, aspect_ratio: '9:16' } }, 'params.prompt'),
@@ -155,6 +155,19 @@ test('route arguments: a workspace route accepts the nine workspace ratios and r
   assert.throws(() => routeArguments('fixed', { model: NANO, args: { aspect_ratio: '16:9' } }, { params: { aspect_ratio: '9:16' } }, 'params.prompt'));
 });
 
+test('clip route accepts only native Seedance aspects and leaves markerless legacy aspect omitted', () => {
+  assert.equal(ROUTES.clip.aspect, 'workspace');
+  assert.deepEqual([...ROUTES.clip.workspace_aspects], ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
+  for (const ratio of ROUTES.clip.workspace_aspects) {
+    assert.equal(routeArguments('clip', ROUTES.clip, { params: { aspect_ratio: ratio } }, 'params.prompt').params.aspect_ratio, ratio);
+  }
+  for (const ratio of ['4:5', '2:3', '3:2']) {
+    assert.throws(() => routeArguments('clip', ROUTES.clip, { params: { aspect_ratio: ratio } }, 'params.prompt'),
+      err => err.message === 'route_mismatch' && err.details.fields.join() === 'aspect_ratio');
+  }
+  assert.equal(routeArguments('clip', ROUTES.clip, { params: {} }, 'params.prompt').params.aspect_ratio, undefined);
+});
+
 test('route arguments: only params-based prompts are checked; other shapes pass through', () => {
   const args = { prompt: 'x', model: 'anything' };
   assert.equal(routeArguments('cast_turnaround', ROUTES.cast_turnaround, args, 'prompt'), args);
@@ -164,7 +177,7 @@ test('prepare: the frozen spec carries the route model and ratio, and a mismatch
   const h = harness();
   const tool = { name: 'generate_image', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: {
     prompt: { type: 'string' }, model: { type: 'string' }, aspect_ratio: { type: 'string' } } } } } };
-  h.ctx.providers = { session: async (provider, owner, fn) => fn({ tools: async () => [tool] }) };
+  h.ctx.providers = { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [tool] }) };
   h.ctx.repo.execution = async (owner, action, p) => {
     h.calls.push({ action, p });
     if (action !== 'prepare') throw new Error('unexpected ' + action);
@@ -174,10 +187,34 @@ test('prepare: the frozen spec carries the route model and ratio, and a mismatch
     prompt_field: 'params.prompt', prompt: PROMPT, arguments: { params: {} } };
   await prepareProviderJob(h.ctx, prep);
   const spec = called(h, 'prepare')[0].p.spec;
-  assert.deepEqual(spec.arguments.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '1k' });
+  assert.deepEqual(spec.arguments.params, { prompt: PROMPT, model: NANO, aspect_ratio: '16:9', thinking_level: 'high', resolution: '2k' });
 
   h.calls.length = 0;
-  await assert.rejects(prepareProviderJob(h.ctx, { ...prep, arguments: { params: { model: GPT } } }), err => err.message === 'route_mismatch' && err.details.fields.join() === 'model');
+  await assert.rejects(prepareProviderJob(h.ctx, { ...prep, arguments: { params: { model: 'seedream_5_flash' } } }), err => err.message === 'route_mismatch' && err.details.fields.join() === 'model');
+  assert.equal(called(h, 'prepare').length, 0);
+});
+
+// Live run 2026-11-11 item 2: the fallback the wave lists for an item (gpt_image_2_5) was refused as route_mismatch.
+test('the route fallback model is accepted by name with its own args; on the Wallet it is refused before anything is stored', async () => {
+  const frame = ROUTES.board_frame;
+  const fb = routeArguments('board_frame', frame, { params: { model: GPT, thinking_level: 'high', resolution: '1k' } }, 'params.prompt').params;
+  assert.deepEqual(fb, { model: GPT, variant: 'flare', quality: 'high', aspect_ratio: '16:9' });
+  const h = harness();
+  const tool = { name: 'generate_image', description: '', inputSchema: { type: 'object', properties: { params: { type: 'object', properties: {
+    prompt: { type: 'string' }, model: { type: 'string' }, aspect_ratio: { type: 'string' }, variant: { type: 'string' }, quality: { type: 'string' } } } } } };
+  h.ctx.providers = { list: async () => ({ connections: [{ provider: 'higgsfield' }] }), session: async (provider, owner, fn) => fn({ tools: async () => [tool] }) };
+  h.ctx.repo.execution = async (owner, action, p) => {
+    h.calls.push({ action, p });
+    return { job_id: 'job_prepared', project_id: PROJECT, state: 'prepared', version: 1, spec: p.spec, outputs: [], inputs_bound: [] };
+  };
+  const prep = { project_id: PROJECT, idempotency_key: 'prepare-key-0002', provider: 'higgsfield', route: 'person_age', tool: 'generate_image',
+    prompt_field: 'params.prompt', prompt: PROMPT, arguments: { params: { model: GPT } } };
+  await prepareProviderJob(h.ctx, prep);
+  assert.equal(called(h, 'prepare')[0].p.spec.arguments.params.model, GPT);
+  assert.equal(called(h, 'prepare')[0].p.spec.dispatch, undefined, 'the fallback goes to the connected provider, not Replicate');
+  h.calls.length = 0;
+  h.ctx.replicate = { upload: async () => 'f' };
+  await assert.rejects(prepareProviderJob(h.ctx, { ...prep, provider: 'morpheus_wallet' }), err => err.message === 'native_route_unavailable' && /connected Higgsfield/.test(err.details.reason));
   assert.equal(called(h, 'prepare').length, 0);
 });
 
@@ -282,4 +319,21 @@ test('ratio: a 16:9 job whose provider image is 16:9 is stored, with no retry', 
 test('safeError: the four job and upload codes reach the person as their coded message; other failures stay generic', () => {
   for (const code of ['upload_check_failed', 'route_mismatch', 'auto_check_failed', 'needs_check']) assert.equal(safeError(new Error(code)), code);
   assert.equal(safeError(new Error('some_internal_detail')), 'Operation failed; retry or reconnect.');
+});
+
+test('executeProviderJob: if the background queue runner claims the job while bridging inputs, returns the current job state instead of throwing', async () => {
+  const job = jobFor('cast_turnaround', { state: 'approved' });
+  const h = harness({ jobs: [job] });
+  const origExec = h.ctx.repo.execution;
+  h.ctx.repo.execution = async (owner, action, p) => {
+    if (action === 'claim') {
+      // Simulate the background queue runner having already claimed and moved the job to response_received
+      h.store.set(job.job_id, { ...job, state: 'response_received', version: 4 });
+      throw Object.assign(new Error('APPROVAL_REQUIRED'), { status: 403 });
+    }
+    return origExec(owner, action, p);
+  };
+  const res = await executeProviderJob(h.ctx, { project_id: PROJECT, job_id: job.job_id, expected_version: job.version });
+  assert.equal(res.data.state, 'response_received');
+  assert.equal(h.submitted.length, 0, 'never double-submits to the provider');
 });

@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/skills/morpheus-base-references/skill
+title: SKILL
+type: note
+---
+
 # Morpheus Base References
 
 ## Purpose
@@ -8,7 +14,7 @@ and the prop grid. Age variants, wardrobe, conditions and other states are edits
 
 ## Activation
 Activate inside GENERATE REFERENCES, after the workspace's media style is confirmed, when Story Atom's `required_media`
-lists an identity or base slot for a subject (`cast_turnaround`, `location_draft`, `location_icon`, `location_final`,
+lists an identity or base slot for a subject (with 3D worlds on, a location starts from its world instead: see `morpheus-generate-references`) (`cast_turnaround`, `location_draft`, `location_icon`, `location_final`,
 `prop_grid`). If the creator supplies a usable image, offer to promote it as the base instead of generating one.
 
 ## Procedure
@@ -22,15 +28,15 @@ lists an identity or base slot for a subject (`cast_turnaround`, `location_draft
    CONTENTS are read from Story Atom when you do not send them.
    - cast: the turnaround sheet of NAME from `appearance`, `age`, `wardrobe` (and `mark` when there is one). Image 1 is the
      service template, shipped with the code and never sent by you; image 2 is the workspace STYLE REFERENCE, sent as
-     `inputs: [{step: "style"}]` (required); an optional character photo goes as `{step: "photo"}` (image 3). Seedream 5
-     Flash edit, 16:9, 2048×1152. Code cuts the sheet at the template's lines: A front, B back, C icon, D eyes, and
+     `inputs: [{step: "style"}]` (required); an optional character photo goes as `{step: "photo"}` and is sent first, as image 1. Nano Banana 2.1
+     edit at 2k, 16:9, 2048×1152. Code cuts the sheet at the template's lines: A front, B back, C icon, D eyes, and
      E1/E2/E3 profiles and back of head (or the mark strip).
    - location: the dollhouse draft from exactly 90° above (text only, unless the person picked an
      exploration picture of the place: it is then image 1, the visual reference), then the eye-level perspective icon from the
      draft, then the final top-down edited from the draft to the icon's quality (`inputs`: `step: "perspective"` as
      image 1, `step: "draft"` as image 2); all on Nano Banana 2.1.
-   - prop: one grid of square cells, the base first then each state in order, on Seedream 5 Flash; cell 1 is the icon.
-4. Price and approve through the `references` wave (`request_wave_approval`, the APPROVE widget), then
+   - prop: one grid of square cells, the base first then each state in order, on Nano Banana 2.1; cell 1 is the icon.
+4. Freeze and start the `references` wave (`request_wave_approval`, then `story_atom_approval` approve), then
    prepare, submit and collect through `morpheus_provider_execution`. No media is generated merely by reading this skill.
 5. Review the result against the node before the person sees it (`morpheus_visual_review_and_refinement`); raise a flag
    for anything that contradicts the graph. A failed automatic check gets one retry, then a flag.
@@ -39,12 +45,12 @@ lists an identity or base slot for a subject (`cast_turnaround`, `location_draft
 
 ## Invariants
 - An identity or base is the authority for every later edit of that subject, never replaced by an independent
-  regeneration. A changed base marks its descendants stale in Story Atom; the person decides with the REBASE FORM.
+  regeneration. A changed base marks its descendants stale in Story Atom; the person decides through the rebase choices.
 - The story graph owns the facts; the base image owns their realized look.
 - No unrelated external images and no silent stand-ins for the creator's media.
 - If the source, a tool, the style or the approval is missing, say what is missing rather than manufacture completion.
 
 
-## Saved-wave approval options
+## Starting a wave
 
-A frozen saved wave may be approved either by the existing APPROVE button or by explicit contextual chat/voice yes/no through Story Atom `story_atom_approval`. Call action `present` with owned project_id/workspace_id/wave_id; show or speak its exact canonical estimate/question, then WAIT for the person’s actual current answer. Call action `confirm` with the exact returned presentation_id, channel chat|voice, verbatim person_quote, and in_reply_to_presented_estimate:true only for that response. A preview, provider connection, blanket permission, silence, unrelated or ambiguous yes never approves. A no declines that presentation and starts nothing; the wave is not cancelled. After explicit reconsideration, freeze a fresh wave and present it; do not erase a prior decision. First decision wins; after uncertainty use action `status` with the same presentation, never retry approval or provider submission blindly. Evidence is authenticated-caller, agent-attested person text, not independently authenticated speech or widget proof. Confirm only the frozen manifest; honor current person-requested scope and explicit pauses/stops. Widget approval remains available; single-job chat confirmation is unsupported—use a properly prepared saved wave where applicable.
+Starting a frozen wave (owner decision 2026-11-11): nothing waits on a price or a button press. Call Story Atom `story_atom_approval` action `approve` with the owned project_id, workspace_id and wave_id (delegated_in_chat optional) to start it; your own call, or the person's contextual yes in words, is enough. Present then confirm is optional: use it when you want the person's words on record (action `present`, show the items, then action `confirm` with the returned presentation_id, channel chat|voice and their verbatim words). A no or a stop from the person starts nothing and pauses that work. After an uncertain result use action `status`; never resubmit blindly. Every start returns the items and any known cost, which is information only.

@@ -90,6 +90,21 @@ test('a generation copy of the style reference carries the STYLE REFERENCE ONLY 
   assert.equal(calls.filter(c => c[0] === 'store').length, 1, 'stored once as its tagged variant');
 });
 
+// Nik 2026-10-31: the band runs diagonally across the MIDDLE of the style reference (so its content reads as style only), never a strip on an edge.
+test('the style tag is a diagonal yellow band through the middle of the picture, the corners and edge midpoints untouched', async () => {
+  for (const [w, h] of [[1376, 768], [1024, 1008], [1920, 1080]]) {
+    const original = await sharp({ create: { width: w, height: h, channels: 3, background: '#b2c3d4' } }).png().toBuffer();
+    const tagged = await tagStyleReference(original);
+    const { data, info } = await sharp(tagged.bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height], [w, h]);
+    const px = (x, y) => [...data.subarray((y * w + x) * 3, (y * w + x) * 3 + 3)];
+    // Along the band's own axis (24° up to the right from the centre), past the end of the text: yellow on both sides.
+    const d = Math.round(w * 0.42), a = 24 * Math.PI / 180;
+    for (const s of [1, -1]) assert.deepEqual(px(Math.round(w / 2 + s * d * Math.cos(a)), Math.round(h / 2 - s * d * Math.sin(a))), [255, 212, 0], 'yellow on the diagonal ' + w);
+    for (const [x, y] of [[0, 0], [w - 1, h - 1], [Math.floor(w / 2), 0], [Math.floor(w / 2), h - 1]]) assert.deepEqual(px(x, y), [178, 195, 212], 'untouched at ' + x + ',' + y);
+  }
+});
+
 test('only an unmarked, ready, image original is taggable; other roles are never stamped', async () => {
   const original = await source();
   const cases = [

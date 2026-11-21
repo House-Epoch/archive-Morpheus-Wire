@@ -12,13 +12,19 @@
 //                                 (no Higgsfield credentials on that PUT). Returns { media_id: hfp_<32 hex> } for its public_url.
 //                                 Runs only inside execute_provider_job for an approved job, as with Higgsfield's MCP.
 //   generate_image {params}       POST {base}/marketing-studio/image/flare {prompt, aspect_ratio, resolution, quality, image_urls}
-//                                 (THE PAID CALL). Every image route goes to this one endpoint (GPT Image 2.5 Flare): the route's
-//                                 model is not available on this path and is logged as substituted. resolution 4k/2k -> 2k,
+//                                 (THE PAID CALL). Every image route that reaches this adapter goes to this one endpoint (GPT Image
+//                                 2.5 Flare): the route's model is not available on this path and is logged as substituted. Nano Banana
+//                                 2.1 jobs do not reach it when REPLICATE_API_TOKEN is set: the app sends them to Replicate
+//                                 google/nano-banana-2.1 (src/core/execution/replicate-images.js, Nik 2026-10-31). resolution 4k/2k -> 2k,
 //                                 1k -> 1k; quality from params, else DEV_HF_FLARE_QUALITY (default high). Returns
 //                                 { job_id: <request_id> }, the receipt Morpheus records.
 //   jobs_wait {jobs, timeout_seconds}  GET {base}/requests/{request_id}/status (free), mapped to Higgsfield's jobs_wait shape.
-// When replicateKey / openaiKey are provided by dev-local.mjs, generate_video (Seedance 2.5 480p with native audio on Replicate)
-// and generate_audio (text2speech_v2 via OpenAI TTS uploaded to Higgsfield CDN) are also enabled on the dev adapter.
+//   generate_video {params}       POST {base}/bytedance/seedance-2.5/reference-to-video {prompt, duration, resolution 480p, generate_audio,
+//                                 bitrate_mode standard, aspect_ratio, image_urls / video_urls / audio_urls by media role} (THE PAID CALL),
+//                                 on the same Key auth, Idempotency-Key and request-id receipt as images. Always listed. Only with the explicit
+//                                 opt-in videoProvider 'replicate' (DEV_VIDEO_PROVIDER=replicate in dev-local.mjs, needs replicateKey) does it go
+//                                 to Replicate instead. All media goes through the Higgsfield platform API by default.
+// When openaiKey is provided by dev-local.mjs, generate_audio (text2speech_v2 via OpenAI TTS uploaded to Higgsfield CDN) is also enabled.
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import sharp from 'sharp';
 import { existsSync } from 'node:fs';
@@ -26,11 +32,17 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { SEEDANCE, SEEDANCE_ASPECTS, SEEDANCE_MAX_SECONDS, providerModelId } from '../src/core/execution/routes.js';
+import { SEEDANCE_ENDPOINT } from '../src/core/execution/native-higgsfield.js';
+const REPLICATE_SEEDANCE_MODEL = providerModelId(SEEDANCE, 'replicate');
+export { SEEDANCE_ASPECTS, SEEDANCE_ENDPOINT };
+
 
 export const PLATFORM_AS = 'dev-local:higgsfield_platform';
 export const PLATFORM_PATH = '/dev/higgsfield-platform/mcp';
 export const FLARE_ENDPOINT = 'marketing-studio/image/flare';
 export const FLARE_ASPECTS = Object.freeze(['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9']);
+// SEEDANCE_ENDPOINT and SEEDANCE_ASPECTS come from the routes.js registry (Phase 8) - no copies here.
 export const UPLOAD_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'audio/mpeg', 'audio/wav']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MEDIA = /^hfp_[0-9a-f]{32}$/;
@@ -50,7 +62,7 @@ export const PLATFORM_TOOLS = Object.freeze([
 ]);
 export const GENERATE_VIDEO_TOOL = Object.freeze({
   name: 'generate_video',
-  description: 'Video generation via Seedance 2.5 (480p, native audio always enabled).',
+  description: 'Video generation via Seedance 2.5 on the Higgsfield platform API (480p, native audio always enabled).',
   inputSchema: { type: 'object', required: ['params'], properties: { params } },
 });
 export const GENERATE_AUDIO_TOOL = Object.freeze({
@@ -61,6 +73,12 @@ export const GENERATE_AUDIO_TOOL = Object.freeze({
 
 const json = v => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const refusal = (code, extra = {}) => ({ isError: true, content: [{ type: 'text', text: JSON.stringify({ error: code, ...extra }) }] });
+const sanitizeSeedancePrompt = s => String(s || '')
+  .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')
+  .replace(/Wong\s*Kar-?wai/gi, '1990s Hong Kong neo-noir')
+  .replace(/Christopher\s*Doyle/gi, 'handheld anamorphic cinematography')
+  .replace(/Eastmancolor|Kodak\s*\d*/gi, 'analog 35mm film stock')
+  .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
 const isHttps = v => { try { return new URL(v).protocol === 'https:'; } catch { return false; } };
 
 // The imported inputs (hfp_ id -> public_url), kept in a small JSON file so a job bound before a restart still resolves.
@@ -78,9 +96,11 @@ export function memoryMediaStore() { const m = new Map(); return { get: async id
  * The adapter. key: the platform API key ('id:secret'); readInput(url) -> { bytes, mime } for a signed URL of this machine's
  * storage (throws for anything else); media: fileMediaStore / memoryMediaStore; outputHostAllowed(host) -> bool (logged only).
  */
-export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fetchImpl = fetch, base = 'https://api.higgsfield.ai', readInput, media = memoryMediaStore(), log = () => {},
+export function higgsfieldPlatform({ key, videoProvider = 'higgsfield', replicateKey = '', openaiKey = '', fetchImpl = fetch, base = 'https://api.higgsfield.ai', readInput, media = memoryMediaStore(), log = () => {},
   quality = 'high', outputHostAllowed = () => true, sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now } = {}) {
   if (!key) throw Error('higgsfieldPlatform: key required');
+  if (!['higgsfield', 'replicate'].includes(videoProvider)) throw Error('videoProvider must be higgsfield or replicate');
+  if (videoProvider === 'replicate' && !replicateKey) throw Error('videoProvider replicate requires replicateKey');
   if (!['medium', 'high'].includes(quality)) throw Error('DEV_HF_FLARE_QUALITY must be medium or high');
   const auth = () => ({ Authorization: 'Key ' + key, Accept: 'application/json' });
   async function request(method, path, body, extra = {}) {
@@ -164,8 +184,37 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
     return json({ job_id: id, status: r.data.status || 'queued' });
   }
 
-  async function generateVideo(a) {
-    if (!replicateKey) return refusal('video_provider_not_configured');
+  // Seedance 2.5 on the Higgsfield platform API (the default video path). THE PAID CALL: 5xx and thrown errors are unknown outcomes, never resubmitted.
+  async function generateVideoHiggsfield(a) {
+    let p = a?.params;
+    if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return refusal('params_invalid'); } }
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return refusal('params_invalid');
+    if (typeof p.prompt !== 'string' || !p.prompt.trim()) return refusal('prompt_required');
+    const image_urls = [], video_urls = [], audio_urls = [];
+    for (const m of Array.isArray(p.medias) ? p.medias : []) {
+      const url = typeof m?.value === 'string' ? await inputUrl(m.value) : null;
+      if (!url) return refusal('input_unavailable', { value: typeof m?.value === 'string' ? m.value.slice(0, 64) : null });
+      if (m.role === 'video_references') video_urls.push(url);
+      else if (m.role === 'audio_references') audio_urls.push(url);
+      else image_urls.push(url);
+    }
+    if (!image_urls.length && !video_urls.length && !audio_urls.length) return refusal('references_required');
+    const duration = Math.min(SEEDANCE_MAX_SECONDS, Math.max(4, Math.round(Number(p.duration) || 16)));
+    const aspect_ratio = SEEDANCE_ASPECTS.includes(p.aspect_ratio) ? p.aspect_ratio : '16:9';
+    const body = { prompt: sanitizeSeedancePrompt(p.prompt).slice(0, 2000), duration, resolution: '480p', aspect_ratio, bitrate_mode: 'standard', generate_audio: true,
+      ...(image_urls.length ? { image_urls: image_urls.slice(0, 30) } : {}), ...(video_urls.length ? { video_urls: video_urls.slice(0, 10) } : {}), ...(audio_urls.length ? { audio_urls: audio_urls.slice(0, 10) } : {}) };
+    log({ event: 'dev_hf_seedance_submit', endpoint: SEEDANCE_ENDPOINT, duration, aspect_ratio, image_urls: body.image_urls?.length ?? 0, video_urls: body.video_urls?.length ?? 0, audio_urls: body.audio_urls?.length ?? 0 });
+    const r = await request('POST', SEEDANCE_ENDPOINT, body, { 'Idempotency-Key': randomUUID() });
+    if (r.status >= 500) throw Object.assign(Error('higgsfield_unavailable'), { status: r.status });
+    if (!r.ok) return refusal('higgsfield_' + r.status, { detail: typeof r.data?.detail === 'string' ? r.data.detail.slice(0, 200) : null });
+    const id = r.data?.request_id;
+    if (typeof id !== 'string' || !UUID.test(id)) throw Error('higgsfield_receipt_unrecognized');
+    log({ event: 'dev_hf_seedance_submitted', request_id: id });
+    return json({ job_id: id, status: r.data.status || 'queued' });
+  }
+
+  // Opt-in only (videoProvider 'replicate'): Seedance 2.5 on Replicate.
+  async function generateVideoReplicate(a) {
     let p = a?.params;
     if (typeof p === 'string') { try { p = JSON.parse(p); } catch { return refusal('params_invalid'); } }
     if (!p || typeof p !== 'object' || Array.isArray(p)) return refusal('params_invalid');
@@ -177,14 +226,8 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
       if (m.role === 'video_references') video_urls.push(url);
       else image_urls.push(url);
     }
-    const duration = Math.min(30, Math.max(5, Math.round(Number(p.duration) || 15)));
+    const duration = Math.min(SEEDANCE_MAX_SECONDS, Math.max(8, Math.round(Number(p.duration) || 16)));
     const aspect_ratio = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', 'adaptive'].includes(p.aspect_ratio) ? p.aspect_ratio : '16:9';
-    const sanitizeSeedancePrompt = s => String(s || '')
-      .replace(/Wong\s*Kar-?wai\s*\/?\s*Christopher\s*Doyle/gi, '1990s Hong Kong neo-noir auteur')
-      .replace(/Wong\s*Kar-?wai/gi, '1990s Hong Kong neo-noir')
-      .replace(/Christopher\s*Doyle/gi, 'handheld anamorphic cinematography')
-      .replace(/Eastmancolor|Kodak\s*\d*/gi, 'analog 35mm film stock')
-      .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
     const repInput = {
       prompt: sanitizeSeedancePrompt(p.prompt).slice(0, 4000),
       resolution: '480p',
@@ -194,8 +237,8 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
       ...(image_urls.length ? { reference_images: image_urls.slice(0, 30) } : {}),
       ...(video_urls.length ? { reference_videos: video_urls.slice(0, 4) } : {}),
     };
-    log({ event: 'dev_seedance_2_5_submit', model: 'bytedance/seedance-2.5', resolution: '480p', generate_audio: true, duration, aspect_ratio, reference_images: image_urls.length, reference_videos: video_urls.length });
-    const res = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
+    log({ event: 'dev_seedance_2_5_submit', model: REPLICATE_SEEDANCE_MODEL, resolution: '480p', generate_audio: true, duration, aspect_ratio, reference_images: image_urls.length, reference_videos: video_urls.length });
+    const res = await fetchImpl('https://api.replicate.com/v1/models/' + REPLICATE_SEEDANCE_MODEL + '/predictions', {
       method: 'POST',
       redirect: 'error',
       signal: AbortSignal.timeout(45000),
@@ -280,7 +323,7 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
               .replace(/Madame will think I'm keeping you/gi, 'The steward will think I am delaying the match');
             const retryInput = { ...custom.repInput, prompt: safePrompt, ...(envImgs.length ? { reference_images: envImgs } : {}) };
             log({ event: 'dev_seedance_2_5_e005_fallback', job_id: j.job_id, old_replicate_id: custom.replicate_id, reference_images: envImgs.length });
-            const rRes = await fetchImpl('https://api.replicate.com/v1/models/bytedance/seedance-2.5/predictions', {
+            const rRes = await fetchImpl('https://api.replicate.com/v1/models/' + REPLICATE_SEEDANCE_MODEL + '/predictions', {
               method: 'POST', redirect: 'error', signal: AbortSignal.timeout(45000),
               headers: { Authorization: 'Bearer ' + replicateKey, 'Content-Type': 'application/json', Accept: 'application/json' },
               body: JSON.stringify({ input: retryInput }),
@@ -307,7 +350,7 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
       if (!s) return { index: j.index, job_id: j.job_id, status: 'unknown' }; // unread: still running, never a failure
       const st = String(s.status || 'unknown').toLowerCase();
       if (st !== 'completed') return { index: j.index, job_id: j.job_id, status: st };
-      const results = (s.images || []).map(i => i?.url).filter(isHttps).map(url => ({ url }));
+      const results = [...(s.images || []).map(i => i?.url), s.video?.url].filter(isHttps).map(url => ({ url }));
       for (const { url } of results) { const host = new URL(url).hostname; if (!outputHostAllowed(host)) log({ event: 'dev_hf_platform_output_host_not_allowed', host, fix: 'PROVIDER_OUTPUT_HOSTS_JSON={"higgsfield":["' + host + '"]}' }); }
       return { index: j.index, job_id: j.job_id, status: 'completed', results };
     };
@@ -318,7 +361,7 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
 
   const tools = Object.freeze([
     ...PLATFORM_TOOLS,
-    ...(replicateKey ? [GENERATE_VIDEO_TOOL] : []),
+    GENERATE_VIDEO_TOOL,
     ...(openaiKey ? [GENERATE_AUDIO_TOOL] : []),
   ]);
 
@@ -327,7 +370,7 @@ export function higgsfieldPlatform({ key, replicateKey = '', openaiKey = '', fet
     async call(name, args) {
       if (name === 'media_import_url') return importUrl(args);
       if (name === 'generate_image') return generateImage(args);
-      if (name === 'generate_video' && replicateKey) return generateVideo(args);
+      if (name === 'generate_video') return videoProvider === 'replicate' ? generateVideoReplicate(args) : generateVideoHiggsfield(args);
       if (name === 'generate_audio' && openaiKey) return generateAudio(args);
       if (name === 'jobs_wait') return jobsWait(args);
       return refusal('unknown_tool');

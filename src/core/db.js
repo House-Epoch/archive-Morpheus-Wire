@@ -1,8 +1,9 @@
-import {chatPreviewRows} from './chat-preview.js';
-import {isHiddenLink} from './board-policy.js';
+import {chatPreviewRows, chatDerivative, portalPreviews, previewWarmer, MEDIA_LINK_TTL_SECONDS} from './chat-preview.js';
+import { logLine } from './log.js';
 import { createClient } from '@supabase/supabase-js';
 import { createHash, randomBytes } from 'node:crypto';
 import { isUserId } from './ids.js';
+import { purgeMediaProject } from './delete-project.js';
 
 export const hash = s => createHash('sha256').update(s).digest('hex');
 export const nonce = () => randomBytes(32).toString('base64url');
@@ -30,7 +31,10 @@ export function database(env) {
 
 // Every media, link, wave and job read or write goes through a SQL gateway that scopes rows to the owner the service
 // resolved (a local OAuth token or the shared Story Atom token). Storage calls only mint short-lived signed capabilities.
-export function repository(db) {
+// Actions after which a clean image is ready: its chat preview is made then, off the request path, so the graph never has to.
+const READY_ACTIONS = { mwcp_media_gateway: new Set(['finalize_media_upload', 'derive_finalize']), mwcp_execution: new Set(['ingest_finalize']) };
+
+export function repository(db, { log = logLine } = {}) {
   const rpc = async (name, args) => {
     if (!db) throw fail('Database unavailable', 503);
     const { data, error } = await db.rpc(name, args);
@@ -43,14 +47,33 @@ export function repository(db) {
     }
     return data;
   };
-  const chatThumbCache = new Map();
+  const chatThumbCache = new Map(), payerCache = new Map();
   const storage = () => {
     if (!db) throw fail('Storage unavailable', 503);
     return db.storage.from(BUCKET);
   };
+  const warmer = previewWarmer(storage, chatThumbCache, { log });
+  // Never fails the write that made the media ready: a failure is logged and the graph read makes the preview later.
+  const looking = new Set();
+  const warmAfter = (owner, p) => {
+    if (!p?.project_id || !p?.media_id) return;
+    const lookup = rpc('mwcp_media_gateway', { p_owner: owner, p_action: 'media_capability', p: { project_id: p.project_id, media_id: p.media_id } })
+      .then(media => warmer.schedule([media]))
+      .catch(error => log({ event: 'chat_preview_warm_failed', media_id: p.media_id, error }))
+      .finally(() => looking.delete(lookup));
+    looking.add(lookup);
+  };
+  const ready = (fn, owner, action, p) => rpc(fn, { p_owner: owner, p_action: action, p }).then(data => {
+    if (READY_ACTIONS[fn].has(action)) warmAfter(owner, p);
+    return data;
+  });
   return {
-    media: (owner, action, p) => rpc('mwcp_media_gateway', { p_owner: owner, p_action: action, p }),
-    execution: (owner, action, p) => rpc('mwcp_execution', { p_owner: owner, p_action: action, p }),
+    deleteProject: async (owner, project, options) => {
+      await rpc('mwcp_media_gateway', {p_owner:owner,p_action:'list_media',p:{project_id:project,limit:1,offset:0}});
+      return purgeMediaProject(db, owner, project, options);
+    },
+    media: (owner, action, p) => ready('mwcp_media_gateway', owner, action, p),
+    execution: (owner, action, p) => ready('mwcp_execution', owner, action, p),
     executionManualRetry: (owner, p) => rpc('mwcp_execution_manual_retry', { p_owner: owner, p }),
     wave: (owner, action, p) => rpc('mwcp_waves_gateway', { p_owner: owner, p_action: action, p }),
     assembly: (owner, action, p) => rpc('mwcp_assembly_gateway', { p_owner: owner, p_action: action, p }),
@@ -66,6 +89,29 @@ export function repository(db) {
     approveExecution: (owner, job, manifestHash, expectedVersion) => rpc('mwcp_execution_approve', {
       p_owner: owner, p_job: job, p_manifest_hash: manifestHash, p_expected_version: expectedVersion,
     }),
+    // The provider selected in the person's account (owner decision 2026-11-11, D2): studio_prefs.payer (wallet | higgsfield | runway), kept by
+    // the web Studio's provider picker under the person's auth uuid, which Story Atom's sa_users row maps from the user_<name> owner here.
+    // null when the person never chose (the Wallet). A failed read is an error, never a silent switch of provider.
+    accountProvider: async owner => {
+      if (!db || !isUserId(owner)) return null;
+      const hit = payerCache.get(owner);
+      if (hit && hit.until > Date.now()) return hit.payer;
+      // A database without these tables (a media-only deployment) has no account selection: the Wallet.
+      const absent = e => ['PGRST205', '42P01', '42703'].includes(e?.code);
+      const users = await db.from('sa_users').select('auth_user_id').eq('id', owner).limit(1);
+      if (users.error && !absent(users.error)) throw fail('account_provider_unavailable', 503);
+      const uuid = users.data?.[0]?.auth_user_id;
+      let payer = null;
+      if (uuid) {
+        const prefs = await db.from('studio_prefs').select('payer').eq('user_id', uuid).limit(1);
+        if (prefs.error && !absent(prefs.error)) throw fail('account_provider_unavailable', 503);
+        payer = prefs.data?.[0]?.payer ?? null;
+      }
+      if (users.error) log({ event: 'account_provider_table_missing', code: users.error.code });
+      if (payerCache.size >= 1000) payerCache.delete(payerCache.keys().next().value);
+      payerCache.set(owner, { payer, until: Date.now() + 10000 });
+      return payer;
+    },
     ready: async () => {
       if (!db) return false;
       const { error } = await db.from('mwcp_media').select('media_id').limit(0);
@@ -86,17 +132,26 @@ export function repository(db) {
       if (!isUserId(user)) throw fail('Sign in through Story House first', 401);
       return user;
     },
+    // previews_pending: ready media whose preview is still being made in the background; the reader asks again for those.
     portal: async (owner, project) => {
       const snap = await rpc('mwcp_portal_snapshot', { p_owner: owner, p_project: project });
-      const ready = snap.media.filter(a => a.status === 'ready');
-      const previews = {};
-      if (ready.length) {
-        const rows = await chatPreviewRows(storage(), ready, chatThumbCache);
-        for (const [i, row] of rows.entries()) if (row.signedUrl) previews[ready[i].media_id] = row.signedUrl;
-      }
-      // The composed director board is internal: its links leave the portal snapshot too.
-      return { ...snap, links: snap.links.filter(l => !isHiddenLink(l)), media: snap.media.map(({ object_path, ...a }) => a), previews };
+      const items = snap.media.filter(a => a.status === 'ready');
+      const { previews, pending } = items.length
+        ? await portalPreviews(storage(), items, chatThumbCache, { warm: list => warmer.schedule(list), skip: path => warmer.failedRecently(path), log })
+        : { previews: {}, pending: [] };
+      return { ...snap, media: snap.media.map(({ object_path, ...a }) => a), previews, previews_pending: pending };
     },
+    // Resolves when no background preview is being made (tests and the backfill script wait on it).
+    previewsIdle: async () => { while (looking.size) await Promise.all(looking); await warmer.idle(); },
+    // The owner's ready media in one project that has no preview yet (scripts/backfill-previews.mjs), and queuing them.
+    missingPreviews: async (owner, project) => {
+      const snap = await rpc('mwcp_portal_snapshot', { p_owner: owner, p_project: project });
+      let missing = [];
+      const { pending } = await portalPreviews(storage(), snap.media.filter(a => a.status === 'ready'), chatThumbCache, { inline: 0, warm: list => { missing = list; }, log });
+      if (pending.length !== missing.length) throw fail('Previews unavailable', 502);
+      return missing;
+    },
+    warmPreviews: items => warmer.schedule(items),
     upload: async path => {
       const { data, error } = await storage().createSignedUploadUrl(path, { upsert: false });
       if (error) throw fail('Upload capability unavailable', 502);
@@ -106,11 +161,11 @@ export function repository(db) {
       // Media readers pass owner-checked capabilities, never story text or arbitrary paths.
       // Historical callers with plain paths continue to receive their original URLs.
       if (assets.every(a => typeof a === 'string')) {
-        const { data, error } = await storage().createSignedUrls(assets, 300);
+        const { data, error } = await storage().createSignedUrls(assets, MEDIA_LINK_TTL_SECONDS);
         if (error) throw fail('Previews unavailable', 502);
         return data;
       }
-      return chatPreviewRows(storage(), assets, chatThumbCache);
+      return chatPreviewRows(storage(), assets, chatThumbCache, 4, log);
     },
     // Server-side reads of stored bytes (tagging, dialogue checks).
     download: async (path, maxBytes = 52428800) => {
@@ -121,6 +176,12 @@ export function repository(db) {
       if (!bytes.length || bytes.length > maxBytes) throw fail('Source media invalid', 422);
       return bytes;
     },
+    // The cached private WebP derivative of one stored original (created once by render(bytes), then reused): its bytes.
+    derivative: async (path, render) => {
+      const { data, error } = await storage().download(await chatDerivative(storage(), path, render, chatThumbCache));
+      if (error || !data) throw fail('Storage unavailable', 502);
+      return Buffer.from(await data.arrayBuffer());
+    },
     // Deletes one storage object (a short-lived generation copy). Never a media row.
     remove: async path => {
       const { error } = await storage().remove([path]);
@@ -130,8 +191,9 @@ export function repository(db) {
       const { error } = await storage().upload(path, bytes, { contentType, upsert: true });
       if (error) throw fail('Storage unavailable', 502);
     },
-    preview: async path => {
-      const { data, error } = await storage().createSignedUrl(path, 300);
+    // ttl: the owner's link by default; a link handed to a provider asks for its own short one.
+    preview: async (path, ttl = MEDIA_LINK_TTL_SECONDS) => {
+      const { data, error } = await storage().createSignedUrl(path, ttl);
       if (error) throw fail('Preview unavailable', 502);
       return data.signedUrl;
     },

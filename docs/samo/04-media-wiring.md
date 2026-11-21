@@ -1,3 +1,9 @@
+---
+permalink: luna-portal/repos/morpheus-media/docs/samo/04-media-wiring
+title: 04-media-wiring
+type: note
+---
+
 > DECIDED WITH NIK (tagged images): store BOTH copies, linked to the same node. The TAGGED copy (name label burned in) is the only one fed to generation. The CLEAN copy is the only one shown in the UI and offered for download.
 
 # 04 · MEDIA WIRING — schema → media, deterministic (no agent judgement)
@@ -33,14 +39,14 @@ Sub-locations: drawn in parent's dollhouse; own eye-level perspective only. Loca
 ## Time point resolve (code, no generation)
 For each entity at T: state whose time point IDs include T, else identity/base.
 
-## Storyboard (6 time points)
-Prompt = source only: `[STYLE LINE] Six film frames, one per cell of image 1, in order: 1 [verbatim T1] … 6 [verbatim T6]`. Input order: 1 SHOT LAYOUT SHEET (code-built 3×2, 3024×1296, each cell = that time point's graph details only, auto-fit text, floor 6 px) → location sheet → cast sheet → prop sheet → style ref (only place style ref is used). nano_banana_2_1 21:9 3024×1296 → cells 1008×648 → trim 40 top / 41 bottom → 1008×567 → upscale 1088×612. Redo one frame: A EDIT (frame as image 1 + change) or B REGENERATE (1-cell layout, 16:9, sliced sheets). Redo scene = rerun grid.
+## Storyboard (4 time points)
+Prompt = source only: `[STYLE LINE] Four film frames, one per cell of image 1, in order: 1 [verbatim T1] … 4 [verbatim T4]`. Input order: 1 SHOT LAYOUT SHEET (code-built 2×2, 2016×1134, each cell = that time point's graph details only, auto-fit text, floor 6 px) → location sheet → cast sheet → prop sheet → style ref (only place style ref is used). nano_banana_2_1 16:9 2016×1134 → cells 1008×567 (cut inside the guide lines) → upscale 1088×612. Redo one frame: A EDIT (frame as image 1 + change) or B REGENERATE (1-cell layout, 16:9, sliced sheets). Redo scene = rerun grid.
 
-## Director board (code, internal, 5040×2160 21:9)
-6 frames 1088×612 at x 56/1200/2344, y 56/1108; 420 px text band (dialogue + verbatim + time point). Sidebar x 3544→5023: cast area 1479×1274 + location top-down 1419×798. Cast tiers: 1 = OPTION 2 layout (A B C across, D eyes full width, E profiles full width) · 2 = two stacked sheets 1132×637 · 3–5 = column cards · 6 = 2×3 sheets 738×415 · 7–9 = front+back 234×416 · 10–18 = front only. Billing order left→right, top→bottom. User sees only the 6 frames as WebP.
+## Director board (code, internal, 5040×2160)
+4 frames 1568×882 (2×2, read 1 → 2 then 3 → 4) at x 188/1788, y 32/1096; 150 px text band (dialogue + verbatim, auto-fit up to 28 px). Sidebar x 3544→5023: cast area 1479×1274 + location top-down 1419×798. Cast tiers: 1 = OPTION 2 layout (A B C across, D eyes full width, E profiles full width) · 2 = two stacked sheets 1132×637 · 3–5 = column cards · 6 = 2×3 sheets 738×415 · 7–9 = front+back 234×416 · 10–18 = front only. Billing order left→right, top→bottom. User sees only the 4 frames as WebP.
 
 ## Video prompt
-`GENRE: [genre] — [description]. One continuous shot sequence following the director board, frames 1→6. 0–5 s: [T1] 5–10 s: [T2] … 25–30 s: [T6]` — no media style, dialogue rides inside the source. Inputs (4): director board → location sheet → cast sheet → prop sheet.
+`GENRE: [genre] — [description]. One continuous shot sequence following the director board, frames 1→4. 0–8 s: [T1] 8–16 s: [T2] … 24–30 s: [T4]` — no media style, dialogue rides inside the source. Inputs (6 slots): director board → location sheet → cast sheet → prop sheet → style reference sheet → grounding video (optional; omitted when absent).
 
 ## Comic page
 `GENRE … MEDIA STYLE … Make a comic book page with panels, one per cell of image 1, in reading order. Use comic jargon: onomatopoeia, speech bubbles and captions, text EXACTLY as written in the source. 1 [T1] … 6 [T6]` Inputs: panel layout sheet · cast · location · prop · style ref. Fewer panels OK. Not dissected.
