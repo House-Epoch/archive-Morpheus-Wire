@@ -24,13 +24,11 @@ def restore(archive, name, destination):
         return
     git(destination, "fetch", "--quiet", "--no-tags", str(archive.resolve()), branch)
     updates = []
-    for entry in source["refs"]:
-        ref, oid = entry.split()
-        exists = subprocess.run(
-            ["git", "-C", str(destination), "cat-file", "-e", oid],
-            stderr=subprocess.DEVNULL,
-        ).returncode == 0
-        if not exists:
+    entries = [entry.split() for entry in source["refs"]]
+    probes = "".join(oid + "\n" for _, oid in entries).encode()
+    availability = git(destination, "cat-file", "--batch-check=%(objecttype)", data=probes)
+    for (ref, oid), object_type in zip(entries, availability.splitlines(), strict=True):
+        if object_type.endswith(b" missing"):
             tag = git(archive, "show", f"{branch}:annotated-tag-objects/{oid}")
             actual = git(destination, "hash-object", "-t", "tag", "-w", "--stdin", data=tag)
             if actual.decode().strip() != oid:
