@@ -1,0 +1,164 @@
+{
+  "sources": 27,
+  "deleted": [
+    {
+      "repo": "House-Epoch/storyatom-cloud-sdk",
+      "id": 1425388969,
+      "verification": "REST 404 and absent in paginated org inventory; empty archive restoration checked"
+    },
+    {
+      "repo": "House-Epoch/storyatom-archive",
+      "id": 1426299432,
+      "verified_at": "2026-11-21T22:51:31.668252+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/storyatom-research",
+      "id": 1423754976,
+      "verified_at": "2026-11-21T22:51:36.522691+00:00",
+      "refs": 3,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/story-atom-local",
+      "id": 1423754289,
+      "verified_at": "2026-11-21T22:51:41.367329+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheuswire-umbrella-legacy",
+      "id": 1426290856,
+      "verified_at": "2026-11-21T22:51:55.784074+00:00",
+      "refs": 4,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/storyatom-umbrella-legacy",
+      "id": 1426290759,
+      "verified_at": "2026-11-21T22:52:00.311198+00:00",
+      "refs": 4,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheus-archive",
+      "id": 1426299290,
+      "verified_at": "2026-11-21T22:52:59.093036+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/lucid-lines-archive",
+      "id": 1426299877,
+      "verified_at": "2026-11-21T22:55:41.272355+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheuswire",
+      "id": 1435153259,
+      "verified_at": "2026-11-21T22:55:51.277458+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheus-media-sdk",
+      "id": 1420258873,
+      "verified_at": "2026-11-21T23:00:42.548160+00:00",
+      "refs": 29,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheus-skills",
+      "id": 1461479116,
+      "verified_at": "2026-11-21T23:05:56.199879+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheus-contracts",
+      "id": 1461478937,
+      "verified_at": "2026-11-21T23:06:01.241695+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/MW2",
+      "id": 1378976641,
+      "verified_at": "2026-11-21T23:06:05.685183+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheus-runtime",
+      "id": 1461479321,
+      "verified_at": "2026-11-21T23:11:27.842602+00:00",
+      "refs": 1,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/archive_story_atom",
+      "id": 1304622066,
+      "verified_at": "2026-11-21T23:11:32.479121+00:00",
+      "refs": 221,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/morpheus-media",
+      "id": 1420352108,
+      "verified_at": "2026-11-21T23:11:37.218823+00:00",
+      "refs": 112,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/cloud-studio",
+      "id": 1420260805,
+      "verified_at": "2026-11-21T23:11:42.434334+00:00",
+      "refs": 277,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    },
+    {
+      "repo": "House-Epoch/story-atom",
+      "id": 1421692768,
+      "verified_at": "2026-11-21T23:11:46.973351+00:00",
+      "refs": 207,
+      "verification": "REST 404 and original ID absent from paginated org inventory"
+    }
+  ],
+  "retained": [
+    "House-Epoch/ScreenWire-AI",
+    "House-Epoch/local-studio",
+    "House-Epoch/lucid-graph-screenwire",
+    "House-Epoch/morpheus-scripts",
+    "House-Epoch/screenwire-backend",
+    "House-Epoch/screenwire-backend-baseline",
+    "House-Epoch/screenwire-cleanup",
+    "House-Epoch/screenwire-lucid-graph-pipeline",
+    "House-Epoch/standalone-screenwire"
+  ],
+  "source_restore": {
+    "archive": "cd5726073bffcd118fa4cddab89703bf692b49a0",
+    "sources": 27,
+    "remote_refs": 1779,
+    "annotated_tags": 2,
+    "historical_gitlinks": 199,
+    "verified_private_supplements": {
+      "github-records": 663,
+      "lucid-lines-records": 30,
+      "retirement-evidence": 9,
+      "service-history": 1069,
+      "unpublished-addendum": 101,
+      "unpublished-base": 75,
+      "unpublished-history": 32
+    }
+  },
+  "unpublished_restore": {
+    "original_commits": 376,
+    "dedicated_stashes": 9,
+    "stash_ids_verified": 9,
+    "unlinked_worktrees": 28,
+    "working_file_states": 3891,
+    "remote_clone": "proof-files-cd5726073bff"
+  }
+}

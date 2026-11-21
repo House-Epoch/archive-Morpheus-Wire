@@ -47,3 +47,5 @@ python restore_unpublished.py . ../decrypted-supplements ../restored-unpublished
 ```
 
 The tool restores the bundles in dependency order, reconstructs reference objects, checks each recorded original commit and runs a full Git integrity check. The tar files also contain working-file manifests. For formerly unlinked worktrees, the manifest records the original blob ID for each captured file, including working copies with Windows line endings. The original Git staging state was unavailable for those directories.
+
+[Source outcomes](SOURCE-OUTCOMES.md) lists the exact disposition of every source repository. [Verification receipts](verification.json) record the tested archive revision, the unpublished-work restore checks and each deleted repository ID. The `local-ref-names` owner supplement preserves the additional original branch and tag names found in local checkouts and backups.
