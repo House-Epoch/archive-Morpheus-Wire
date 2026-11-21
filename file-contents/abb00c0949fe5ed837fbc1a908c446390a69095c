@@ -1,0 +1,43 @@
+// Media ports (PLAN-022 layout: src/{application,ports,adapters}).
+//
+// Application code depends on these shapes; adapters implement them. `assertPort` checks an
+// injected implementation at the seam, so a missing method fails when the host is wired, not in
+// the middle of a paid job. Ports carry no credentials: a host injects a resolved connection or
+// a credential callback, never a key in code.
+
+/** Method names each port requires. */
+export const PORT_SHAPES = Object.freeze({
+  // Higgsfield-only media generation (adapters/higgsfield/provider-port.mjs).
+  MediaProviderPort: Object.freeze(['capabilities', 'submitJob', 'pollJob', 'downloadOutput', 'uploadMedia']),
+  // Private-bucket bytes (adapters/asset-store/asset-store.mjs).
+  AssetStorePort: Object.freeze(['putObject', 'getObject', 'createSignedUrl', 'verifyAndLink']),
+  // SpatialLang operation catalog (adapters/spatial/engine-port.mjs): one `operation(id, input)`.
+  SpatialOperationPort: Object.freeze(['operation', 'describe']),
+  // Speech recognition with word timings (adapters/asr/asr.mjs).
+  AsrPort: Object.freeze(['transcribe']),
+  // Text recognition with line boxes (adapters/ocr/ocr.mjs).
+  OcrPort: Object.freeze(['recognize']),
+  // External animation/model acquisition (adapters/animation-assets/*), e.g. Meshy.
+  AnimationAssetsPort: Object.freeze(['capabilities', 'requestAnimation', 'pollAnimation', 'downloadAsset']),
+  // Paid-request transport used by the live qualification harness (adapters/qualification/*).
+  QualificationTransport: Object.freeze(['describe', 'estimate', 'submit', 'poll', 'download']),
+});
+
+export class PortContractError extends Error {
+  constructor(port, missing) {
+    super(`${port} is missing ${missing.join(', ')}`);
+    this.name = 'PortContractError';
+    this.code = 'port_contract_violation';
+    this.port = port;
+    this.missing = missing;
+  }
+}
+
+/** Throws `port_contract_violation` unless `impl` has every method `port` requires. Returns impl. */
+export function assertPort(port, impl) {
+  const shape = PORT_SHAPES[port];
+  if (!shape) throw new RangeError(`Unknown port "${port}"`);
+  const missing = shape.filter((m) => typeof impl?.[m] !== 'function');
+  if (missing.length) throw new PortContractError(port, missing);
+  return impl;
+}

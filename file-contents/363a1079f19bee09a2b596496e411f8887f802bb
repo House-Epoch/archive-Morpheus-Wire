@@ -1,0 +1,186 @@
+// Shadow replay (F-06.19) and the candidate preview read model (F-06.20), with the contamination barrier (F-20.11).
+//
+// Replay reads COMMITTED owner receipts (read-only, under the owner's RLS), runs a pure candidate over each one, and
+// writes the comparison ONLY to the morpheus-shadow bucket. The engine holds no canonical write capability at all:
+//   - its sink is a storage client narrowed to ['morpheus-shadow'] (anything else is refused at construction);
+//   - every object path is forced under shadow/<projectId>/replay/ and checked for traversal before any write;
+//   - it never receives a write SQL handle: receipts come through a read port, and the engine has no INSERT/UPDATE.
+// SHADOW_REPLAY_ENABLED gates replay and CANDIDATE_PREVIEW_ENABLED gates the preview read, both from the project's
+// stored policy snapshot; an emergency stop denies both.
+import crypto from 'node:crypto';
+import { canonicalizeJcs } from '@morpheus/contracts';
+import { fetchLatestPolicySnapshot } from './flags-engine.mjs';
+import { withOwnerRoleTx } from './owner-routing.mjs';
+import { SHADOW_BUCKET, assertObjectPath, storageError } from '../adapters/storage-http.mjs';
+
+const sha256 = (v) => crypto.createHash('sha256').update(typeof v === 'string' ? v : canonicalizeJcs(v)).digest('hex');
+function contamination(message) {
+  return storageError('shadow_contamination_refused', message);
+}
+
+/** A sink that can only ever write morpheus-shadow, under one project prefix. */
+export function createShadowSink(storage, { projectId }) {
+  const buckets = storage?.buckets ?? [];
+  if (buckets.length !== 1 || buckets[0] !== SHADOW_BUCKET) {
+    throw contamination(`A shadow sink must be narrowed to ${SHADOW_BUCKET} only; got [${buckets.join(', ')}]`);
+  }
+  if (!/^[A-Za-z0-9_.-]{1,128}$/.test(projectId ?? '')) throw contamination('A shadow sink needs a plain projectId');
+  const root = `shadow/${projectId}/replay`;
+  return {
+    root,
+    async write(name, value) {
+      const rel = `${root}/${name}`;
+      assertObjectPath(rel);
+      if (!rel.startsWith(`${root}/`) || name.includes('/')) throw contamination(`Shadow writes stay under ${root}/`);
+      const bytes = Buffer.from(JSON.stringify(value, null, 2));
+      return storage.put({ bucket: SHADOW_BUCKET, objectPath: rel, bytes, contentType: 'application/json', upsert: true });
+    },
+    async read(name) {
+      const bytes = await storage.getBytes({ bucket: SHADOW_BUCKET, objectPath: `${root}/${name}` });
+      return bytes ? JSON.parse(bytes.toString('utf8')) : null;
+    },
+  };
+}
+
+/**
+ * Operations whose committed runtime receipts keep their input, so a replay can run the same command again on the
+ * candidate composition. Each is deterministic for a given input and its payload carries no secret.
+ */
+export const SHADOW_REPLAYABLE_OPERATIONS = Object.freeze(new Set(['media.compileShot']));
+
+// Identities minted per committed request (the frozen packet's id derives from the canonical request id) are not
+// output content; they are left out of the comparison on both sides. Everything else must match.
+const REPLAY_IDENTITY_FIELDS = Object.freeze({ 'media.compileShot': ['packetId'] });
+export function replayComparable(operation, { outcome, data }) {
+  const drop = REPLAY_IDENTITY_FIELDS[operation] ?? [];
+  const kept = data && typeof data === 'object' && !Array.isArray(data)
+    ? Object.fromEntries(Object.entries(data).filter(([k]) => !drop.includes(k))) : data ?? null;
+  return { outcome, data: kept };
+}
+
+/**
+ * Read-only port over committed receipts: the Media owner's (media_private, which the runtime's policy layer may read)
+ * and the runtime's own command receipts that kept a replay input. Other owners' receipts come through ports injected
+ * by the composition root (readCommitted option).
+ */
+export function createCommittedReceiptReader(sql) {
+  return async function readCommitted({ projectId, ownerAuthId, domain = 'media', limit = 200 }) {
+    if (domain === 'runtime') {
+      return withOwnerRoleTx(sql, 'role_runtime_app', ownerAuthId, async (tx) => {
+        await tx.unsafe('SET TRANSACTION READ ONLY');
+        const rows = await tx`SELECT receipt_id, project_id, owner_auth_id, payload, created_at FROM runtime_private.hook_receipts
+          WHERE project_id = ${projectId} AND hook_name = 'runtime.command_receipt' AND payload ? 'replayInput'
+          ORDER BY created_at, receipt_id LIMIT ${limit}`;
+        return rows.map((r) => ({
+          owner_namespace: 'morpheus-runtime', principal_id: null, project_id: r.project_id, owner_auth_id: r.owner_auth_id,
+          request_id: r.payload.requestId, request_digest_sha256: r.payload.requestDigestSha256,
+          // The canonical answer the caller got: outcome and data of the committed result.
+          result_payload: replayComparable(r.payload.replayInput?.operation, { outcome: r.payload.result?.outcome ?? 'applied', data: r.payload.result?.data ?? null }),
+          replay_input: r.payload.replayInput, owner_epoch: 0, committed_at: r.created_at,
+        }));
+      });
+    }
+    if (domain !== 'media') throw storageError('receipt_port_required', `No ${domain} receipt port is composed`);
+    return withOwnerRoleTx(sql, 'role_media_app', ownerAuthId, async (tx) => {
+      await tx.unsafe('SET TRANSACTION READ ONLY');
+      return tx`SELECT owner_namespace, principal_id, project_id, request_id, request_digest_sha256, result_payload, owner_epoch, committed_at
+                FROM media_private.domain_command_receipts WHERE project_id = ${projectId} ORDER BY committed_at, request_id LIMIT ${limit}`;
+    });
+  };
+}
+
+/**
+ * The candidate engine for runtime receipts: the committed command is dispatched again through a candidate
+ * dispatcher (composed by the host with the candidate's owner ports and no database, so it has no canonical write
+ * capability). Its answer is compared with the canonical one by digest.
+ */
+export function createDispatcherCandidate({ dispatcher }) {
+  if (typeof dispatcher?.dispatch !== 'function') throw new TypeError('a candidate dispatcher is required');
+  return async (receipt) => {
+    const input = receipt.replay_input;
+    if (!input?.operation || !SHADOW_REPLAYABLE_OPERATIONS.has(input.operation)) throw new Error('receipt_not_replayable');
+    const res = await dispatcher.dispatch({ contract: 'runtime.command/1', contractVersion: input.contractVersion ?? '1.0.0', projectId: receipt.project_id,
+      requestId: `shadow_${crypto.randomUUID()}_${receipt.request_id}`, /* a fresh execution, never a receipt replay */ operation: input.operation, payload: input.payload ?? {} },
+    { ownerAuthId: receipt.owner_auth_id, principalId: receipt.owner_auth_id, projectId: receipt.project_id });
+    return replayComparable(input.operation, { outcome: res.outcome, data: res.data });
+  };
+}
+
+async function projectFlags(sql, { projectId, ownerAuthId }) {
+  const snapshot = await fetchLatestPolicySnapshot(sql, { projectId, ownerAuthId });
+  return snapshot?.flags ?? null;
+}
+
+/**
+ * @param {object} o
+ * @param {object} o.sql runtime SQL (policy reads; receipts through the read-only reader)
+ * @param {object} o.shadowStorage storage client narrowed to ['morpheus-shadow']
+ * @param {(receipt) => any} o.candidate pure candidate run over one committed receipt
+ */
+export function createShadowReplayEngine({ sql, shadowStorage, candidate, readCommitted = createCommittedReceiptReader(sql) }) {
+  if (typeof candidate !== 'function') throw new TypeError('shadow replay needs a candidate function');
+  // Fail before any read or write if the storage capability is wider than the shadow bucket.
+  createShadowSink(shadowStorage, { projectId: 'capability_check' });
+
+  return {
+    async replay({ projectId, ownerAuthId, domain = 'media', replayId = `rep_${crypto.randomUUID()}` }) {
+      const flags = await projectFlags(sql, { projectId, ownerAuthId });
+      if (!flags || flags.CANDIDATE_EMERGENCY_STOP !== false) return { status: 'denied', denialCode: flags ? 'emergency_stop' : 'not_enrolled', written: 0 };
+      if (flags.SHADOW_REPLAY_ENABLED !== true) return { status: 'denied', denialCode: 'shadow_disabled', written: 0 };
+      const sink = createShadowSink(shadowStorage, { projectId });
+      const receipts = await readCommitted({ projectId, ownerAuthId, domain });
+      const items = [];
+      for (const r of receipts) {
+        const canonicalDigest = sha256(r.result_payload);
+        let candidateOut;
+        let error = null;
+        try {
+          candidateOut = await candidate(structuredClone({ ...r, committed_at: String(r.committed_at) }));
+        } catch (err) {
+          error = String(err?.message ?? err).slice(0, 200);
+        }
+        const candidateDigest = error ? null : sha256(candidateOut ?? null);
+        const item = {
+          receiptKey: `${r.owner_namespace}:${r.request_id}`,
+          ownerEpoch: Number(r.owner_epoch),
+          canonicalDigest,
+          candidateDigest,
+          equal: !error && candidateDigest === canonicalDigest,
+          error,
+        };
+        items.push(item);
+      }
+      const report = {
+        replayId, projectId, domain, createdAt: new Date().toISOString(),
+        receiptCount: items.length, equalCount: items.filter((i) => i.equal).length, items,
+      };
+      const written = await sink.write(`${replayId}.json`, report);
+      await sink.write('latest.json', { replayId, objectPath: written.objectPath, sha256: written.sha256 });
+      return { status: 'replayed', replayId, report, objectPath: written.objectPath, written: 2 };
+    },
+  };
+}
+
+/**
+ * Read model for the experimental candidate preview: canonical vs candidate per receipt, from the latest replay.
+ * Disabled projects get the same answer as a project with no preview (no data, no hint).
+ */
+export async function readCandidatePreview({ sql, shadowStorage, projectId, ownerAuthId }) {
+  const flags = await projectFlags(sql, { projectId, ownerAuthId });
+  if (!flags || flags.CANDIDATE_EMERGENCY_STOP !== false || flags.CANDIDATE_PREVIEW_ENABLED !== true) {
+    return { available: false, code: 'preview_not_available' };
+  }
+  const sink = createShadowSink(shadowStorage, { projectId });
+  const latest = await sink.read('latest.json');
+  if (!latest) return { available: false, code: 'preview_not_available' };
+  const report = await sink.read(`${latest.replayId}.json`);
+  if (!report) return { available: false, code: 'preview_not_available' };
+  return {
+    available: true,
+    readOnly: true,
+    replayId: report.replayId,
+    createdAt: report.createdAt,
+    summary: { receipts: report.receiptCount, equal: report.equalCount, differing: report.receiptCount - report.equalCount },
+    rows: report.items.map((i) => ({ receiptKey: i.receiptKey, canonicalDigest: i.canonicalDigest, candidateDigest: i.candidateDigest, equal: i.equal })),
+  };
+}

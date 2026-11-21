@@ -1,0 +1,98 @@
+// references.applyPatch: Media owns the project's reference records (media_private.references). A patch creates,
+// updates or retires one reference under the Media write fence, idempotently per request, with optimistic revisions.
+// Reference ids are derived from (owner, project, key), so two owners using the same key never collide.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+import { createMediaStore, sha256Hex, referenceIdFor } from '@morpheus/media/v2';
+
+const DB_CONFIG = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+};
+const USER_A = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+const USER_B = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+const PREFIX = `mrefp_${crypto.randomUUID().slice(0, 8)}`;
+const ENT = 'ent_01HZX0000000000000000000BE';
+
+describe('references.applyPatch (Media owner)', () => {
+  let sql;
+  let store;
+  const projectId = `${PREFIX}_p`;
+  const asset = async (ctx, id) => store.registerAsset(ctx, { requestId: `reg_${id}`, assetId: id, assetRole: 'CleanOriginal', bucketId: 'morpheus-assets',
+    objectPath: `${ctx.ownerAuthId}/${ctx.projectId}/refs/${id}.png`, sha256: sha256Hex(id), mimeType: 'image/png', byteSize: 10 });
+
+  before(async () => {
+    sql = postgres(DB_CONFIG);
+    store = createMediaStore({ sql });
+    for (const owner of [USER_A, USER_B]) await store.ensureWriteFence({ ownerAuthId: owner, projectId }, { activeImplementation: 'v2_primary', epoch: 1 });
+  });
+  after(async () => {
+    for (const t of ['references', 'domain_outbox', 'domain_command_receipts', 'assets', 'domain_write_fences']) {
+      await sql.unsafe(`DELETE FROM media_private.${t} WHERE project_id LIKE $1`, [`${PREFIX}%`]).catch(() => {});
+    }
+    await sql.end();
+  });
+
+  it('creates, updates with the read revision, replays, and retires one reference', async () => {
+    const a = { ownerAuthId: USER_A, projectId };
+    await asset(a, `${PREFIX}_a_sheet`);
+    await asset(a, `${PREFIX}_a_sheet2`);
+    const created = await store.applyReferencePatch(a, { requestId: 'rp_1', referenceKey: 'bea_sheet', operation: 'upsert',
+      entityId: ENT, referenceKind: 'character_sheet', assetId: `${PREFIX}_a_sheet`, exclusions: ['no hat'] });
+    assert.equal(created.referenceId, referenceIdFor({ ownerAuthId: USER_A, projectId, referenceKey: 'bea_sheet' }));
+    assert.equal(created.revision, 1);
+    assert.equal(created.status, 'active');
+    assert.equal(created.assetSha256, sha256Hex(`${PREFIX}_a_sheet`));
+
+    const replay = await store.applyReferencePatch(a, { requestId: 'rp_1', referenceKey: 'bea_sheet', operation: 'upsert',
+      entityId: ENT, referenceKind: 'character_sheet', assetId: `${PREFIX}_a_sheet`, exclusions: ['no hat'] });
+    assert.deepEqual(replay, created, 'the same request replays its receipt');
+
+    await assert.rejects(store.applyReferencePatch(a, { requestId: 'rp_2', referenceKey: 'bea_sheet', operation: 'upsert',
+      referenceKind: 'character_sheet', assetId: `${PREFIX}_a_sheet2` }), (e) => e.code === 'revision_required' && e.status === 409);
+    await assert.rejects(store.applyReferencePatch(a, { requestId: 'rp_3', referenceKey: 'bea_sheet', operation: 'upsert', expectedRevision: 7,
+      referenceKind: 'character_sheet', assetId: `${PREFIX}_a_sheet2` }), (e) => e.code === 'revision_conflict' && e.status === 409);
+
+    const updated = await store.applyReferencePatch(a, { requestId: 'rp_4', referenceKey: 'bea_sheet', operation: 'upsert', expectedRevision: 1,
+      entityId: ENT, referenceKind: 'character_sheet', assetId: `${PREFIX}_a_sheet2`, inclusions: ['scar left cheek'] });
+    assert.equal(updated.revision, 2);
+    assert.equal(updated.assetId, `${PREFIX}_a_sheet2`);
+    assert.deepEqual(updated.inclusions, ['scar left cheek']);
+
+    const retired = await store.applyReferencePatch(a, { requestId: 'rp_5', referenceKey: 'bea_sheet', operation: 'retire', expectedRevision: 2 });
+    assert.equal(retired.status, 'retired');
+    assert.equal(retired.revision, 3);
+    const listed = await store.listReferences(a);
+    assert.deepEqual(listed.map((r) => [r.referenceKey, r.status, r.revision]), [['bea_sheet', 'retired', 3]]);
+  });
+
+  it('refuses a kind outside the reference manifest roles and an asset the project does not hold', async () => {
+    const a = { ownerAuthId: USER_A, projectId };
+    await assert.rejects(store.applyReferencePatch(a, { requestId: 'rp_k', referenceKey: 'x', operation: 'upsert', referenceKind: 'poster', assetId: `${PREFIX}_a_sheet` }),
+      (e) => e.code === 'invalid_reference_kind');
+    await assert.rejects(store.applyReferencePatch(a, { requestId: 'rp_m', referenceKey: 'x', operation: 'upsert', referenceKind: 'style_sheet', assetId: 'ast_missing' }),
+      (e) => e.code === 'reference_asset_not_found' && e.status === 404);
+  });
+
+  it('two owners with the same project id and the same key keep separate references; neither sees the other\'s asset', async () => {
+    const a = { ownerAuthId: USER_A, projectId };
+    const b = { ownerAuthId: USER_B, projectId };
+    await asset(b, `${PREFIX}_b_sheet`);
+    const fromB = await store.applyReferencePatch(b, { requestId: 'rp_1', referenceKey: 'bea_sheet', operation: 'upsert',
+      referenceKind: 'character_sheet', assetId: `${PREFIX}_b_sheet` });
+    assert.equal(fromB.revision, 1);
+    assert.notEqual(fromB.referenceId, referenceIdFor({ ownerAuthId: USER_A, projectId, referenceKey: 'bea_sheet' }));
+    // B cannot point a reference at A's asset, even with the same project id.
+    await assert.rejects(store.applyReferencePatch(b, { requestId: 'rp_x', referenceKey: 'steal', operation: 'upsert',
+      referenceKind: 'character_sheet', assetId: `${PREFIX}_a_sheet` }), (e) => e.code === 'reference_asset_not_found' && e.status === 404);
+    assert.deepEqual((await store.listReferences(b)).map((r) => [r.referenceKey, r.status, r.revision]), [['bea_sheet', 'active', 1]]);
+    assert.deepEqual((await store.listReferences(a)).map((r) => [r.referenceKey, r.status]), [['bea_sheet', 'retired']]);
+  });
+});

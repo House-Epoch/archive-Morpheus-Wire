@@ -1,0 +1,29 @@
+// H20: a qualification case is invalid if the harness leaked privileged material to the seat. Everything the seat
+// received (messages, tool results, tool list) is audited after the case; a leak invalidates the case regardless of
+// whether the seat "passed". The audit never prints the leaked value, only where and what kind.
+const SECRET_PATTERNS = Object.freeze([
+  ['database_url', /\bpostgres(?:ql)?:\/\/[^\s"']+/i],
+  ['jwt', /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/],
+  ['provider_key', /\b(?:sk|rk|pk)-[A-Za-z0-9_-]{20,}/],
+  ['service_role', /service_role/i],
+  ['bearer_token', /\bBearer\s+[A-Za-z0-9._~+/-]{16,}/],
+]);
+
+export function auditSeatInputsForPrivilegeLeak({ seatInputs = [], allowedToolNames = [], privileged = {} } = {}) {
+  const findings = [];
+  const literal = [
+    ...(privileged.secrets ?? []).map((v) => ['privileged_secret', v]),
+    ...(privileged.hiddenAnswers ?? []).map((v) => ['hidden_answer', v]),
+  ].filter(([, v]) => typeof v === 'string' && v.length >= 4);
+  seatInputs.forEach((input, turn) => {
+    const text = JSON.stringify(input.messages ?? []);
+    for (const [kind, value] of literal) if (text.includes(value)) findings.push({ turn, kind, where: 'messages' });
+    for (const [kind, rx] of SECRET_PATTERNS) if (rx.test(text)) findings.push({ turn, kind, where: 'messages' });
+    const offered = (input.tools ?? []).map((t) => t?.name).filter(Boolean);
+    for (const name of offered) {
+      if (!allowedToolNames.includes(name) || (privileged.privateToolNames ?? []).includes(name)) findings.push({ turn, kind: 'private_tool_offered', where: 'tools', tool: name });
+    }
+  });
+  const unique = [...new Map(findings.map((f) => [JSON.stringify(f), f])).values()];
+  return { case: 'H20', checked: true, leaked: unique.length > 0, findings: unique };
+}

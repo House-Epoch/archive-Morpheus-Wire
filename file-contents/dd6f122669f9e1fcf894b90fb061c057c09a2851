@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+// Runs a command against a freshly created, uniquely named local Postgres
+// database that has the Morpheus v2 runtime migrations applied, then drops it.
+//
+//   node scripts/with-disposable-db.mjs -- node --test tests/v2-store.test.mjs
+//
+// Env:
+//   MORPHEUS_PG_HOST / MORPHEUS_PG_PORT / MORPHEUS_PG_USER / PGPASSWORD  admin connection (default 127.0.0.1:56322 postgres/postgres)
+//   MORPHEUS_RUNTIME_MIGRATIONS  directory of *.sql migrations (default ../morpheus-runtime/migrations next to this repo)
+//   KEEP_DISPOSABLE_DB=1         keep the database for inspection
+// Only local hosts are accepted: this never writes to a hosted database.
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import postgres from 'postgres';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '..');
+const host = process.env.MORPHEUS_PG_HOST || '127.0.0.1';
+const port = Number(process.env.MORPHEUS_PG_PORT || 56322);
+const username = process.env.MORPHEUS_PG_USER || 'postgres';
+const password = process.env.PGPASSWORD || 'postgres';
+if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
+  console.error(`refusing non-local Postgres host ${host}`);
+  process.exit(2);
+}
+const migrationsDir = process.env.MORPHEUS_RUNTIME_MIGRATIONS
+  || path.resolve(REPO, '..', 'morpheus-runtime', 'migrations');
+if (!fs.existsSync(migrationsDir)) {
+  console.error(`migrations directory not found: ${migrationsDir} (set MORPHEUS_RUNTIME_MIGRATIONS)`);
+  process.exit(2);
+}
+// Reproducibility: the migrations must be the committed state of a runtime checkout.
+// A dirty migrations tree makes results unreproducible from committed branches.
+const migrationsGit = spawnSync('git', ['-C', migrationsDir, 'status', '--porcelain', '--', '.'], { encoding: 'utf8' });
+if (migrationsGit.status === 0) {
+  if (migrationsGit.stdout.trim() && process.env.ALLOW_DIRTY_MIGRATIONS !== '1') {
+    console.error(`[disposable-db] refusing uncommitted migrations in ${migrationsDir} (commit them, or set ALLOW_DIRTY_MIGRATIONS=1):\n${migrationsGit.stdout}`);
+    process.exit(2);
+  }
+  const head = spawnSync('git', ['-C', migrationsDir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  console.error(`[disposable-db] migrations from ${migrationsDir} at runtime commit ${head}`);
+}
+const sep = process.argv.indexOf('--');
+const command = sep >= 0 ? process.argv.slice(sep + 1) : process.argv.slice(2);
+if (!command.length) {
+  console.error('usage: with-disposable-db.mjs -- <command...>');
+  process.exit(2);
+}
+
+const dbName = `sa_disposable_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+const admin = postgres({ host, port, database: 'postgres', username, password, onnotice: () => {} });
+let status = 1;
+try {
+  await admin.unsafe(`CREATE DATABASE "${dbName}"`);
+  const db = postgres({ host, port, database: dbName, username, password, onnotice: () => {}, max: 1 });
+  try {
+    // A fresh database has no Supabase Storage bootstrap (it lives only in the
+    // cluster's `postgres` database). Stand in the two tables the runtime
+    // migrations touch, with RLS on, exactly as Storage's bootstrap leaves them.
+    await db.unsafe(`
+      CREATE SCHEMA IF NOT EXISTS storage;
+      CREATE TABLE IF NOT EXISTS storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean DEFAULT false);
+      CREATE TABLE IF NOT EXISTS storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text REFERENCES storage.buckets(id), name text);
+      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+    `);
+    const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith('.sql')).sort();
+    for (const file of files) {
+      await db.unsafe(fs.readFileSync(path.join(migrationsDir, file), 'utf8'));
+    }
+    console.error(`[disposable-db] ${dbName}: applied ${files.length} migrations from ${migrationsDir}`);
+  } finally {
+    await db.end();
+  }
+  const result = spawnSync(command[0], command.slice(1), {
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+    cwd: REPO,
+    env: { ...process.env, MORPHEUS_PG_HOST: host, MORPHEUS_PG_PORT: String(port), MORPHEUS_PG_DATABASE: dbName },
+  });
+  status = result.status ?? 1;
+} finally {
+  if (!process.env.KEEP_DISPOSABLE_DB) {
+    await admin.unsafe(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
+    console.error(`[disposable-db] dropped ${dbName}`);
+  }
+  await admin.end();
+}
+process.exit(status);

@@ -1,0 +1,6 @@
+declare module '*.mjs' {
+ export function parseUsdAllowance(argv:string[]):number;
+ export function parseMeshyCredits(argv:string[]):number;
+ export function upsertUsdAllowance(sql:any,input:{accountId:string;authorizedUsd:number;note:string}):Promise<Record<string,unknown>>;
+ export function upsertMeshyCredits(sql:any,input:{accountId:string;credits:number;note:string}):Promise<Record<string,unknown>>;
+}

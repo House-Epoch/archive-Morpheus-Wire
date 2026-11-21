@@ -1,0 +1,132 @@
+// Restartable exports for all six delivery mediums, with a real interruption:
+// the first attempt dies at a late step, the restart reuses every finished
+// step (verified by hash) and completes. Optional-step failure -> Delivered with gaps.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+
+import { EXPORT_MEDIUMS, planMediumExport, runRestartableExport, exportMediumRestartable } from '../src/application/assembly/restartable-export.mjs';
+
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
+
+async function page(color, w = 480, h = 720) {
+  return sharp({ create: { width: w, height: h, channels: 3, background: color } }).png().toBuffer();
+}
+
+async function clip(dir, name, seconds, w = 1280, h = 720) {
+  const file = path.join(dir, `${name}.mp4`);
+  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=0x335577:s=${w}x${h}:d=${seconds}:r=24`,
+    '-f', 'lavfi', '-i', `sine=frequency=440:duration=${seconds}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', file]);
+  return fs.readFile(file);
+}
+
+async function wav(dir, name, seconds, freq = 523) {
+  const file = path.join(dir, `${name}.wav`);
+  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `sine=frequency=${freq}:duration=${seconds}`, '-ar', '16000', '-ac', '1', file]);
+  return fs.readFile(file);
+}
+
+async function inputsFor(medium, dir) {
+  const base = { medium, projectId: 'proj_exp', outputWorkspaceId: `ws_${medium}` };
+  if (medium === 'comic_book') return { ...base, pages: [{ itemId: 'pg_1', bytes: await page('#224466') }, { itemId: 'pg_2', bytes: await page('#663344') }] };
+  if (medium === 'storyboard') return { ...base, stills: [{ itemId: 'sb_1', bytes: await page('#335533', 640, 360) }, { itemId: 'sb_2', bytes: await page('#553333', 640, 360) }] };
+  if (medium === 'animated_flipbook') {
+    const mk = async (n, color, freq) => ({
+      page_shot_id: `page_0${n}`, page_number: n, tp_span: [`tp_000${n}`, `tp_000${n}`], duration_seconds: 1.5,
+      clean_art_asset_id: `ast_p${n}_clean`, composited_asset_id: `ast_p${n}_comp`, balloon_patch_ids: [], audio_anchor_asset_id: `ast_tts_${n}`,
+      imageBytes: await page(color),
+      audio_segments: [{ segment_id: `seg_${n}`, start_seconds: 0.2, end_seconds: 1.2, speaker_entity_id: 'ent_01JH8Z9X4K2M3N5P6Q7R8S9T0V', audio_asset_id: `ast_tts_${n}`, text: 'Line.', audioBytes: await wav(dir, `vo${n}`, 1.0, freq) }],
+    });
+    return { ...base, pages: [await mk(1, '#224466', 440), await mk(2, '#663344', 587)], flipbook: { flipbookId: 'flip_exp', presentationPlanRevision: 1, timeAnchorMode: 'audio_first_tts', width: 480, height: 720, fps: 12 } };
+  }
+  if (medium === 'film_cut') {
+    return { ...base, recipe: { shots: [{ itemId: 's1', startSeconds: 0, endSeconds: 1, assetId: 'a1' }, { itemId: 's2', startSeconds: 1, endSeconds: 2, assetId: 'a2' }] },
+      clips: new Map([['s1', { bytes: await clip(dir, 's1', 1) }], ['s2', { bytes: await clip(dir, 's2', 1) }]]) };
+  }
+  if (medium === 'trailer') {
+    const shots = [];
+    const clips = new Map();
+    for (let i = 0; i < 3; i += 1) {
+      shots.push({ itemId: `t${i}`, medium: 'trailer', tpId: `tp_000${i + 1}`, startSeconds: i * 10, endSeconds: (i + 1) * 10, assetId: `at${i}` });
+      clips.set(`t${i}`, { bytes: await clip(dir, `t${i}`, 10, 640, 360) });
+    }
+    return { ...base, recipe: { trailerPreset: '30s_teaser', shots }, clips };
+  }
+  // music_video: muted clip on the audio master
+  return { ...base, recipe: { aspectRatio: '9:16', audioMaster: { itemId: 'm1', assetId: 'am', startSeconds: 0, endSeconds: 1.5 },
+    shots: [{ itemId: 'mv1', startSeconds: 0, endSeconds: 1.5, assetId: 'amv', muted: true, vocals: [{ performer: 'Alice', lines: 'Run', mode: 'lip_sync', facing: 'to_camera' }] }] },
+    clips: new Map([['mv1', { bytes: await clip(dir, 'mv1', 1.5, 720, 1280) }]]), audioMasterBytes: await wav(dir, 'master', 1.5) };
+}
+
+describe('v2 restartable exports (all six mediums)', () => {
+  for (const medium of EXPORT_MEDIUMS) {
+    it(`${medium}: interrupted at a late step, restart reuses finished steps and completes`, async () => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), `mw-export-${medium}-`));
+      try {
+        const input = await inputsFor(medium, dir);
+        const { steps, inputDigest } = planMediumExport(input);
+        const runs = new Map();
+        const crashAt = steps[steps.length - 2].name; // the last real artifact before the manifest
+        let crashed = false;
+        const wrapped = steps.map((s) => ({ ...s, run: async (ctx) => {
+          runs.set(s.name, (runs.get(s.name) ?? 0) + 1);
+          if (s.name === crashAt && !crashed) { crashed = true; throw Object.assign(new Error('worker killed'), { code: 'killed' }); }
+          return s.run(ctx);
+        } }));
+        const workDir = path.join(dir, 'export');
+        await assert.rejects(runRestartableExport({ exportId: `exp_${medium}`, medium, workDir, inputDigest, steps: wrapped }), (e) => e.code === 'export_interrupted' && e.step === crashAt);
+        const second = await runRestartableExport({ exportId: `exp_${medium}`, medium, workDir, inputDigest, steps: wrapped });
+        assert.equal(second.status, 'complete');
+        assert.equal(second.attempts, 2);
+        const before = steps.slice(0, steps.length - 2).map((s) => s.name);
+        assert.deepEqual(second.reused, before);
+        for (const name of before) assert.equal(runs.get(name), 1, `${name} ran again`);
+        assert.equal(runs.get(crashAt), 2);
+        const manifest = JSON.parse(await fs.readFile(second.outputs.manifest.path, 'utf8'));
+        assert.equal(manifest.medium, medium);
+        assert.ok(manifest.files[crashAt].sha256.match(/^[a-f0-9]{64}$/));
+        // A tampered finished file is not trusted on the next restart.
+        const firstName = before[0];
+        await fs.writeFile(second.outputs[firstName].path, Buffer.from('tampered'));
+        const third = await runRestartableExport({ exportId: `exp_${medium}`, medium, workDir, inputDigest, steps: wrapped });
+        assert.equal(runs.get(firstName), 2);
+        assert.ok(!third.reused.includes(firstName));
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it('comic_book: a failed lettering correction is delivered with gaps, keeping the raw page', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-export-gaps-'));
+    try {
+      const out = await exportMediumRestartable({
+        exportId: 'exp_gaps', workDir: path.join(dir, 'e'), medium: 'comic_book', projectId: 'proj_exp', outputWorkspaceId: 'ws_c',
+        pages: [{ itemId: 'pg_1', bytes: await page('#224466'), findings: [{ patch_id: 'p1', defect_type: 'missing_text', balloon_bbox: { x: -5, y: 0, width: 0, height: 0, unit: 'px' }, target_text: 'HELLO' }] }],
+      });
+      assert.equal(out.status, 'delivered_with_gaps');
+      assert.equal(out.gaps[0].step, 'lettering:pg_1');
+      assert.ok(out.outputs['deliverable.pdf']);
+      assert.equal(out.outputs['lettering:pg_1'], undefined);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('changed input never reuses an older journal', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-export-digest-'));
+    try {
+      const a = await exportMediumRestartable({ exportId: 'exp_d', workDir: dir, medium: 'storyboard', projectId: 'p', outputWorkspaceId: 'w', stills: [{ itemId: 'sb_1', bytes: await page('#111111', 64, 36) }] });
+      const b = await exportMediumRestartable({ exportId: 'exp_d', workDir: dir, medium: 'storyboard', projectId: 'p', outputWorkspaceId: 'w', stills: [{ itemId: 'sb_1', bytes: await page('#222222', 64, 36) }] });
+      assert.equal(a.ran.length, 4);
+      assert.deepEqual(b.reused, []);
+      assert.notEqual(a.outputs['page:sb_1'].sha256, b.outputs['page:sb_1'].sha256);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});

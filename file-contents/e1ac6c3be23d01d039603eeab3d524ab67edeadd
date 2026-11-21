@@ -1,0 +1,366 @@
+// Test composition root: the runtime dispatcher composed the way a host composes it, with REAL owner code from the
+// sibling repositories' committed HEADs (support/portal.mjs importFrom) and real local Postgres and Storage.
+// The only fakes sit at provider edges that would otherwise leave the machine or cost money:
+//   - the Higgsfield HTTP API (a loopback HTTP server; every call still passes Runtime's permit gateway),
+//   - the Story model transport (recorded replies in Story's own wire format, as Story's tests record them),
+//   - the CallMesh seat (the synthetic child-process seat: no model, no key, no network).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createRuntimeDispatcher } from '../../src/hosts/index.mjs';
+import { buildWorkflowDefinitions } from '../../src/hosts/catalog.mjs';
+import { createSkillsFoundryPort } from '../../src/hosts/skills-foundry-port.mjs';
+import { createStoryOwnerPort } from '../../src/hosts/story-owner-port.mjs';
+import { createHookRegistry, createHookDispatcher } from '../../src/hooks/index.mjs';
+import { createCallMeshSessionHost } from '../../src/agent-host/callmesh-session-host.mjs';
+import { createProjectProviderGateway, insertPolicySnapshot, fetchLatestPolicySnapshot } from '../../src/policy/index.mjs';
+import { enrollOwnerRoute } from '../../src/policy/owner-routing.mjs';
+import { createVaultCredentialResolver } from '../../src/adapters/media.mjs';
+import { createStorageHttpClient } from '../../src/adapters/storage-http.mjs';
+import { createDispatcherCandidate, createShadowReplayEngine, readCandidatePreview } from '../../src/policy/shadow-replay.mjs';
+import { upsertUserConnection } from '../../src/security/byo-vault.mjs';
+import { RUNTIME_ROOT, siblingRepo, importFrom } from './portal.mjs';
+import * as runs from '../../src/application/runs/index.mjs';
+import { mediaCompilePort } from './media-shot-input.mjs';
+
+export const LIVE_FLAGS = Object.freeze({
+  CANDIDATE_ENGINE_ENABLED: true, DARK_LAUNCH: false, STORY_ATOM_TWO_STEP_ENABLED: true, CALLMESH_ENGINE_ENABLED: true,
+  AGENT_SESSION_EXECUTION_ENABLED: true, CANDIDATE_PREVIEW_ENABLED: true, SHADOW_REPLAY_ENABLED: true, CANDIDATE_EMERGENCY_STOP: false,
+});
+
+export const STORY_SOURCE_TEXT = 'Bea raises the lantern. Dressed as the night watch, she steps onto the pier. The water is still. She sets the lantern on the railing and waits. A bell rings across the bay. She turns toward its sound.';
+
+const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
+
+/** The sibling owner modules, from their committed state. */
+export async function loadOwners() {
+  const mediaDir = siblingRepo('morpheus-media', 'src', 'v2');
+  const storyDir = siblingRepo('story-atom', 'src', 'v2-store');
+  const [media, comic, flipbook, storyStore, storyComp, skills, sharp] = await Promise.all([
+    importFrom(mediaDir, 'src', 'v2', 'index.mjs'),
+    importFrom(mediaDir, 'src', 'application', 'assembly', 'comic-correction.mjs'),
+    importFrom(mediaDir, 'src', 'application', 'assembly', 'comic-flipbook.mjs'),
+    importFrom(storyDir, 'src', 'v2-store', 'index.mjs'),
+    importFrom(storyDir, 'src', 'v2-comprehension', 'index.mjs'),
+    importFrom(siblingRepo('morpheus-skills', 'src'), 'src', 'index.mjs'),
+    importFrom(mediaDir, 'node_modules', 'sharp', 'lib', 'index.js'),
+  ]);
+  return { media, comic, flipbook, storyStore, storyComp, skills, sharp: sharp.default ?? sharp };
+}
+
+/** Loopback stand-in for the Higgsfield HTTP API (provider edge). Uploads land, submissions queue, status stays queued. */
+export function startFakeHiggsfield() {
+  const state = { submits: [], uploads: [], polls: 0 };
+  let base = '';
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    res.setHeader('Content-Type', 'application/json');
+    if (req.method === 'POST' && req.url.endsWith('/files/generate-upload-url')) {
+      const id = `up_${state.uploads.length + 1}`;
+      res.end(JSON.stringify({ upload_url: `${base}/upload/${id}`, public_url: `${base}/public/${id}` }));
+      return;
+    }
+    if (req.method === 'PUT' && req.url.startsWith('/upload/')) {
+      state.uploads.push({ path: req.url, bytes: Buffer.concat(chunks).length });
+      res.end('{}');
+      return;
+    }
+    if (req.method === 'GET' && /\/status$/.test(req.url)) {
+      state.polls += 1;
+      const id = decodeURIComponent(req.url.split('/').at(-2));
+      res.end(JSON.stringify({ request_id: id, status: 'queued' }));
+      return;
+    }
+    state.submits.push({ path: req.url, auth: req.headers.authorization });
+    res.end(JSON.stringify({ request_id: `hfreq_${state.submits.length}`, status: 'queued' }));
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => {
+    base = `http://127.0.0.1:${server.address().port}`;
+    resolve({ state, baseUrl: base, close: () => new Promise((r) => server.close(r)) });
+  }));
+}
+
+/**
+ * Loopback stand-in for the Higgsfield MCP connector (Streamable HTTP, provider edge), the transport Higgsfield
+ * requires for image and TTS models. Same protocol as the t20 B.1 connector conformance server.
+ */
+export function startFakeHiggsfieldConnector() {
+  const state = { calls: [] };
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null;
+    if (req.method !== 'POST' || !req.url.startsWith('/mcp')) { res.writeHead(405); res.end(); return; }
+    const sse = (payload) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.end(`event: message\ndata: ${JSON.stringify(payload)}\n\n`); };
+    if (body.method === 'initialize') {
+      sse({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'loopback-higgsfield', version: '1.0.0' } } });
+      return;
+    }
+    if (body.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
+    const name = body?.params?.name;
+    state.calls.push({ name, args: body?.params?.arguments ?? {}, auth: req.headers.authorization });
+    if (/^generate_(image|audio|video)$/.test(name)) {
+      sse({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: JSON.stringify({ job_id: `mcp_${name}_${state.calls.length}`, status: 'queued' }) }] } });
+      return;
+    }
+    if (name === 'jobs_wait') {
+      const j = body.params.arguments?.jobs?.[0] ?? {};
+      sse({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: JSON.stringify({ jobs: [{ index: 0, job_id: j.job_id, status: 'queued', results: [] }] }) }] } });
+      return;
+    }
+    res.writeHead(404); res.end();
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({
+    state, mcpUrl: `http://127.0.0.1:${server.address().port}/mcp`, close: () => new Promise((r) => server.close(r)),
+  })));
+}
+
+/** Story's model transport, recorded (Story's own two-phase test format): no network, no model. */
+export function recordedStoryModel(owners, calls = []) {
+  const { TWO_STEP_WIRE_FORMAT } = owners.storyComp;
+  return async ({ stage, pool }) => {
+    calls.push(stage);
+    const parsed = stage === 'lexicon' ? { phase: 'lexicon', entities: [{ id: 'bea', name: 'Bea', entity_class: 'character' }] }
+      : stage === 'cache_ready' ? { phase: 'cache_ready', ready: true }
+        : { phase: 'time_graph', wire_format: TWO_STEP_WIRE_FORMAT, tps: pool.coreTpIds.map((id) => ({ tp: Number(id.slice(3)), d: 2.5, s: 'tp_0001/1:c', l: null, p: ['e1'], a: 'Bea waits on the pier.' })) };
+    return { parsed, raw: JSON.stringify(parsed), stop_reason: 'end_turn' };
+  };
+}
+
+function seatState(label) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `cm-matrix-${label}-`));
+  fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true });
+  fs.copyFileSync(path.join(RUNTIME_ROOT, 'tests', 'fixtures', 'synthetic-seat.mjs'), path.join(dir, 'tmp', 'seat.mjs'));
+  fs.mkdirSync(path.join(dir, 'control'), { recursive: true });
+  return { dir, seat: { executable: process.execPath, args: [path.join(dir, 'tmp', 'seat.mjs'), '--control-dir', path.join(dir, 'control')] } };
+}
+
+const MEDIA_FAIL = (code, status = 409) => Object.assign(new Error(code), { code, status });
+
+/**
+ * The Media runtime port, shaped like cloud-studio's createMediaRuntimePort, over the Media owner's own execution
+ * engine (freeze / submit / reconcile), asset registration, compiler, references, comic correction and flipbook code.
+ */
+function createMediaOwnerPort({ owners, sql, store, assets, engine, assetStore, storyStore }) {
+  const { media, comic, flipbook } = owners;
+  const ctxOf = async (entry) => {
+    if (!entry.ownerAuthId || !entry.projectId || !entry.requestId) throw MEDIA_FAIL('media_operation_context_required', 503);
+    return store.getWriteContext({ ownerAuthId: entry.ownerAuthId, principalId: entry.principalId ?? entry.ownerAuthId, projectId: entry.projectId });
+  };
+  // A job the owner blocked or gave up on is not a success: it is surfaced as a failure with the owner's diagnostic.
+  const receipt = (job) => {
+    if (['blocked', 'gave_up', 'failed'].includes(job.status)) throw MEDIA_FAIL(job.diagnosticCode ?? `media_job_${job.status}`, 409);
+    return wire(job);
+  };
+  const wire = (job) => ({ contract: 'media.job_receipt/1', jobId: job.jobId, requestId: job.requestId, packetId: job.packetId ?? null,
+    provider: 'higgsfield', modelId: job.modelId, providerJobId: job.providerJobId ?? null, status: job.status,
+    outputAssetId: job.asset?.assetId ?? null, reviewStatus: job.reviewStatus ?? 'not_run' });
+  const compile = mediaCompilePort(media);
+  return {
+    enforcesPreparedMedia: true,
+    async compileShot(entry) {
+      const ctx = await ctxOf(entry);
+      const compiledView = await compile.compileShot(entry);
+      const compiled = await media.compileShotPacket(structuredClone(entry.payload.input));
+      const packet = await engine.prepare(ctx, { requestId: entry.requestId, compiled, metadata: { storyRevision: 1, spatialRevision: 1 } });
+      return { ...compiledView, packetId: packet.packetId, packetDigest: packet.packetDigest };
+    },
+    async dispatchGeneration(entry) {
+      const ctx = await ctxOf(entry);
+      const p = entry.payload;
+      const job = await engine.submit(ctx, { requestId: entry.requestId, packetId: p.packetId, kind: p.kind, connectionProvider: 'higgsfield_api_key', metadata: { medium: 'film_cut' } });
+      return receipt(job);
+    },
+    async generateAudioFirst(entry) {
+      const ctx = await ctxOf(entry);
+      const p = entry.payload;
+      // Higgsfield serves TTS only over its MCP connector.
+      const job = await engine.submit(ctx, { requestId: entry.requestId, kind: 'tts', connectionProvider: 'higgsfield_connector',
+        request: { provider: 'higgsfield', modelId: 'text2speech_v2', kind: 'tts', payload: { prompt: p.text ?? 'Bea waits on the pier.', voice_id: p.voiceId, voice_type: p.voiceType, variant: 'elevenlabs' } },
+        metadata: { medium: 'audio', sourceId: p.sourceId, tpId: p.tpId, tpRevision: p.expectedRevision } });
+      return receipt(job);
+    },
+    async attachSuppliedAudio(entry) {
+      const ctx = await ctxOf(entry);
+      const p = entry.payload;
+      const bytes = Buffer.from(p.source.contentBase64, 'base64');
+      if (sha256(bytes) !== p.source.sha256) throw MEDIA_FAIL('sha256_mismatch', 422);
+      const asset = await assets.register(ctx, { requestId: entry.requestId, assetId: `aud_${sha256(entry.projectId + entry.requestId).slice(0, 24)}`,
+        assetRole: 'CleanOriginal', mimeType: 'audio/wav', expectedSha256: p.source.sha256, bytes,
+        audioBinding: { sourceId: p.sourceId, tpId: p.tpId, anchorMode: 'supplied_audio' } });
+      const measured = await assets.readAudioMeasurement(ctx, { assetId: asset.assetId, expectedSha256: asset.sha256 });
+      const duration = Number(measured.durationSeconds ?? measured.duration_seconds);
+      const tp = await storyStore.patchTimePoint({ projectId: entry.projectId, ownerAuthId: entry.ownerAuthId, principalId: entry.ownerAuthId,
+        requestId: `${entry.requestId}:tp`, sourceId: p.sourceId, tpId: p.tpId, expectedRevision: p.expectedRevision,
+        patch: { duration_seconds: duration, duration_source: 'measured_audio', timeAnchorMode: 'supplied_audio', audio_anchor_asset_id: asset.assetId } });
+      return { contract: 'media.audio_anchor_receipt/1', requestId: entry.requestId, sourceId: p.sourceId, tpId: p.tpId,
+        timePointRevision: tp?.timePoint?.revision ?? tp?.revision ?? null, status: 'applied', anchorMode: 'supplied_audio', assetId: asset.assetId,
+        sha256: asset.sha256, durationSeconds: duration };
+    },
+    async readJob(entry) {
+      const ctx = await ctxOf(entry);
+      const job = entry.payload.jobId ? await engine.get(ctx, entry.payload.jobId) : await engine.findByRequest(ctx, entry.payload.submissionRequestId);
+      if (!job) throw MEDIA_FAIL('media_job_not_found', 404);
+      return receipt(job);
+    },
+    async reconcileJob(entry) {
+      const ctx = await ctxOf(entry);
+      return receipt(await engine.reconcile(ctx, { jobId: entry.payload.jobId }));
+    },
+    async prepareReferences({ payload }) {
+      const styleSheet = media.buildStyleSheetPreset({ name: payload.name ?? 'Night watch', medium: payload.medium ?? 'film_cut', visualStyle: payload.visualStyle ?? 'ink noir' });
+      return { styleSheet, references: [] };
+    },
+    async restampReference({ projectId, payload, ownerAuthId }) {
+      const ctx = await store.getWriteContext({ ownerAuthId, principalId: ownerAuthId, projectId });
+      const clean = await assets.read(ctx, payload.cleanOriginalAssetId);
+      const out = await media.restampOnEntityRename({ cleanOriginalBytes: clean.bytes, expectedCleanOriginalSha256: clean.sha256, entityId: payload.entityId,
+        previousLabel: payload.previousLabel, newLabel: payload.newLabel, sourceRevision: payload.sourceRevision ?? 1, assetStore, bucket: 'morpheus-assets',
+        derivativeObjectPath: `${ownerAuthId}/${projectId}/entities/${payload.entityId}/tagged-v${payload.sourceRevision ?? 1}.png` });
+      const { derivative, storedObject, ...rest } = out;
+      return { ...rest, derivative: { width: derivative?.width, height: derivative?.height, sha256: derivative?.sha256 ?? null }, storedObject: storedObject ? { assetRole: storedObject.assetRole, sha256: storedObject.sha256 } : null };
+    },
+    async applyComicBalloonPatch({ projectId, payload, ownerAuthId }) {
+      const ctx = await store.getWriteContext({ ownerAuthId, principalId: ownerAuthId, projectId });
+      const page = await assets.read(ctx, payload.source_page_asset_id);
+      const out = await comic.applyComicCorrectionLayer({ imageBytes: page.bytes, projectId, outputWorkspaceId: payload.outputWorkspaceId,
+        pageShotId: payload.page_shot_id, sourcePageAssetId: payload.source_page_asset_id, patches: [payload], maxIterations: 1 });
+      return { compositedSha256: out.compositedSha256, cleanArtSha256: out.cleanArtSha256, iterations: out.iterations, width: out.width, height: out.height,
+        patchIds: (out.patches ?? [payload]).map((x) => x.patch_id) };
+    },
+    async buildFlipbook({ projectId, payload }) {
+      const manifest = flipbook.buildComicFlipbookManifest({ flipbookId: payload.flipbookId, projectId, outputWorkspaceId: payload.outputWorkspaceId,
+        presentationPlanRevision: payload.presentationPlanRevision ?? 1, timeAnchorMode: payload.timeAnchorMode ?? 'opus_context', pages: payload.pages });
+      return { flipbook: manifest };
+    },
+  };
+}
+
+/**
+ * Composes the runtime with every owner port. Returns the dispatcher, the per-project seeding step a host performs at
+ * enrollment, and handles for assertions and cleanup.
+ */
+export async function composeRuntime({ sql, storageUrl, serviceKey, masterKey = crypto.randomBytes(32), label = 'matrix' }) {
+  const owners = await loadOwners();
+  const fake = await startFakeHiggsfield();
+  const connector = await startFakeHiggsfieldConnector();
+  const storyModelCalls = [];
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `matrix-assets-${label}-`));
+  const masterKeyHex = masterKey.toString('hex');
+
+  // Skills owner: the shipped foundry, plus the orthogonality validator.
+  const skillsPort = createSkillsFoundryPort({ foundry: owners.skills.createFoundryRegistry() });
+  const skills = { ...skillsPort, async validateOrthogonality({ projectId, payload }) {
+    const out = owners.skills.validateOrthogonalCards({ projectId, wardrobeCards: payload.wardrobeCards ?? [], stateCards: payload.stateCards ?? [] });
+    return { ...out, alerts: out.alerts ?? out.conflictAlerts ?? [] };
+  } };
+
+  // Media owner: candidate store, local-parity asset store, provider calls through Runtime's permit gateway.
+  const mediaStore = owners.media.createMediaStore({ sql, callerImpl: 'candidate' });
+  const assetStore = owners.media.createLocalParityFsAssetStore({ rootDir: tmpRoot });
+  const assets = owners.media.createAssetRegistrationPort({ mediaStore, assetStore });
+  const gateway = createProjectProviderGateway({ sql, readGrant: (e) => mediaStore.getWriteContext({ ownerAuthId: e.ownerAuthId, principalId: e.ownerAuthId, projectId: e.projectId }) });
+  const providerFor = (ctx) => owners.media.createHiggsfieldProviderPort({
+    resolveCredential: createVaultCredentialResolver({ sql, masterKey: masterKeyHex }), apiBaseUrl: fake.baseUrl, connectorMcpUrl: connector.mcpUrl,
+    runProviderEffect: (entry) => gateway({ ...entry, projectId: ctx.projectId, jobId: `job_${entry.requestId}` }),
+  });
+  const engine = owners.media.createMediaExecutionPort({ store: mediaStore, assets, providerFor });
+
+  // Story owner: Story's own application and Postgres store; audio timing is verified against Media's measured
+  // observation of the owned asset; only the model transport is recorded.
+  const storyStore = owners.storyStore.createStoryV2Store({ sql, readAudioObservation: async ({ projectId, ownerAuthId, sourceId, tpId, assetId, anchorMode }) =>
+    assets.readAudioObservation(await mediaStore.getWriteContext({ ownerAuthId, principalId: ownerAuthId, projectId }), { assetId, sourceId, tpId, anchorMode }) });
+  const mediaPort = createMediaOwnerPort({ owners, sql, store: mediaStore, assets, engine, assetStore, storyStore });
+
+  const policyFlags = async ({ projectId, ownerAuthId }) => (await fetchLatestPolicySnapshot(sql, { projectId, ownerAuthId }))?.flags ?? null;
+  const story = createStoryOwnerPort({
+    application: owners.storyComp.createStoryComprehensionApplication({ store: storyStore, readSource: async () => STORY_SOURCE_TEXT,
+      invokeModel: recordedStoryModel(owners, storyModelCalls), poolSize: 1, maxParallel: 2 }),
+    store: storyStore, resolvePolicyFlags: policyFlags,
+  });
+
+  // Agent sessions: CallMesh through its public SDK, driving the synthetic seat.
+  const seat = seatState(label);
+  const agentSessions = createCallMeshSessionHost({ transport: 'sdk', stateDir: seat.dir, seat: seat.seat });
+
+  // Shadow replay: morpheus-shadow only; the candidate is the same Media compile on a database-less dispatcher.
+  const shadowStorage = () => createStorageHttpClient({ url: storageUrl, serviceKey, buckets: ['morpheus-shadow'] });
+  const candidateDispatcher = createRuntimeDispatcher({ v2Ports: { media: mediaCompilePort(owners.media) } });
+  const shadow = {
+    replay: (a) => createShadowReplayEngine({ sql, shadowStorage: shadowStorage(), candidate: createDispatcherCandidate({ dispatcher: candidateDispatcher }) }).replay(a),
+    preview: (a) => readCandidatePreview({ sql, shadowStorage: shadowStorage(), ...a }),
+  };
+
+  // An advisory observer that a project can quarantine (hooks.releaseQuarantine needs one to release).
+  const registry = createHookRegistry({ compositionHandlers: { 'morpheus.test.matrix_observer': async () => { throw new Error('observer offline'); } } });
+  registry.admitDefinition({ hookId: 'hk_matrix_observer', handlerId: 'morpheus.test.matrix_observer', eventType: 'agent.turn.ended', phase: 'post',
+    requirement: 'advisory', deadlineMs: 200, maxAttempts: 1 }, { source: 'composition_root' });
+  const hookDispatcher = createHookDispatcher({ registry, sql });
+
+  const workflows = [...buildWorkflowDefinitions(), Object.freeze({ contract: 'runtime.workflow_definition/1', workflowId: 'wf_matrix_context', version: '1.0.0',
+    nodes: [{ nodeId: 'cards', operation: 'concierge.synthesizeCards', dependsOn: [] }, { nodeId: 'select', operation: 'context.select', dependsOn: ['cards'] }] })];
+
+  const v2Ports = { story, skills, media: mediaPort, agentSessions, shadow };
+  const adapters = {
+    hostStopFn: async () => ({ state: 'stopped' }),
+    cleanupFn: async () => {},
+    reconcileEffectFn: async ({ requestId }) => ({ requestId, status: 'not_sent' }),
+  };
+  const dispatcher = createRuntimeDispatcher({ sql, masterKey, hookRegistry: registry, hookDispatcher, v2Ports, adapters, workflows });
+
+  /** What a host does when a project joins: policy, Story project and source, Media route, seed assets, a quarantine. */
+  async function seedProject({ projectId, ownerAuthId }) {
+    await insertPolicySnapshot(sql, { projectId, ownerAuthId, policyRevision: 1, flags: LIVE_FLAGS, executionMode: 'authoritative' });
+    await enrollOwnerRoute(sql, { projectId, ownerAuthId, domain: 'media', boundaryId: owners.media.DEFAULT_BOUNDARY_ID, implementation: 'candidate', epoch: 1, providerGrants: ['higgsfield'] });
+    const sourceId = `src_${projectId}`;
+    await storyStore.createProject({ projectId, ownerAuthId, title: 'Matrix project' });
+    const sourceSha256 = owners.storyComp.sliceSourceToTimePoints(STORY_SOURCE_TEXT, { sourceId }).source_sha256;
+    await storyStore.upsertSource({ projectId, ownerAuthId, sourceId, sourceSha256, assetId: `asset_${sourceId}` });
+    const ctx = await mediaStore.getWriteContext({ ownerAuthId, principalId: ownerAuthId, projectId });
+    const pagePng = await owners.sharp({ create: { width: 400, height: 600, channels: 3, background: '#1a233a' } }).png().toBuffer();
+    const page = await assets.register(ctx, { requestId: `seed_page_${projectId}`, assetId: `ast_page_${projectId}`, assetRole: 'CleanOriginal', mimeType: 'image/png', bytes: pagePng, width: 400, height: 600 });
+    const refPng = (bg) => owners.sharp({ create: { width: 512, height: 512, channels: 3, background: bg } }).png().toBuffer();
+    const references = [];
+    for (const [role, label, bg] of [['character_sheet', 'Worker', '#445566'], ['style_sheet', 'Style', '#665544']]) {
+      const bytes = await refPng(bg);
+      const reg = await assets.register(ctx, { requestId: `seed_ref_${role}_${projectId}`, assetId: `ast_${role}_${projectId}`, assetRole: 'CleanOriginal', mimeType: 'image/png', bytes, width: 512, height: 512 });
+      references.push({ role, assetId: reg.assetId, displayLabel: label, exifOrientation: 1, cleanOriginalSha256: reg.sha256, derivativeSha256: reg.sha256 });
+    }
+    const cleanJpg = await owners.sharp({ create: { width: 600, height: 800, channels: 3, background: '#887766' } }).jpeg().toBuffer();
+    const clean = await assets.register(ctx, { requestId: `seed_clean_${projectId}`, assetId: `ast_clean_${projectId}`, assetRole: 'CleanOriginal', mimeType: 'image/jpeg', bytes: cleanJpg, width: 600, height: 800 });
+    // The advisory observer has failed three times for this project: it is quarantined.
+    for (let i = 0; i < 3; i += 1) {
+      await hookDispatcher.dispatchBoundary({ boundary: 'agent.turn.ended', projectId, ownerAuthId, runId: `run_seed_${i}`, runStepAttempt: `seed:${i}`, input: { i } });
+    }
+    await sql.begin(async (tx) => {
+      await tx.unsafe('SET LOCAL ROLE role_studio_app');
+      await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: ownerAuthId, role: 'authenticated' })}, true)`;
+      await upsertUserConnection(tx, { ownerAuthId, provider: 'higgsfield_connector', authMode: 'oauth_connector', plaintextSecret: `hfc_matrix_${crypto.randomBytes(6).toString('hex')}`, masterKey });
+      await upsertUserConnection(tx, { ownerAuthId, provider: 'anthropic_api_key', authMode: 'api_key', plaintextSecret: `sk-ant-matrix-${crypto.randomBytes(6).toString('hex')}`, masterKey });
+    });
+    return { sourceId, sourceSha256, pageAssetId: page.assetId, cleanAssetId: clean.assetId, references };
+  }
+
+  async function cleanup(prefix) {
+    await fake.close();
+    await connector.close();
+    await storyStore.close?.().catch?.(() => {});
+    const like = `${prefix}%`;
+    const del = async (table, col = 'project_id') => sql.unsafe(`DELETE FROM ${table} WHERE ${col} LIKE $1`, [like]).catch(() => {});
+    for (const t of ['media_private.domain_effect_permits', 'media_private.job_attempts', 'media_private.retry_episodes', 'media_private.jobs',
+      'media_private.shot_packets', 'media_private.assets', 'media_private.domain_outbox', 'media_private.domain_command_receipts',
+      'media_private.dispatcher_generations', 'media_private.domain_write_fences', 'runtime_private.handoff_traces', 'runtime_private.handoffs',
+      'runtime_private.checkpoints', 'runtime_private.agent_sessions', 'runtime_private.attempts', 'runtime_private.steps', 'runtime_private.runs',
+      'runtime_private.hook_receipts', 'runtime_private.hook_quarantine', 'runtime_private.desired_routes', 'runtime_private.observed_owner_epochs',
+      'runtime_private.policy_snapshots', 'story_private.domain_outbox', 'story_private.domain_command_receipts', 'story_private.domain_write_fences']) await del(t);
+    await sql.unsafe(`DELETE FROM story_private.projects WHERE project_id LIKE $1`, [like]).catch(() => {});
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    fs.rmSync(seat.dir, { recursive: true, force: true });
+  }
+
+  return { sql, runs, dispatcher, owners, fake, connector, storyModelCalls, seedProject, cleanup, masterKey, mediaStore, engine, seatDir: seat.dir };
+}

@@ -1,0 +1,129 @@
+// The SpatialLang owner port: the four spatial.* runtime operations over SpatialLang's own operation catalog
+// (`@spatiallang/engine/adapters`: dispatchOperation / createOperationContext), injected by the host's composition
+// root, so the runtime package does not depend on the engine.
+//
+//   spatial.buildPrevis    scene.compile + scene.evidence (rendered previs frames, three-stage check summary)
+//   spatial.patchScene     replace one scene's Spatial JSX source at the revision the caller read; recompiled first
+//   spatial.checkScene     scene.check (spatial.check_report/1) of the current scene
+//   spatial.renderCapture  capture.run of the current scene; every artifact hash is re-verified from its bytes
+//
+// Scene state is per verified owner AND project (two owners using the same project id never see each other's
+// scene). The default store is in memory; a host supplies a durable `sceneStore` with the same get/set shape.
+import crypto from 'node:crypto';
+
+function spatialError(code, message, status = 422, extra = {}) {
+  return Object.assign(new Error(message), { code, status, ...extra });
+}
+
+/** In-memory scene store keyed by (owner, project). */
+export function createMemorySpatialSceneStore() {
+  const scenes = new Map();
+  const key = (ownerAuthId, projectId) => `${ownerAuthId}\u0001${projectId}`;
+  return {
+    async get({ ownerAuthId, projectId }) { const v = scenes.get(key(ownerAuthId, projectId)); return v ? structuredClone(v) : null; },
+    async set({ ownerAuthId, projectId }, value) { scenes.set(key(ownerAuthId, projectId), structuredClone(value)); },
+  };
+}
+
+export function createSpatialOwnerPort({ operations, context = null, sceneStore = createMemorySpatialSceneStore() } = {}) {
+  if (!operations || typeof operations.dispatchOperation !== 'function') {
+    throw new TypeError('SpatialLang owner port requires the engine operation catalog (dispatchOperation)');
+  }
+  // One operation context per port, so SpatialLang's content-keyed compile cache is shared across operations.
+  const ctx = context ?? (typeof operations.createOperationContext === 'function' ? operations.createOperationContext() : undefined);
+
+  async function call(operation, input) {
+    const envelope = await operations.dispatchOperation(operation, input, ...(ctx ? [ctx] : []));
+    if (!envelope || envelope.contract !== 'spatial.operation_result/1' || envelope.operation !== operation) {
+      throw spatialError('spatial_envelope_invalid', `SpatialLang returned no operation result for ${operation}`, 502);
+    }
+    if (!envelope.ok) {
+      throw spatialError(envelope.error?.code ?? 'spatial_operation_failed', `${operation}: ${envelope.error?.message ?? 'refused'}`, 422,
+        { spatialOperation: operation, detail: envelope.error?.details });
+    }
+    return envelope.result;
+  }
+
+  function scope(invocation) {
+    const ownerAuthId = invocation?.context?.ownerAuthId;
+    const projectId = invocation?.projectId;
+    if (!ownerAuthId || !projectId || invocation?.context?.projectId !== projectId) {
+      throw spatialError('spatial_verified_owner_required', 'A verified owner and project are required for SpatialLang operations', 401);
+    }
+    return { ownerAuthId, projectId };
+  }
+
+  async function current(s) {
+    const scene = await sceneStore.get(s);
+    if (!scene) throw spatialError('spatial_scene_not_built', 'No previs has been built for this project; run spatial.buildPrevis first', 409);
+    return scene;
+  }
+
+  const bundleOf = (scene) => ({ bundleId: scene.request.bundleId, bundleRevision: scene.request.bundleRevision, sceneId: scene.request.sceneId,
+    sceneDigest: scene.sceneDigest, revision: scene.revision });
+
+  return {
+    async buildPrevis(invocation) {
+      const s = scope(invocation);
+      const { request, render = {} } = invocation.payload ?? {};
+      if (!request || typeof request !== 'object' || Array.isArray(request) || typeof request.sceneId !== 'string') {
+        throw spatialError('invalid_spatial_payload', 'spatial.buildPrevis needs a spatial.scene_request/1 compile request (request.sceneId, scopes, scenes)', 400);
+      }
+      const summary = await call('scene.compile', { request });
+      const evidence = await call('scene.evidence', { request, render });
+      const previous = await sceneStore.get(s);
+      const scene = { request, revision: (previous?.revision ?? 0) + 1, sceneDigest: summary.contentDigest, summary };
+      await sceneStore.set(s, scene);
+      return { revision: scene.revision, worldBundle: bundleOf(scene), checkReport: evidence.spatialCheckReport, previs: evidence.span,
+        beats: summary.beats, duration: summary.duration, issues: summary.issues };
+    },
+
+    async patchScene(invocation) {
+      const s = scope(invocation);
+      const scene = await current(s);
+      const { expectedRevision, scene: source, sceneId = scene.request.sceneId } = invocation.payload ?? {};
+      if (expectedRevision !== scene.revision) {
+        throw spatialError('revision_conflict', `The scene is at revision ${scene.revision}; read it before patching`, 409, { actualRevision: scene.revision });
+      }
+      if (typeof source !== 'string' || !source.trim() || !Object.hasOwn(scene.request.scenes ?? {}, sceneId)) {
+        throw spatialError('invalid_spatial_payload', 'spatial.patchScene needs the Spatial JSX source of an existing scene', 400);
+      }
+      const request = structuredClone(scene.request);
+      request.scenes[sceneId] = source;
+      request.sceneRevision = Number(request.sceneRevision ?? 1) + 1;
+      request.requestId = `${scene.request.requestId ?? 'req'}:r${scene.revision + 1}:${crypto.createHash('sha256').update(source).digest('hex').slice(0, 8)}`;
+      const summary = await call('scene.compile', { request }); // a scene that does not compile leaves the state unchanged
+      const next = { request, revision: scene.revision + 1, sceneDigest: summary.contentDigest, summary };
+      await sceneStore.set(s, next);
+      return { revision: next.revision, sceneDigest: next.sceneDigest, previousSceneDigest: scene.sceneDigest, worldBundle: bundleOf(next), issues: summary.issues };
+    },
+
+    async checkScene(invocation) {
+      const s = scope(invocation);
+      const scene = await current(s);
+      const checkReport = await call('scene.check', { request: scene.request, ...(invocation.payload?.policy ? { policy: invocation.payload.policy } : {}) });
+      return { revision: scene.revision, sceneDigest: scene.sceneDigest, checkReport };
+    },
+
+    async renderCapture(invocation) {
+      const s = scope(invocation);
+      const scene = await current(s);
+      const capture = { ...(invocation.payload?.capture ?? {}), bundleRevision: scene.request.bundleRevision, sceneId: scene.request.sceneId };
+      if (!capture.captureId || !Array.isArray(capture.passes) || !Array.isArray(capture.timestamps)) {
+        throw spatialError('invalid_spatial_payload', 'spatial.renderCapture needs capture.captureId, passes and timestamps', 400);
+      }
+      const out = await call('capture.run', { request: scene.request, capture: { fpsNumerator: 24, fpsDenominator: 1, ...capture }, includeBytes: true });
+      if (out.receipt?.terminalStatus !== 'complete') throw spatialError(out.code ?? 'capture_failed', 'The SpatialLang capture did not complete', 422);
+      if (out.artifacts.length !== out.plan?.expectedArtifactCount) throw spatialError('receipt_incomplete', 'The capture is missing planned artifacts', 422);
+      const artifacts = out.artifacts.map(({ base64, ...a }) => {
+        const bytes = Buffer.from(base64 ?? '', 'base64');
+        if (!base64 || crypto.createHash('sha256').update(bytes).digest('hex') !== a.sha256 || bytes.length !== a.byteLength) {
+          throw spatialError('capture_artifact_hash_mismatch', `Artifact ${a.artifactId} does not match its declared hash`, 422);
+        }
+        return { ...a, verified: true };
+      });
+      return { revision: scene.revision, sceneDigest: scene.sceneDigest, plan: out.plan, captureReceipt: out.receipt, environment: out.environment, artifacts,
+        blockingStills: artifacts.filter((a) => a.role === 'blocking_still' || a.pass === 'clean_color').map((a) => ({ artifactId: a.artifactId, sha256: a.sha256, timestamp: a.timestamp })) };
+    },
+  };
+}

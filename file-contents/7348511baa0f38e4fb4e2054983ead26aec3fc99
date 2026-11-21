@@ -1,0 +1,93 @@
+// Supabase Storage over its HTTP API, server side only (service key). Used by the asset store port (streamed bytes,
+// bounded signed URLs) and, bucket-locked, by the shadow replay sink. Every bucket must be one of the four private
+// Morpheus buckets; object paths are relative, normalized and never climb out of the bucket.
+import crypto from 'node:crypto';
+import { Readable } from 'node:stream';
+
+export const MORPHEUS_BUCKETS = Object.freeze(['morpheus-sources', 'morpheus-assets', 'morpheus-deliveries', 'morpheus-shadow']);
+export const SHADOW_BUCKET = 'morpheus-shadow';
+export const MAX_SIGNED_URL_TTL_SECONDS = 900;
+
+export function storageError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+export function assertBucket(bucket, allowed = MORPHEUS_BUCKETS) {
+  if (!allowed.includes(bucket)) throw storageError('bucket_not_allowed', `Bucket "${bucket}" is not allowed here`);
+  return bucket;
+}
+
+export function assertObjectPath(objectPath) {
+  if (typeof objectPath !== 'string' || objectPath.length === 0 || objectPath.length > 512) {
+    throw storageError('invalid_object_path', 'Object path is required');
+  }
+  const parts = objectPath.split('/');
+  if (objectPath.startsWith('/') || objectPath.includes('\\') || parts.some((p) => p === '' || p === '.' || p === '..') || /[\u0000-\u001f]/.test(objectPath)) {
+    throw storageError('invalid_object_path', 'Object path must be relative with no traversal');
+  }
+  return parts.map(encodeURIComponent).join('/');
+}
+
+/**
+ * @param {object} o
+ * @param {string} o.url Storage base (http://127.0.0.1:<port>)
+ * @param {string} o.serviceKey service role key (server only; never logged, never returned)
+ * @param {string[]} [o.buckets] buckets this instance may touch (capability narrowing)
+ */
+export function createStorageHttpClient({ url, serviceKey, buckets = MORPHEUS_BUCKETS, fetchImpl = fetch, timeoutMs = 15_000 }) {
+  if (!url || !serviceKey) throw storageError('storage_not_configured', 'Storage URL and service key are required');
+  for (const b of buckets) assertBucket(b);
+  const allowed = Object.freeze([...buckets]);
+  const base = new URL('/storage/v1/', url).href;
+  const headers = { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey };
+  const call = (p, init = {}) => fetchImpl(new URL(p, base), { ...init, headers: { ...headers, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(timeoutMs) });
+
+  return {
+    buckets: allowed,
+    async put({ bucket, objectPath, bytes, contentType = 'application/octet-stream', upsert = false }) {
+      assertBucket(bucket, allowed);
+      const p = assertObjectPath(objectPath);
+      const body = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+      const res = await call(`object/${bucket}/${p}`, { method: 'POST', headers: { 'Content-Type': contentType, 'x-upsert': upsert ? 'true' : 'false' }, body });
+      if (!res.ok) throw storageError('storage_put_failed', `Storage refused the upload (${res.status})`);
+      return { bucket, objectPath, sha256: crypto.createHash('sha256').update(body).digest('hex'), byteSize: body.length };
+    },
+    /** A web ReadableStream of the object's bytes; nothing is buffered here. */
+    async getStream({ bucket, objectPath }) {
+      assertBucket(bucket, allowed);
+      const res = await call(`object/authenticated/${bucket}/${assertObjectPath(objectPath)}`);
+      if (res.status === 404 || res.status === 400) return null;
+      if (!res.ok) throw storageError('storage_get_failed', `Storage read failed (${res.status})`);
+      return { body: res.body, contentType: res.headers.get('content-type'), contentLength: Number(res.headers.get('content-length') ?? NaN) };
+    },
+    async getBytes(args) {
+      const r = await this.getStream(args);
+      if (!r) return null;
+      return Buffer.from(await new Response(r.body).arrayBuffer());
+    },
+    async signedUrl({ bucket, objectPath, expiresIn = 300 }) {
+      assertBucket(bucket, allowed);
+      const ttl = Math.min(Math.max(1, Math.floor(expiresIn)), MAX_SIGNED_URL_TTL_SECONDS);
+      const res = await call(`object/sign/${bucket}/${assertObjectPath(objectPath)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: ttl }) });
+      if (!res.ok) throw storageError('storage_sign_failed', `Storage refused to sign (${res.status})`);
+      const { signedURL } = await res.json();
+      return { url: new URL(`/storage/v1${signedURL}`, url).href, expiresIn: ttl, expiresAt: new Date(Date.now() + ttl * 1000).toISOString() };
+    },
+    async list({ bucket, prefix = '' }) {
+      assertBucket(bucket, allowed);
+      const res = await call(`object/list/${bucket}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix, limit: 1000 }) });
+      if (!res.ok) throw storageError('storage_list_failed', `Storage list failed (${res.status})`);
+      return res.json();
+    },
+    async remove({ bucket, paths }) {
+      assertBucket(bucket, allowed);
+      const res = await call(`object/${bucket}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths.map((p) => { assertObjectPath(p); return p; }) }) });
+      return res.ok;
+    },
+  };
+}
+
+/** Node stream helper for HTTP hosts. */
+export function toNodeStream(webStream) {
+  return Readable.fromWeb(webStream);
+}

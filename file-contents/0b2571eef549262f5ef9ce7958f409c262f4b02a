@@ -1,0 +1,113 @@
+import type postgres from 'postgres';
+import {customerCostUsd,customerMillicredits,executionMultiplier,parsePricingPolicy,type PricingPolicy,type SubscriptionPlanCode} from '@morpheus-wire/contracts';
+import {DomainError} from './core.js';
+
+function asUuid(id:string){
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))throw new DomainError(400,'invalid_identifier');
+ return id;
+}
+function asFinite(n:number){
+ if(!Number.isFinite(n))throw new DomainError(400,'invalid_amount');
+ return n;
+}
+function sqlText(sql:postgres.Sql|postgres.TransactionSql,query:string){
+ const parts=Object.assign([query],{raw:[query]});
+ return sql(parts as TemplateStringsArray);
+}
+
+export async function loadPricingPolicy(sql:postgres.Sql|postgres.TransactionSql):Promise<PricingPolicy>{
+ const [row]=await sqlText(sql,`select policy from public.pricing_policies where status='published' and effective_at<=now() order by revision desc limit 1`);
+ return parsePricingPolicy(row?.policy??{});
+}
+
+export async function accountPlan(sql:postgres.Sql|postgres.TransactionSql,accountId:string,policy:PricingPolicy):Promise<SubscriptionPlanCode>{
+ const [row]=await sqlText(sql,`select preferences from public.accounts where id='${asUuid(accountId)}'::uuid`);
+ const code=(row?.preferences as {billing_plan?:string}|undefined)?.billing_plan;
+ return code==='pro'||code==='studio'||code==='creator'?code:policy.default_plan;
+}
+
+export async function quoteProviderSpend(sql:postgres.Sql|postgres.TransactionSql,accountId:string,providerUsd:number){
+ const policy=await loadPricingPolicy(sql);
+ const plan=await accountPlan(sql,accountId,policy);
+ const multiplier=executionMultiplier(policy,plan);
+ const customerUsd=customerCostUsd(providerUsd,multiplier);
+ const millicredits=customerMillicredits(providerUsd,multiplier);
+ return {policy,plan,multiplier,provider_usd:providerUsd,customer_usd:customerUsd,customer_millicredits:millicredits};
+}
+
+function creditError(error:unknown):never{
+ const message=error instanceof Error?error.message:'';
+ if(message.includes('insufficient credit'))throw new DomainError(409,'insufficient_credits');
+ throw error;
+}
+
+export async function reserveCustomerCredits(tx:postgres.TransactionSql,accountId:string,operationId:string,millicredits:number){
+ const amount=Math.round(asFinite(millicredits));
+ if(amount<=0)throw new DomainError(409,'insufficient_credits');
+ try{
+  const [row]=await sqlText(tx,`select mw2_private.reserve_credit('${asUuid(accountId)}'::uuid,'${asUuid(operationId)}'::uuid,${amount}::bigint) as id`);
+  return row!.id as string;
+ }catch(error){creditError(error);}
+}
+
+/** Sole dollar-ceiling implementation. Null authorized_usd is unlimited. */
+export async function holdProviderCircuitBreaker(tx:postgres.TransactionSql,accountId:string,holdUsd:number){
+ if(holdUsd<0)throw new DomainError(409,'provider_circuit_breaker');
+ const hold=asFinite(holdUsd);
+ const [held]=await sqlText(tx,`select mw2_private.hold_provider_circuit_breaker('${asUuid(accountId)}'::uuid,${hold}::numeric) as ok`);
+ if(!held?.ok)throw new DomainError(409,'provider_circuit_breaker');
+}
+
+export async function circuitBreakerAvailability(sql:postgres.Sql|postgres.TransactionSql,accountId:string,needUsd:number){
+ const account=asUuid(accountId);
+ const need=asFinite(needUsd);
+ const [row]=await sqlText(sql,`select authorized_usd::float8 as authorized_usd,spent_usd::float8 as spent_usd,held_usd::float8 as held_usd,mw2_private.circuit_breaker_allows('${account}'::uuid,${need}::numeric) as allows from mw2_private.provider_budgets where account_id='${account}'::uuid`);
+ if(!row)return {present:false,unlimited:true,available_usd:null as number|null,allows:true,authorized_usd:null as number|null,spent_usd:0,held_usd:0};
+ const unlimited=row.authorized_usd==null;
+ const authorized=unlimited?null:Number(row.authorized_usd),spent=Number(row.spent_usd),held=Number(row.held_usd);
+ return {present:true,unlimited,available_usd:unlimited?null:Math.max(0,authorized!-spent-held),allows:!!row.allows,authorized_usd:authorized,spent_usd:spent,held_usd:held};
+}
+
+export async function availableCustomerMillicredits(sql:postgres.Sql|postgres.TransactionSql,accountId:string){
+ const account=asUuid(accountId);
+ const [row]=await sqlText(sql,`select (select coalesce(sum(amount_millicredits),0) from public.ledger_entries where account_id='${account}'::uuid) - (select coalesce(sum(amount_millicredits),0) from public.credit_reservations where account_id='${account}'::uuid and status='held') as available`);
+ return Number(row?.available??0);
+}
+
+export async function reserveProviderSpend(tx:postgres.TransactionSql,accountId:string,providerUsd:number,operationId:string,holdUsd?:number){
+ const priced=await quoteProviderSpend(tx,accountId,providerUsd);
+ const dollarHold=holdUsd??priced.customer_usd;
+ await reserveCustomerCredits(tx,accountId,operationId,priced.customer_millicredits);
+ await holdProviderCircuitBreaker(tx,accountId,dollarHold);
+ const [ratio]=await sqlText(tx,`select case when authorized_usd is null or authorized_usd<=0 then 0 else (spent_usd+held_usd)/authorized_usd end as used from mw2_private.provider_budgets where account_id='${asUuid(accountId)}'::uuid`);
+ return {...priced,budget_used_ratio:Number(ratio?.used??0)};
+}
+
+export async function reserveMeshySpend(tx:postgres.TransactionSql,accountId:string,operationId:string,nativeCredits:number){
+ const credits=Math.round(asFinite(nativeCredits));
+ if(credits<=0)throw new DomainError(409,'meshy_spend_authorization_required');
+ const millicredits=credits*1000;
+ await reserveCustomerCredits(tx,accountId,operationId,millicredits);
+ await tx`select pg_advisory_xact_lock(hashtext('mw2-meshy-provider-reservation'))`;
+ const [held]=await sqlText(tx,`select mw2_private.hold_native_provider_credits('${asUuid(accountId)}'::uuid,'meshy',${credits}::int) as ok`);
+ if(!held?.ok)throw new DomainError(409,'meshy_spend_authorization_required');
+ return {native_credits:credits,customer_millicredits:millicredits};
+}
+
+export async function settleMeasuredProviderCall(sql:postgres.Sql|postgres.TransactionSql,callId:string,actualUsd:number|null,estimateUsd:number|null){
+ const actual=actualUsd==null?'null':String(asFinite(actualUsd));
+ const estimate=estimateUsd==null?actual:String(asFinite(estimateUsd));
+ await sqlText(sql,`update mw2_private.provider_calls set actual_cost_usd=${actual},estimated_cost_usd=${estimate} where id='${asUuid(callId)}'::uuid`);
+}
+
+export async function closeOperationSpend(sql:postgres.Sql|postgres.TransactionSql,operationId:string){
+ const [row]=await sqlText(sql,`select mw2_private.reconcile_operation_allowance('${asUuid(operationId)}'::uuid) as result`);
+ return row?.result as {state:string;pending_calls?:number;credit_status?:string};
+}
+
+export function spendRefusalMessage(code:string){
+ if(code==='insufficient_credits')return 'This operation needs more credits before it can run.';
+ if(code==='provider_circuit_breaker')return 'The operator provider ceiling is below this job cost. This is not an insufficient-credits refusal.';
+ if(code==='provider_spend_authorization_required')return 'The operator provider ceiling is below this job cost. This is not an insufficient-credits refusal.';
+ return code;
+}

@@ -1,0 +1,51 @@
+{
+  "name": "morpheus-homepage",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Morpheus Wire internal preview: sign in, accept the beta terms, download the Windows installer.",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "node --env-file-if-exists=.env server.mjs",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "start": "node server.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev:studio": "vite --mode studio",
+    "studio": "node --env-file=.env studio/server.mjs",
+    "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
+    "test:studio": "node --test --test-concurrency=4 \"studio/*.test.mjs\" \"studio/chat-tools/*.test.mjs\"",
+    "test": "node --test --test-concurrency=4 \"studio/*.test.mjs\" \"studio/**/*.test.mjs\""
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "@fontsource/manrope": "5.3.0",
+    "@morpheus/contracts": "file:vendor/morpheus/morpheus-contracts-1.0.0-e795dadd4a83722e.tgz",
+    "@morpheus/media": "file:vendor/morpheus/morpheus-media-2.0.0-7af451cba2da6551.tgz",
+    "@morpheus/runtime": "file:vendor/morpheus/morpheus-runtime-1.0.0-ca0d0a53ab4068e7.tgz",
+    "@morpheus/skills": "file:vendor/morpheus/morpheus-skills-1.1.0-3fdb0af2eb142f3d.tgz",
+    "@spatiallang/engine": "file:vendor/morpheus/spatiallang-engine-0.2.2-49737da57b894bf9.tgz",
+    "@storyatom/story-atom": "file:vendor/morpheus/storyatom-story-atom-0.1.0-3b58777ef5fd95d2.tgz",
+    "@supabase/supabase-js": "^2.117.3",
+    "archiver": "8.0.0",
+    "express": "^5.3.0",
+    "gpt-tokenizer": "^4.1.0",
+    "mammoth": "^1.13.0",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "^6.4.299",
+    "postgres": "^4.1.1",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "sharp": "0.35.5",
+    "word-extractor": "^1.0.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.5",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.4"
+  }
+}

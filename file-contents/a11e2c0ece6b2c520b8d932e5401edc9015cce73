@@ -1,0 +1,123 @@
+// Hard credit cap for the live qualification runs (contract-validations spec Tier 1: the Wave-5 harness
+// enforces a temporary <= 300 Higgsfield credit test cap).
+//
+// The gate IS the provider port's `runProviderEffect`: every generation must be priced before it is sent,
+// the price is reserved against the cap first, and an unknown price, a price over the remaining cap or a
+// dry run all return a denial without calling `send`. A send that throws keeps its reservation (an
+// uncertain paid submission is counted as spent, never resent).
+
+export const TEST_CREDIT_GUARD_MAX = 300;
+
+// Prices read from Higgsfield at earlier live runs (MorpheusWire Experiments: "Seedance 2.5 at 480p: 3 credits
+// a second, the same with or without sound. Nano Banana 2.1: 1.5, 2 and 3 credits at 1k, 2k and 4k. Charges
+// matched the price read every time."). Anything not listed is unknown here and needs a live price read.
+export const KNOWN_PRICES = Object.freeze({
+  seedance_2_5: Object.freeze({ perSecond: Object.freeze({ '480p': 3 }) }),
+  nano_banana_2_1: Object.freeze({ perImage: Object.freeze({ '1k': 1.5, '2k': 2, '4k': 3 }) }),
+  text2speech_v2: null,
+});
+
+function gateError(code, message, status = 400) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  return err;
+}
+
+const paramsOf = (prepared) => prepared?.arguments?.params ?? prepared?.arguments ?? {};
+
+/** Credits from the price table for a prepared provider request, or null with the reason. */
+export function tableEstimate(prepared) {
+  const model = prepared?.modelId;
+  const params = paramsOf(prepared);
+  const price = KNOWN_PRICES[model];
+  if (!price) return { credits: null, basis: `no recorded price for ${model}` };
+  const resolution = String(params.resolution ?? '').toLowerCase();
+  if (price.perSecond) {
+    const rate = price.perSecond[resolution];
+    const seconds = Number(params.duration);
+    if (rate === undefined || !Number.isFinite(seconds)) return { credits: null, basis: `no recorded ${model} price at ${resolution || '?'}` };
+    return { credits: rate * seconds, basis: `${rate} credits/s x ${seconds}s at ${resolution} (recorded price)` };
+  }
+  const each = price.perImage[resolution];
+  if (each === undefined) return { credits: null, basis: `no recorded ${model} price at ${resolution || '?'}` };
+  return { credits: each, basis: `${each} credits per ${resolution} image (recorded price)` };
+}
+
+/**
+ * @param {{
+ *   capCredits?: number,          // required unless dryRun; 0 < cap <= 300
+ *   dryRun?: boolean,
+ *   priceRead?: (prepared) => Promise<number|null>,  // live price read (e.g. `higgsfield generate cost`)
+ *   now?: () => number,
+ * }} options
+ */
+export function createCreditGate({ capCredits = undefined, dryRun = false, priceRead = null, now = () => Date.now() } = {}) {
+  if (!dryRun) {
+    if (!Number.isFinite(capCredits) || capCredits <= 0) throw gateError('credit_cap_required', 'A live run needs --max-credits (a positive number)');
+    if (capCredits > TEST_CREDIT_GUARD_MAX) throw gateError('credit_cap_above_guard', `--max-credits may not exceed the ${TEST_CREDIT_GUARD_MAX}-credit test guard`);
+  }
+  const cap = Number.isFinite(capCredits) ? capCredits : null;
+  let reserved = 0;
+  const ledger = [];
+
+  async function estimate(prepared) {
+    const table = tableEstimate(prepared);
+    let read = null;
+    let readError = null;
+    if (!dryRun && typeof priceRead === 'function') {
+      try { read = await priceRead(prepared); } catch (err) { readError = err?.code ?? 'price_read_failed'; }
+    }
+    const values = [table.credits, read].filter((v) => Number.isFinite(v));
+    return { credits: values.length ? Math.max(...values) : null, table, read, readError };
+  }
+
+  async function runProviderEffect({ requestId, modelId, kind, preparedRequest, send }) {
+    const at = now();
+    if (kind === 'upload') {
+      if (dryRun) {
+        ledger.push({ at, requestId, kind, decision: 'dry_run_not_sent', operation: preparedRequest?.operation ?? null });
+        return { allowed: false, denialCode: 'dry_run_not_sent' };
+      }
+      ledger.push({ at, requestId, kind, decision: 'sent', credits: 0 });
+      return { allowed: true, response: await send(), permitId: `permit_upload_${ledger.length}` };
+    }
+    const price = await estimate(preparedRequest);
+    const entry = { at, requestId, modelId, kind, operation: preparedRequest?.operation ?? null, requestDigestSha256: preparedRequest?.requestDigestSha256 ?? null,
+      estimateCredits: price.credits, estimateBasis: price.table.basis, priceRead: price.read, priceReadError: price.readError };
+    if (price.credits === null) {
+      ledger.push({ ...entry, decision: dryRun ? 'dry_run_not_sent' : 'refused', reason: 'credit_estimate_unknown',
+        ...(dryRun ? { preparedRequest, note: 'a live run must price this with the signed-in price read, or it is refused' } : {}) });
+      return { allowed: false, denialCode: dryRun ? 'dry_run_not_sent' : 'credit_estimate_unknown' };
+    }
+    if (cap !== null && reserved + price.credits > cap) {
+      ledger.push({ ...entry, decision: 'refused', reason: 'credit_cap_exceeded', reservedBefore: reserved, cap });
+      return { allowed: false, denialCode: 'credit_cap_exceeded' };
+    }
+    if (dryRun) {
+      ledger.push({ ...entry, decision: 'dry_run_not_sent', wouldReserve: price.credits, preparedRequest });
+      return { allowed: false, denialCode: 'dry_run_not_sent' };
+    }
+    reserved += price.credits;
+    const permitId = `permit_${ledger.length + 1}`;
+    try {
+      const response = await send();
+      ledger.push({ ...entry, decision: 'sent', reserved, permitId });
+      return { allowed: true, response, permitId };
+    } catch (err) {
+      ledger.push({ ...entry, decision: 'dispatch_uncertain', reserved, permitId, error: err?.code ?? 'send_failed' });
+      return { allowed: false, status: 'dispatch_uncertain', denialCode: 'runtime_effect_dispatch_uncertain', uncertaintyReason: err?.code ?? 'provider_send_threw', permitId };
+    }
+  }
+
+  return {
+    runProviderEffect,
+    estimate,
+    summary() {
+      return { dryRun, capCredits: cap, reservedCredits: reserved, remainingCredits: cap === null ? null : cap - reserved, ledger: ledger.map(({ preparedRequest: _p, ...rest }) => rest) };
+    },
+    wouldSend() {
+      return ledger.filter((e) => e.preparedRequest).map((e) => ({ requestId: e.requestId, modelId: e.modelId, estimateCredits: e.estimateCredits, preparedRequest: e.preparedRequest }));
+    },
+  };
+}

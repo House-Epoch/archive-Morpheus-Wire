@@ -1,0 +1,164 @@
+// Vault master-key custody port (V-04, T-03/T-11). The AES-256-GCM DB vault (byo-vault.mjs) encrypts BYO secrets;
+// this port decides where its MASTER KEY lives. Two adapters:
+//   - os-keychain: the operating system protects the key. On Windows this is DPAPI (CurrentUser scope) through the
+//     built-in PowerShell / .NET ProtectedData API: the key bytes travel over stdin only, never argv, env or logs,
+//     and only the protected blob is written to disk. Other platforms refuse explicitly (never a silent fallback).
+//   - env: the legacy MORPHEUS_VAULT_MASTER_KEY variable (for CI and hosted runtimes with a secret manager).
+// Both return a keyring { currentVersion, keys } that byo-vault.mjs already understands (rotation by key_version).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { normalizeMasterKey } from './byo-vault.mjs';
+
+function custodyError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+const DPAPI_SCRIPT = [
+  '$ErrorActionPreference = "Stop"',
+  'Add-Type -AssemblyName System.Security',
+  '$lines = [Console]::In.ReadToEnd().Split("`n")',
+  '$op = $lines[0].Trim(); $data = [Convert]::FromBase64String($lines[1].Trim()); $entropy = [Convert]::FromBase64String($lines[2].Trim())',
+  '$scope = [System.Security.Cryptography.DataProtectionScope]::CurrentUser',
+  'if ($op -eq "protect") { $out = [System.Security.Cryptography.ProtectedData]::Protect($data, $entropy, $scope) }',
+  'elseif ($op -eq "unprotect") { $out = [System.Security.Cryptography.ProtectedData]::Unprotect($data, $entropy, $scope) }',
+  'else { throw "unknown op" }',
+  '[Console]::Out.Write([Convert]::ToBase64String($out))',
+].join('\n');
+
+/**
+ * The PowerShell that receives key bytes on stdin is never found through PATH or the working folder: it is the
+ * absolute <SystemRoot>/System32/WindowsPowerShell/v1.0/powershell.exe, checked to exist. An override (tests only) must
+ * itself be an absolute path to an existing file.
+ */
+export function resolvePowerShell(override = null, env = process.env) {
+  if (override !== null && override !== undefined) {
+    if (typeof override !== 'string' || !path.isAbsolute(override)) {
+      throw custodyError('invalid_powershell_override', 'A PowerShell override must be an absolute path');
+    }
+    if (!fs.existsSync(override)) throw custodyError('os_keychain_unavailable', 'The PowerShell override does not exist');
+    return override;
+  }
+  const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? env.WINDIR;
+  if (!systemRoot || !path.isAbsolute(systemRoot)) throw custodyError('os_keychain_unavailable', 'SystemRoot is not an absolute path');
+  const exe = path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  if (!fs.existsSync(exe)) throw custodyError('os_keychain_unavailable', 'Windows PowerShell is not installed at its system path');
+  return exe;
+}
+
+function runDpapi(op, data, entropy, { powershell = null, timeoutMs = 20_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    let exe;
+    try { exe = resolvePowerShell(powershell); } catch (e) { reject(e); return; }
+    const systemRoot = process.env.SystemRoot ?? process.env.WINDIR;
+    // Minimal environment: System32 is the only PATH entry; profile folders are needed by DPAPI's CurrentUser scope.
+    const env = { SystemRoot: systemRoot, WINDIR: systemRoot, PATH: path.join(systemRoot, 'System32'),
+      USERPROFILE: process.env.USERPROFILE, APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
+      TEMP: process.env.TEMP, TMP: process.env.TMP, USERNAME: process.env.USERNAME, USERDOMAIN: process.env.USERDOMAIN };
+    for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+    const child = spawn(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', DPAPI_SCRIPT],
+      { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env, cwd: path.join(systemRoot, 'System32') });
+    let out = '';
+    let err = '';
+    const timer = setTimeout(() => child.kill(), timeoutMs);
+    child.stdout.on('data', (c) => { out += c; });
+    child.stderr.on('data', (c) => { err += c; });
+    child.on('error', (e) => { clearTimeout(timer); reject(custodyError('os_keychain_unavailable', `DPAPI host could not start: ${e.code ?? e.message}`)); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0 || !out.trim()) {
+        // stderr may describe the failure; it never contains key bytes (they are only on stdin).
+        reject(custodyError(op === 'protect' ? 'vault_key_protect_failed' : 'vault_key_unprotect_failed',
+          `DPAPI ${op} failed${/CryptographicException|key not valid|parameter is incorrect/i.test(err) ? ' (blob not valid for this user or entropy)' : ''}`));
+        return;
+      }
+      resolve(Buffer.from(out.trim(), 'base64'));
+    });
+    child.stdin.end(`${op}\n${Buffer.from(data).toString('base64')}\n${Buffer.from(entropy).toString('base64')}\n`);
+  });
+}
+
+/**
+ * OS keychain custody. `dir` holds only DPAPI-protected blobs (`vault-master-v<N>.dpapi`) and a manifest with the
+ * current version; `entropy` is an install-specific value mixed into DPAPI (optional, but a different entropy
+ * cannot open the blobs).
+ */
+export function createOsKeychainCustody({ dir, entropy = 'morpheus-runtime-vault/1', platform = process.platform, powershell } = {}) {
+  if (platform !== 'win32') {
+    return {
+      id: 'os-keychain',
+      available: false,
+      async loadKeyring() { throw custodyError('os_keychain_unavailable', `No OS keychain adapter for ${platform} yet; use the env custody adapter`); },
+      async createKey() { throw custodyError('os_keychain_unavailable', `No OS keychain adapter for ${platform} yet`); },
+    };
+  }
+  if (typeof dir !== 'string' || !path.isAbsolute(dir)) throw custodyError('invalid_custody_dir', 'An absolute custody folder is required');
+  if (powershell !== undefined && powershell !== null) resolvePowerShell(powershell);
+  const entropyBytes = Buffer.from(String(entropy), 'utf8');
+  const manifestPath = path.join(dir, 'vault-custody.json');
+  const blobPath = (v) => path.join(dir, `vault-master-v${v}.dpapi`);
+  const readManifest = () => (fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : { schema: 1, currentVersion: 0, versions: [] });
+
+  return {
+    id: 'os-keychain',
+    mechanism: 'windows-dpapi-currentuser',
+    available: true,
+    /** Generates a new random 256-bit key, protects it, and makes it current. Returns only the version. */
+    async createKey() {
+      fs.mkdirSync(dir, { recursive: true });
+      const manifest = readManifest();
+      const version = manifest.currentVersion + 1;
+      const key = crypto.randomBytes(32);
+      try {
+        const blob = await runDpapi('protect', key, entropyBytes, { powershell });
+        fs.writeFileSync(blobPath(version), blob, { mode: 0o600 });
+      } finally {
+        key.fill(0);
+      }
+      const next = { schema: 1, mechanism: 'windows-dpapi-currentuser', currentVersion: version, versions: [...manifest.versions, version] };
+      fs.writeFileSync(manifestPath, JSON.stringify(next, null, 2));
+      return { version };
+    },
+    /** Unprotects every retained version into a keyring for byo-vault.mjs. */
+    async loadKeyring() {
+      const manifest = readManifest();
+      if (!manifest.currentVersion) throw custodyError('vault_key_missing', 'No vault master key is held by the OS keychain yet');
+      const keys = {};
+      for (const v of manifest.versions) {
+        if (!fs.existsSync(blobPath(v))) throw custodyError('vault_key_version_unavailable', `Key version ${v} blob is missing`);
+        const key = await runDpapi('unprotect', fs.readFileSync(blobPath(v)), entropyBytes, { powershell });
+        if (key.length !== 32) throw custodyError('vault_key_unprotect_failed', 'Unprotected key has the wrong length');
+        keys[v] = key;
+      }
+      return { currentVersion: manifest.currentVersion, keys };
+    },
+    /** Drops a retired version (after rotation re-encrypted every row). The current version cannot be retired. */
+    retireVersion(version) {
+      const manifest = readManifest();
+      if (version === manifest.currentVersion) throw custodyError('vault_key_current', 'The current key version cannot be retired');
+      fs.rmSync(blobPath(version), { force: true });
+      fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, versions: manifest.versions.filter((x) => x !== version) }, null, 2));
+    },
+  };
+}
+
+/** Legacy custody: one key from MORPHEUS_VAULT_MASTER_KEY (hex/base64), as key version 1. */
+export function createEnvKeyCustody({ env = process.env, variable = 'MORPHEUS_VAULT_MASTER_KEY' } = {}) {
+  return {
+    id: 'env',
+    available: Boolean(env[variable]),
+    async loadKeyring() {
+      if (!env[variable]) throw custodyError('vault_key_missing', `${variable} is not set`);
+      return { currentVersion: 1, keys: { 1: normalizeMasterKey(env[variable]) } };
+    },
+    async createKey() { throw custodyError('vault_key_read_only', 'The env custody adapter cannot create keys'); },
+  };
+}
+
+/** Picks the custody adapter by name; never falls back silently from one to the other. */
+export function selectKeyCustody({ kind = process.env.MORPHEUS_VAULT_KEY_CUSTODY ?? 'env', dir, entropy, env = process.env } = {}) {
+  if (kind === 'os-keychain') return createOsKeychainCustody({ dir, entropy });
+  if (kind === 'env') return createEnvKeyCustody({ env });
+  throw custodyError('unknown_key_custody', `Unknown vault key custody "${kind}"`);
+}

@@ -1,0 +1,1495 @@
+#!/usr/bin/env python3
+"""Story Atom local project compiler — full agent pipeline client.
+
+Submits source (txt/md/pdf/docx) to the running Story Atom API, polls the
+multi-wave Grok pipeline, then writes a handoff package under projects/<name>/:
+
+  graph.json        full graph (nodes + edges + stats) as JSON
+  graph_index.json  compact index (by type) as JSON
+  graph.sqlite      graph.pdf   wiki.pdf   wiki.json
+  status.json       showcase.json  usage.json
+  REPORT.md         job_id.txt
+
+graph.json is always the canonical machine-readable graph.
+wiki.pdf is the Build Mechanica Report (US Letter 8.5x11 in).
+
+Existing API graph exports (*_graph.json / graph.json) can be packaged offline
+without re-running agents via --offline or by pointing at a graph JSON path.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import re
+import sqlite3
+import sys
+import time
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import requests
+
+DEFAULT_BASE_URL = "http://localhost:8088"
+TERMINAL = {"completed", "failed", "cancelled"}
+SOURCE_SUFFIXES = {".txt", ".md", ".markdown", ".pdf", ".docx", ".doc"}
+GRAPH_SUFFIXES = {".json"}
+
+
+def slug(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (s or "").lower()).strip("-") or "story-atom"
+
+
+def die(msg: str, code: int = 1) -> None:
+    print(f"ERROR: {msg}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def load_json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def is_graph_export(path: Path, data: dict[str, Any] | None = None) -> bool:
+    if path.name.endswith("_graph.json") or path.name == "graph.json":
+        return True
+    if data is None:
+        return False
+    return isinstance(data.get("nodes"), list) and "job_id" in data
+
+
+def health_check(base_url: str, timeout: float = 5.0) -> dict[str, Any]:
+    url = base_url.rstrip("/") + "/health"
+    r = requests.get(url, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
+def submit_job(
+    base_url: str,
+    source: Path,
+    title: str | None,
+    auto_approve: bool = True,
+    timeout: float = 120.0,
+) -> str:
+    """POST multipart to /v1/jobs and return job_id."""
+    url = base_url.rstrip("/") + "/v1/jobs"
+    mime = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+    data = {
+        "title": title or source.stem,
+        "auto_approve": "true" if auto_approve else "false",
+    }
+    with source.open("rb") as fh:
+        files = {"file": (source.name, fh, mime)}
+        r = requests.post(
+            url,
+            data=data,
+            files=files,
+            headers={"Accept": "application/json"},
+            timeout=timeout,
+        )
+    if r.status_code >= 400:
+        die(f"submit failed HTTP {r.status_code}: {r.text[:800]}")
+    body = r.json()
+    job_id = body.get("job_id")
+    if not job_id:
+        die(f"submit response missing job_id: {body}")
+    return str(job_id)
+
+
+def get_json(base_url: str, path: str, timeout: float = 60.0) -> Any:
+    url = base_url.rstrip("/") + path
+    r = requests.get(url, headers={"Accept": "application/json"}, timeout=timeout)
+    if r.status_code >= 400:
+        die(f"GET {path} failed HTTP {r.status_code}: {r.text[:800]}")
+    return r.json()
+
+
+def poll_job(
+    base_url: str,
+    job_id: str,
+    timeout_s: float,
+    interval_s: float = 3.0,
+) -> dict[str, Any]:
+    deadline = time.time() + timeout_s
+    last_line = ""
+    while True:
+        status = get_json(base_url, f"/v1/jobs/{job_id}", timeout=30.0)
+        st = (status.get("status") or "").lower()
+        phase = status.get("phase") or ""
+        pct = status.get("progress_pct")
+        line = f"  [{st}] phase={phase} progress={pct}%"
+        if line != last_line:
+            print(line, flush=True)
+            last_line = line
+        if st in TERMINAL:
+            return status
+        if time.time() >= deadline:
+            die(
+                f"timeout after {timeout_s:.0f}s waiting for job {job_id} "
+                f"(last status={st} phase={phase})"
+            )
+        time.sleep(interval_s)
+
+
+def normalize_graph(raw: dict[str, Any]) -> dict[str, Any]:
+    """Ensure graph has nodes/edges with keys usable by SQLite/PDF export."""
+    nodes = raw.get("nodes") or []
+    edges = raw.get("edges") or []
+    norm_nodes = []
+    for n in nodes:
+        if not isinstance(n, dict):
+            continue
+        key = n.get("key") or n.get("id")
+        if not key:
+            continue
+        payload = n.get("payload")
+        if payload is None:
+            payload = {}
+        norm_nodes.append(
+            {
+                "key": str(key),
+                "type": str(n.get("type") or "node"),
+                "label": n.get("label") or str(key),
+                "dirty": bool(n.get("dirty", False)),
+                "inferred": bool(n.get("inferred", False)),
+                "payload": payload,
+                "input_tokens_api": n.get("input_tokens_api"),
+                "output_tokens_api": n.get("output_tokens_api"),
+                "agent_role": n.get("agent_role"),
+            }
+        )
+    norm_edges = []
+    for e in edges:
+        if not isinstance(e, dict):
+            continue
+        src = e.get("from") or e.get("src") or e.get("source")
+        dst = e.get("to") or e.get("dst") or e.get("target")
+        if not src or not dst:
+            continue
+        norm_edges.append(
+            {
+                "from": str(src),
+                "to": str(dst),
+                "kind": str(e.get("kind") or e.get("type") or "related"),
+                "meta": e.get("meta") or {},
+            }
+        )
+    out = dict(raw)
+    out["nodes"] = norm_nodes
+    out["edges"] = norm_edges
+    return out
+
+
+def write_sqlite(path: Path, graph: dict[str, Any]) -> None:
+    if path.exists():
+        path.unlink()
+    db = sqlite3.connect(path)
+    try:
+        db.executescript(
+            """
+            CREATE TABLE nodes(
+              key TEXT PRIMARY KEY,
+              type TEXT NOT NULL,
+              label TEXT,
+              dirty INTEGER DEFAULT 0,
+              inferred INTEGER DEFAULT 0,
+              payload TEXT
+            );
+            CREATE TABLE edges(
+              id INTEGER PRIMARY KEY,
+              src TEXT NOT NULL,
+              dst TEXT NOT NULL,
+              kind TEXT NOT NULL,
+              meta TEXT
+            );
+            CREATE INDEX idx_nodes_type ON nodes(type);
+            CREATE INDEX idx_edges_src ON edges(src);
+            CREATE INDEX idx_edges_dst ON edges(dst);
+            """
+        )
+        for n in graph.get("nodes", []):
+            db.execute(
+                "INSERT OR REPLACE INTO nodes VALUES(?,?,?,?,?,?)",
+                (
+                    n["key"],
+                    n.get("type", "node"),
+                    n.get("label") or n["key"],
+                    1 if n.get("dirty") else 0,
+                    1 if n.get("inferred") else 0,
+                    json.dumps(n.get("payload") or {}, ensure_ascii=False),
+                ),
+            )
+        for e in graph.get("edges", []):
+            db.execute(
+                "INSERT INTO edges(src,dst,kind,meta) VALUES(?,?,?,?)",
+                (
+                    e["from"],
+                    e["to"],
+                    e.get("kind", "related"),
+                    json.dumps(e.get("meta") or {}, ensure_ascii=False),
+                ),
+            )
+        db.commit()
+    finally:
+        db.close()
+
+
+# ── US Letter page geometry (PDF user space: 1 pt = 1/72 in) ──────────
+# Standard letter: 8.5 × 11 in → 612 × 792 pt. Designs are scaled so body
+# text, titles, margins, and wrap widths fit this page without clipping.
+PAGE_W = 612.0
+PAGE_H = 792.0
+MARGIN_L = 54.0  # 0.75 in
+MARGIN_R = 54.0
+MARGIN_T = 54.0
+MARGIN_B = 54.0
+CONTENT_W = PAGE_W - MARGIN_L - MARGIN_R  # 504 pt
+CONTENT_TOP = PAGE_H - MARGIN_T
+CONTENT_BOTTOM = MARGIN_B
+# Helvetica average glyph width ≈ 0.50 × size; use 0.52 for safe wrap.
+FONT_BODY = 10.0
+FONT_TITLE = 14.0
+FONT_SUB = 11.0
+FONT_FOOT = 8.0
+LEADING_BODY = 13.0
+LEADING_TITLE = 18.0
+LEADING_SUB = 14.0
+CHARS_BODY = max(40, int(CONTENT_W / (FONT_BODY * 0.52)))  # ~96
+CHARS_TITLE = max(30, int(CONTENT_W / (FONT_TITLE * 0.52)))
+
+
+def pdf_escape(s: str) -> str:
+    return (
+        str(s)
+        .replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+        .replace("\r", "")
+        .replace("\t", " ")
+    )
+
+
+def _ascii_safe(s: str) -> str:
+    """Map to latin-1-safe text for simple PDF Type1 fonts."""
+    repl = {
+        "\u2014": "-",
+        "\u2013": "-",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u00b7": "*",
+        "\u2192": "->",
+        "\u2010": "-",
+        "\u00a0": " ",
+    }
+    out = []
+    for ch in str(s):
+        if ch in repl:
+            out.append(repl[ch])
+        elif ord(ch) < 128:
+            out.append(ch)
+        else:
+            try:
+                ch.encode("latin-1")
+                out.append(ch)
+            except UnicodeEncodeError:
+                out.append("?")
+    return "".join(out)
+
+
+def wrap_text(text: str, width: int | None = None) -> list[str]:
+    width = width or CHARS_BODY
+    lines: list[str] = []
+    for para in str(text).splitlines() or [""]:
+        para = para.rstrip()
+        if not para:
+            lines.append("")
+            continue
+        # Preserve leading indent markers lightly
+        indent = ""
+        stripped = para
+        if para.startswith("- "):
+            indent = "  "
+            stripped = para
+        words = stripped.split()
+        if not words:
+            lines.append("")
+            continue
+        cur = words[0]
+        for w in words[1:]:
+            if len(cur) + 1 + len(w) <= width:
+                cur = f"{cur} {w}"
+            else:
+                lines.append(cur)
+                cur = (indent + w) if indent else w
+        lines.append(cur)
+    return lines
+
+
+def _payload(n: dict[str, Any]) -> dict[str, Any]:
+    p = n.get("payload")
+    return p if isinstance(p, dict) else {}
+
+
+def _ptext(p: dict[str, Any], *keys: str, default: str = "") -> str:
+    for k in keys:
+        v = p.get(k)
+        if v is None:
+            continue
+        if isinstance(v, (dict, list)):
+            continue
+        s = str(v).strip().strip('"')
+        if s:
+            return s
+    return default
+
+
+def _plist(p: dict[str, Any], key: str) -> list[Any]:
+    v = p.get(key)
+    return v if isinstance(v, list) else []
+
+
+def build_mechanica_lines(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    wiki: Any = None,
+    showcase: Any = None,
+    usage: Any = None,
+    out_dir: Path | None = None,
+) -> list[tuple[str, str]]:
+    """Return list of (style, text) blocks for the Build Mechanica PDF.
+
+    style: title | sub | body | rule | blank
+    """
+    nodes: list[dict] = list(graph.get("nodes") or [])
+    edges: list[dict] = list(graph.get("edges") or [])
+    typed: dict[str, list[dict]] = {}
+    for n in nodes:
+        typed.setdefault(str(n.get("type") or "node").lower(), []).append(n)
+    by_type = {k: len(v) for k, v in typed.items()}
+    job_id = (status or graph).get("job_id", graph.get("job_id", ""))
+    st = (status or {}).get("status") or graph.get("status") or "n/a"
+    if showcase is None and status:
+        showcase = status.get("showcase")
+    if usage is None and status:
+        usage = status.get("usage_report")
+    story = (typed.get("story") or [None])[0]
+    synopsis = ""
+    if story:
+        synopsis = _ptext(_payload(story), "synopsis")
+    if not synopsis and isinstance(showcase, dict):
+        synopsis = str(showcase.get("one_liner") or "")
+
+    blocks: list[tuple[str, str]] = []
+
+    def T(s: str) -> None:
+        blocks.append(("title", s))
+
+    def S(s: str) -> None:
+        blocks.append(("sub", s))
+
+    def B(s: str) -> None:
+        blocks.append(("body", s))
+
+    def R() -> None:
+        blocks.append(("rule", ""))
+
+    def N() -> None:
+        blocks.append(("blank", ""))
+
+    # 01 Cover
+    T("BUILD MECHANICA REPORT")
+    S(f"Story Atom — {name}")
+    B(f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
+    B("Page size: US Letter 8.5 x 11 in (612 x 792 pt) | margins 0.75 in")
+    R()
+    B(f"Job ID: {job_id}")
+    B(f"Status: {st}")
+    B(f"Nodes: {len(nodes)}   Edges: {len(edges)}   Source lines: {graph.get('source_line_count', 'n/a')}")
+    N()
+    if synopsis:
+        S("Synopsis")
+        for line in wrap_text(synopsis):
+            B(line)
+        N()
+    S("Graph census")
+    for t, c in sorted(by_type.items()):
+        B(f"  {t}: {c}")
+    N()
+
+    # 02 Artifact inventory
+    T("02  Artifact inventory")
+    R()
+    artifacts = [
+        ("graph.json", "Full graph as JSON (nodes + edges + stats)"),
+        ("graph_index.json", "Compact graph index as JSON (by type)"),
+        ("graph.sqlite", "Queryable nodes / edges tables"),
+        ("graph.pdf", "Graph index PDF (US Letter; mirrors graph_index.json)"),
+        ("wiki.json", "Build Mechanica structured wiki"),
+        ("wiki.pdf", "This US Letter Mechanica report"),
+        ("showcase.json", "Hero entry + wiki outline"),
+        ("usage.json", "Token / agent usage"),
+        ("status.json", "Job phase + embedded showcase/usage"),
+        ("REPORT.md", "Human summary"),
+        ("job_id.txt", "Pipeline UUID"),
+    ]
+    for fname, role in artifacts:
+        size = ""
+        if out_dir and (out_dir / fname).exists():
+            size = f"  [{(out_dir / fname).stat().st_size} bytes]"
+        B(f"- {fname}: {role}{size}")
+    N()
+
+    # 03 Cascade
+    T("03  Pipeline cascade")
+    R()
+    B("Trickle-down + fan-out. Full source grid + GRAPH CONTEXT each wave.")
+    N()
+    waves = [
+        ("WORLD + principles", by_type.get("world", 0) + by_type.get("principle", 0)),
+        ("CAST || PROPS || LOCS", by_type.get("cast", 0) + by_type.get("prop", 0) + by_type.get("location", 0)),
+        ("STORY + narratives", by_type.get("story", 0) + by_type.get("narrative", 0)),
+        ("SCENES", by_type.get("scene", 0)),
+        ("BEATS (parallel / scene)", by_type.get("beat", 0)),
+        ("FRAMES mechanical 6/beat", by_type.get("frame", 0)),
+        ("project / showcase", by_type.get("project", 0)),
+    ]
+    for label, c in waves:
+        B(f"  {label}: {c}")
+    B("Frames are mechanical (deterministic camera presets; no image-gen required).")
+    N()
+
+    # 04 Showcase
+    T("04  Showcase")
+    R()
+    if isinstance(showcase, dict) and showcase:
+        B(str(showcase.get("title") or "Untitled"))
+        for line in wrap_text(str(showcase.get("one_liner") or "")):
+            B(line)
+        B(f"Entry: {showcase.get('recommended_entry') or 'n/a'}")
+        heroes = showcase.get("hero_nodes") or []
+        if isinstance(heroes, list) and heroes:
+            B("Heroes: " + ", ".join(str(h) for h in heroes))
+        if showcase.get("reasoning"):
+            S("Reasoning")
+            for line in wrap_text(str(showcase["reasoning"])):
+                B(line)
+        outline = showcase.get("wiki_outline") or []
+        if isinstance(outline, list) and outline:
+            S("Wiki outline")
+            for sec in outline:
+                if not isinstance(sec, dict):
+                    continue
+                B(f"* {sec.get('heading') or 'Section'}")
+                if sec.get("summary"):
+                    for line in wrap_text("  " + str(sec["summary"])):
+                        B(line)
+                keys = sec.get("node_keys") or []
+                if keys:
+                    B("  keys: " + ", ".join(str(k) for k in keys))
+    else:
+        B("(no showcase on this package)")
+    N()
+
+    # Always tour from graph payloads for stable US Letter pagination.
+    # (wiki.json mirrors this report; huge API frame tables are summarized.)
+
+    T("05  World & principles")
+    R()
+    for n in typed.get("world") or []:
+        p = _payload(n)
+        B(f"World: {n.get('label') or n.get('key')}")
+        if _ptext(p, "era"):
+            for line in wrap_text(f"era: {_ptext(p, 'era')}"):
+                B(line)
+        if _ptext(p, "advancements"):
+            for line in wrap_text(f"advancements: {_ptext(p, 'advancements')}"):
+                B(line)
+        for pr in _plist(p, "principles"):
+            if isinstance(pr, dict):
+                for line in wrap_text(f"- {pr.get('tag')}: {pr.get('description')}"):
+                    B(line)
+    for n in typed.get("principle") or []:
+        p = _payload(n)
+        for line in wrap_text(f"- {_ptext(p, 'tag') or n.get('key')}: {_ptext(p, 'description')}"):
+            B(line)
+    if not typed.get("world") and not typed.get("principle"):
+        B("(none)")
+    N()
+
+    T("06  Locations")
+    R()
+    for n in sorted(typed.get("location") or [], key=lambda x: x.get("key") or ""):
+        p = _payload(n)
+        name_l = _ptext(p, "name") or n.get("label") or n.get("key")
+        cls = _ptext(p, "classification")
+        desc = _ptext(p, "description")
+        for line in wrap_text(f"- {n.get('key')}: {name_l} [{cls}] {desc}"):
+            B(line)
+    if not typed.get("location"):
+        B("(none)")
+    N()
+
+    T("07  Cast bible")
+    R()
+    for n in sorted(typed.get("cast") or [], key=lambda x: x.get("key") or ""):
+        p = _payload(n)
+        S(_ptext(p, "name") or n.get("label") or n.get("key") or "")
+        B(f"key: {n.get('key')}  tier: {_ptext(p, 'tier')}")
+        if _ptext(p, "psychology"):
+            for line in wrap_text(f"psychology: {_ptext(p, 'psychology')}"):
+                B(line)
+        if _ptext(p, "voice"):
+            for line in wrap_text(f"voice: {_ptext(p, 'voice')}"):
+                B(line)
+        N()
+    if not typed.get("cast"):
+        B("(none)")
+        N()
+
+    T("08  Props")
+    R()
+    for n in sorted(typed.get("prop") or [], key=lambda x: x.get("key") or ""):
+        p = _payload(n)
+        for line in wrap_text(
+            f"- {n.get('key')}: {_ptext(p, 'name') or n.get('label')} | "
+            f"{_ptext(p, 'function') or _ptext(p, 'appearance')}"
+        ):
+            B(line)
+    if not typed.get("prop"):
+        B("(none)")
+    N()
+
+    T("09  Story & narratives")
+    R()
+    for n in typed.get("story") or []:
+        p = _payload(n)
+        B(f"Story: {n.get('key')}")
+        for line in wrap_text(_ptext(p, "synopsis")):
+            B(line)
+        for ev in _plist(p, "key_events"):
+            if isinstance(ev, dict):
+                for line in wrap_text(f"- {ev.get('id')}: {ev.get('summary')}"):
+                    B(line)
+    for n in typed.get("narrative") or []:
+        p = _payload(n)
+        for line in wrap_text(f"- {n.get('key')}: {_ptext(p, 'description') or n.get('label')}"):
+            B(line)
+    if not typed.get("story") and not typed.get("narrative"):
+        B("(none)")
+    N()
+
+    T("10  Scenes tour")
+    R()
+    beats_by_scene: dict[str, list] = {}
+    for b in typed.get("beat") or []:
+        sid = _ptext(_payload(b), "parent_scene_id")
+        beats_by_scene.setdefault(sid, []).append(b)
+    frames_by_scene: dict[str, list] = {}
+    for f in typed.get("frame") or []:
+        sid = _ptext(_payload(f), "parent_scene_id")
+        frames_by_scene.setdefault(sid, []).append(f)
+
+    scenes = sorted(
+        typed.get("scene") or [],
+        key=lambda n: (
+            int(_ptext(_payload(n), "number") or "9999")
+            if (_ptext(_payload(n), "number") or "").isdigit()
+            else 9999,
+            n.get("key") or "",
+        ),
+    )
+    for n in scenes:
+        p = _payload(n)
+        num = _ptext(p, "number") or "?"
+        title_s = _ptext(p, "title") or n.get("label") or n.get("key")
+        sid = n.get("key") or ""
+        bc = len(beats_by_scene.get(sid, []))
+        fc = len(frames_by_scene.get(sid, []))
+        S(f"Scene {num} — {title_s}")
+        B(f"key: {sid}  beats={bc}  frames={fc}")
+        if _ptext(p, "start"):
+            for line in wrap_text(f"start: {_ptext(p, 'start')}"):
+                B(line)
+        for ep in _plist(p, "event_points"):
+            for line in wrap_text(f"- {ep}"):
+                B(line)
+        if _ptext(p, "end_fulfillment"):
+            for line in wrap_text(f"end: {_ptext(p, 'end_fulfillment')}"):
+                B(line)
+        cast = _plist(p, "cast_present")
+        locs = _plist(p, "locations")
+        if cast:
+            B("cast: " + ", ".join(str(c) for c in cast))
+        if locs:
+            B("locs: " + ", ".join(str(c) for c in locs))
+        N()
+    if not scenes:
+        B("(none)")
+        N()
+
+    T("11  Beats tour")
+    R()
+    beats = sorted(
+        typed.get("beat") or [],
+        key=lambda n: (
+            _ptext(_payload(n), "parent_scene_id"),
+            int(_ptext(_payload(n), "order") or "0")
+            if (_ptext(_payload(n), "order") or "").isdigit()
+            else 0,
+            n.get("key") or "",
+        ),
+    )
+    last_scene = None
+    for n in beats:
+        p = _payload(n)
+        scene = _ptext(p, "parent_scene_id")
+        if scene != last_scene:
+            S(f"Parent scene {scene}")
+            last_scene = scene
+        order = _ptext(p, "order") or "?"
+        B(f"Beat {order}  {n.get('key')}")
+        if _ptext(p, "location_3d"):
+            B(f"  loc: {_ptext(p, 'location_3d')}")
+        if _ptext(p, "initial_setting"):
+            for line in wrap_text(f"  initial: {_ptext(p, 'initial_setting')}"):
+                B(line)
+        if _ptext(p, "resolving_action"):
+            for line in wrap_text(f"  resolve: {_ptext(p, 'resolving_action')}"):
+                B(line)
+    if not beats:
+        B("(none)")
+    N()
+
+    T("12  Frames (mechanical)")
+    R()
+    B("6 camera presets per beat (wide establishing ... high angle tableau).")
+    frames = sorted(
+        typed.get("frame") or [],
+        key=lambda n: (
+            int(_ptext(_payload(n), "timeline_order") or "0")
+            if (_ptext(_payload(n), "timeline_order") or "").isdigit()
+            else 0,
+            n.get("key") or "",
+        ),
+    )
+    B(f"Total frames: {len(frames)}")
+    # Compact table: sample first 80 + active defaults summary
+    B("timeline | key | beat | cell | active | camera")
+    for n in frames[:120]:
+        p = _payload(n)
+        tl = _ptext(p, "timeline_order") or "-"
+        beat = _ptext(p, "parent_beat_id")
+        cell = _ptext(p, "grid_cell")
+        active = "Y" if p.get("active") is True or str(p.get("active")).lower() == "true" else ""
+        cam = (_ptext(p, "camera_annotation") or "")[:36]
+        B(f"{tl:>4} | {n.get('key')} | {beat} | {cell} | {active:1} | {cam}")
+    if len(frames) > 120:
+        B(f"... +{len(frames) - 120} more frames in graph.json")
+    N()
+    S("Active-frame annotation samples (cap 16 beats)")
+    seen: set[str] = set()
+    for n in frames:
+        p = _payload(n)
+        beat = _ptext(p, "parent_beat_id")
+        active = p.get("active") is True or str(p.get("active")).lower() == "true"
+        if not active or beat in seen:
+            continue
+        seen.add(beat)
+        B(f"* {n.get('key')} (beat {beat})")
+        anns = p.get("annotations") or []
+        if isinstance(anns, list):
+            for a in anns[:5]:
+                for line in wrap_text(f"  - {a}"):
+                    B(line)
+        if len(seen) >= 16:
+            break
+    N()
+
+    T("13  Edges & relations")
+    R()
+    kind_c = Counter(str(e.get("kind") or "?") for e in edges)
+    for k, c in sorted(kind_c.items()):
+        B(f"  {k}: {c}")
+    B("Sample edges:")
+    for e in edges[:40]:
+        B(f"  {e.get('from')} -{e.get('kind')}-> {e.get('to')}")
+    if len(edges) > 40:
+        B(f"... +{len(edges) - 40} more")
+    N()
+
+    T("14  Usage & tokens")
+    R()
+    if isinstance(usage, dict) and usage:
+        totals = usage.get("totals") if isinstance(usage.get("totals"), dict) else {}
+        for k, v in (totals or usage).items():
+            if k == "totals":
+                continue
+            if isinstance(v, dict):
+                continue
+            B(f"  {k}: {v}")
+        if totals:
+            for k, v in totals.items():
+                B(f"  {k}: {v}")
+        notes = usage.get("notes")
+        if isinstance(notes, list):
+            for note in notes:
+                for line in wrap_text(f"- {note}"):
+                    B(line)
+    else:
+        B("(no usage report)")
+    N()
+
+    T("15  Appendix")
+    R()
+    B("SQLite queries:")
+    B("  SELECT type, COUNT(*) FROM nodes GROUP BY type ORDER BY type;")
+    B("  SELECT key, label FROM nodes WHERE type='cast' ORDER BY key;")
+    B("  SELECT key, label FROM nodes WHERE type='scene' ORDER BY key;")
+    B("  SELECT src, kind, dst FROM edges LIMIT 50;")
+    N()
+    B("API: GET /v1/jobs/{id}/wiki | /graph | /showcase | /usage")
+    B("PDF geometry: MediaBox [0 0 612 792], margins 54 pt, content width 504 pt")
+    B(f"Body wrap ~{CHARS_BODY} chars @ Helvetica {FONT_BODY:g} pt / leading {LEADING_BODY:g}")
+    return blocks
+
+
+def _layout_pages(blocks: list[tuple[str, str]], doc_title: str) -> list[list[tuple[str, str, float]]]:
+    """Paginate blocks into US Letter pages. Returns pages of (style, text, font_size)."""
+    pages: list[list[tuple[str, str, float]]] = []
+    page: list[tuple[str, str, float]] = []
+    y = CONTENT_TOP
+
+    def flush() -> None:
+        nonlocal page, y
+        if page:
+            pages.append(page)
+        page = []
+        y = CONTENT_TOP
+
+    for style, text in blocks:
+        if style == "blank":
+            need = LEADING_BODY * 0.5
+            if y - need < CONTENT_BOTTOM + 24:
+                flush()
+            y -= need
+            page.append(("blank", "", FONT_BODY))
+            continue
+        if style == "rule":
+            need = 10.0
+            if y - need < CONTENT_BOTTOM + 24:
+                flush()
+            y -= need
+            page.append(("rule", "", FONT_BODY))
+            continue
+        if style == "title":
+            font, lead, width = FONT_TITLE, LEADING_TITLE, CHARS_TITLE
+        elif style == "sub":
+            font, lead, width = FONT_SUB, LEADING_SUB, CHARS_BODY
+        else:
+            font, lead, width = FONT_BODY, LEADING_BODY, CHARS_BODY
+
+        # titles prefer starting near top if little room
+        lines = wrap_text(text, width) if style == "body" else wrap_text(text, width)
+        if style in ("title", "sub") and y < CONTENT_TOP - 20 and (y - lead * len(lines)) < CONTENT_BOTTOM + 40:
+            flush()
+        for i, line in enumerate(lines or [""]):
+            if y - lead < CONTENT_BOTTOM + 22:
+                flush()
+            page.append((style if i == 0 else "body", line, font if i == 0 else FONT_BODY))
+            y -= lead if i == 0 else LEADING_BODY
+
+    if page:
+        pages.append(page)
+    if not pages:
+        pages.append([("body", "(empty report)", FONT_BODY)])
+    return pages
+
+
+def _pdf_page_stream(
+    items: list[tuple[str, str, float]],
+    doc_title: str,
+    page_no: int,
+    page_count: int,
+) -> str:
+    """Draw one US Letter page: background, header, body, footer."""
+    cmds: list[str] = []
+    # page fill
+    cmds.append("0.97 0.98 1 rg 0 0 612 792 re f")
+    # header bar
+    cmds.append("0.12 0.18 0.32 rg 0 760 612 32 re f")
+    cmds.append("1 1 1 rg")
+    header = _ascii_safe(doc_title)[:CHARS_TITLE]
+    cmds.append("BT")
+    cmds.append(f"/F1 {FONT_SUB} Tf")
+    cmds.append(f"{MARGIN_L:.1f} 770 Td ({pdf_escape(header)}) Tj")
+    cmds.append("ET")
+    # header rule under bar already filled; thin accent
+    cmds.append("0.35 0.50 0.85 RG 1.2 w")
+    cmds.append(f"{MARGIN_L:.1f} 756 m {PAGE_W - MARGIN_R:.1f} 756 l S")
+
+    y = 740.0  # start body below header (header occupies top ~36 pt of margin zone)
+    # Use absolute positioning for reliable layout
+    for style, text, font in items:
+        if style == "blank":
+            y -= LEADING_BODY * 0.45
+            continue
+        if style == "rule":
+            cmds.append("0.70 0.75 0.85 RG 0.8 w")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} m {PAGE_W - MARGIN_R:.1f} {y:.1f} l S")
+            y -= 10.0
+            continue
+        safe = _ascii_safe(text)
+        if style == "title":
+            cmds.append("0.08 0.10 0.18 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_TITLE
+        elif style == "sub":
+            cmds.append("0.15 0.22 0.40 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_SUB
+        else:
+            cmds.append("0.08 0.10 0.16 rg")
+            cmds.append("BT")
+            cmds.append(f"/F1 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_BODY
+        if y < CONTENT_BOTTOM + 18:
+            break
+
+    # footer
+    cmds.append("0.45 0.48 0.55 rg")
+    cmds.append("BT")
+    cmds.append(f"/F1 {FONT_FOOT:.1f} Tf")
+    footer = f"Build Mechanica  |  US Letter  |  page {page_no}/{page_count}"
+    cmds.append(f"{MARGIN_L:.1f} {MARGIN_B - 18:.1f} Td ({pdf_escape(footer)}) Tj")
+    cmds.append("ET")
+    return "\n".join(cmds)
+
+
+def write_pdf_document(path: Path, doc_title: str, blocks: list[tuple[str, str]]) -> None:
+    """Write multi-page US Letter PDF (MediaBox 612x792)."""
+    pages = _layout_pages(blocks, doc_title)
+    page_count = len(pages)
+    streams = [
+        _pdf_page_stream(items, doc_title, i + 1, page_count)
+        for i, items in enumerate(pages)
+    ]
+
+    objs: list[str] = []
+    # 1 Catalog, 2 Pages, 3 Helvetica, 4 Helvetica-Bold, streams..., page objs...
+    font_reg = 3
+    font_bold = 4
+    content_start = 5
+    page_obj_start = content_start + len(streams)
+
+    kids = " ".join(f"{page_obj_start + i} 0 R" for i in range(len(streams)))
+    objs.append("<< /Type /Catalog /Pages 2 0 R >>")
+    objs.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(streams)} >>")
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    for stream in streams:
+        data = stream.encode("latin-1", errors="replace")
+        # re-encode stream to match length
+        stream_latin = data.decode("latin-1")
+        objs.append(f"<< /Length {len(data)} >>\nstream\n{stream_latin}\nendstream")
+    for i in range(len(streams)):
+        content_ref = content_start + i
+        objs.append(
+            f"<< /Type /Page /Parent 2 0 R "
+            f"/MediaBox [0 0 {PAGE_W:.0f} {PAGE_H:.0f}] "
+            f"/Resources << /Font << /F1 {font_reg} 0 R /F2 {font_bold} 0 R >> >> "
+            f"/Contents {content_ref} 0 R >>"
+        )
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode("latin-1", errors="replace")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF"
+    ).encode()
+    path.write_bytes(bytes(out))
+
+
+_NODE_TYPE_ORDER = [
+    "world",
+    "story",
+    "cast",
+    "location",
+    "prop",
+    "scene",
+    "beat",
+    "frame",
+    "principle",
+    "narrative",
+    "project",
+]
+
+
+def build_graph_export(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Canonical graph JSON: full nodes + edges + census (primary machine artifact)."""
+    nodes = list(graph.get("nodes") or [])
+    edges = list(graph.get("edges") or [])
+    by_type = Counter(str(n.get("type") or "?") for n in nodes)
+    kind_c = Counter(str(e.get("kind") or "?") for e in edges)
+    job_id = (status or graph).get("job_id", graph.get("job_id", ""))
+    return {
+        "format": "storyatom.graph/v1",
+        "project": name,
+        "job_id": str(job_id) if job_id is not None else "",
+        "status": (status or {}).get("status") or graph.get("status") or "n/a",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "source_line_count": graph.get("source_line_count", 0),
+        "stats": {
+            "nodes": len(nodes),
+            "edges": len(edges),
+            "by_type": dict(sorted(by_type.items())),
+            "edges_by_kind": dict(sorted(kind_c.items())),
+        },
+        "nodes": nodes,
+        "edges": edges,
+    }
+
+
+def build_graph_index(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compact graph index JSON (pairs with graph.pdf)."""
+    nodes = list(graph.get("nodes") or [])
+    edges = list(graph.get("edges") or [])
+    by_type = Counter(str(n.get("type") or "?") for n in nodes)
+    kind_c = Counter(str(e.get("kind") or "?") for e in edges)
+    typed: dict[str, list[dict[str, Any]]] = {}
+    for n in nodes:
+        typed.setdefault(str(n.get("type") or "node").lower(), []).append(n)
+    by_type_list: dict[str, list[dict[str, str]]] = {}
+    for t in _NODE_TYPE_ORDER + sorted(k for k in typed if k not in _NODE_TYPE_ORDER):
+        group = typed.get(t) or []
+        if not group:
+            continue
+        by_type_list[t] = [
+            {
+                "key": str(n.get("key") or ""),
+                "label": str(n.get("label") or n.get("key") or ""),
+                "inferred": bool(n.get("inferred")),
+                "dirty": bool(n.get("dirty")),
+            }
+            for n in sorted(group, key=lambda x: str(x.get("key") or ""))
+        ]
+    job_id = (status or graph).get("job_id", graph.get("job_id", ""))
+    return {
+        "format": "storyatom.graph_index/v1",
+        "project": name,
+        "job_id": str(job_id) if job_id is not None else "",
+        "status": (status or {}).get("status") or graph.get("status") or "n/a",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "counts": {
+            "nodes": len(nodes),
+            "edges": len(edges),
+            "by_type": dict(sorted(by_type.items())),
+            "edges_by_kind": dict(sorted(kind_c.items())),
+        },
+        "nodes_by_type": by_type_list,
+        "edge_sample": [
+            {
+                "from": e.get("from"),
+                "to": e.get("to"),
+                "kind": e.get("kind"),
+            }
+            for e in edges[:200]
+        ],
+        "edge_sample_truncated": max(0, len(edges) - 200),
+    }
+
+
+def make_graph_index_pdf(
+    path: Path,
+    title: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    index: dict[str, Any] | None = None,
+) -> None:
+    """Compact graph index PDF (still US Letter) — mirror of graph_index.json."""
+    index = index or build_graph_index(title, graph, status=status)
+    counts = index.get("counts") or {}
+    by_type = counts.get("by_type") or {}
+    blocks: list[tuple[str, str]] = [
+        ("title", "GRAPH INDEX"),
+        ("sub", title),
+        ("body", f"job: {index.get('job_id', '')}"),
+        ("body", f"nodes={counts.get('nodes', 0)} edges={counts.get('edges', 0)}"),
+        ("body", "Companion JSON: graph.json (full) + graph_index.json (this index)"),
+        ("rule", ""),
+        ("sub", "Counts"),
+    ]
+    for t, c in sorted(by_type.items()):
+        blocks.append(("body", f"  {t}: {c}"))
+    nodes_by_type = index.get("nodes_by_type") or {}
+    for t, group in nodes_by_type.items():
+        blocks.append(("blank", ""))
+        blocks.append(("sub", f"Type: {t} ({len(group)})"))
+        for n in group[:50]:
+            label = (n.get("label") or n.get("key") or "")[:70]
+            blocks.append(("body", f"- {n.get('key')}: {label}"))
+        if len(group) > 50:
+            blocks.append(("body", f"... +{len(group) - 50} more"))
+    write_pdf_document(path, f"Graph Index — {title}"[:70], blocks)
+
+
+def make_mechanica_pdf(
+    path: Path,
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    wiki: Any = None,
+    showcase: Any = None,
+    usage: Any = None,
+    out_dir: Path | None = None,
+) -> None:
+    blocks = build_mechanica_lines(
+        name, graph, status=status, wiki=wiki, showcase=showcase, usage=usage, out_dir=out_dir
+    )
+    write_pdf_document(path, f"Build Mechanica — {name}"[:70], blocks)
+
+
+def build_report_md(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None,
+    out_dir: Path,
+    showcase: Any = None,
+    usage: Any = None,
+) -> list[str]:
+    nodes = graph.get("nodes") or []
+    edges = graph.get("edges") or []
+    by_type = Counter(n.get("type", "?") for n in nodes)
+    if showcase is None and status:
+        showcase = status.get("showcase")
+    if usage is None and status:
+        usage = status.get("usage_report")
+    lines = [
+        f"# Build Mechanica — {name}",
+        "",
+        f"- Generated: {datetime.now(timezone.utc).isoformat()}",
+        f"- Job ID: `{(status or graph).get('job_id', graph.get('job_id', ''))}`",
+        f"- Status: `{(status or {}).get('status') or graph.get('status') or 'n/a'}`",
+        f"- Nodes: **{len(nodes)}** · Edges: **{len(edges)}**",
+        f"- Source lines: {graph.get('source_line_count', 'n/a')}",
+        f"- Page size: **US Letter** (8.5 × 11 in) — see `wiki.pdf`",
+        "",
+        "## Node counts",
+        "",
+        "| Type | Count |",
+        "|------|------:|",
+    ]
+    for t, c in sorted(by_type.items()):
+        lines.append(f"| `{t}` | {c} |")
+    lines += ["", "## Outputs", ""]
+    for f in (
+        "graph.json",
+        "graph_index.json",
+        "graph.sqlite",
+        "graph.pdf",
+        "wiki.json",
+        "wiki.pdf",
+        "status.json",
+        "showcase.json",
+        "usage.json",
+        "REPORT.md",
+    ):
+        p = out_dir / f
+        if p.exists():
+            lines.append(f"- `{f}` ({p.stat().st_size} bytes)")
+    if isinstance(showcase, dict) and showcase:
+        lines += ["", "## Showcase", ""]
+        if showcase.get("title"):
+            lines.append(f"**{showcase['title']}**")
+        if showcase.get("one_liner"):
+            lines.append("")
+            lines.append(str(showcase["one_liner"]))
+    if isinstance(usage, dict):
+        totals = usage.get("totals") if isinstance(usage.get("totals"), dict) else None
+        if totals:
+            lines += [
+                "",
+                "## Usage",
+                "",
+                f"- total_tokens: {totals.get('total_tokens')}",
+                f"- input_tokens: {totals.get('input_tokens')}",
+                f"- output_tokens: {totals.get('output_tokens')}",
+            ]
+    lines += [
+        "",
+        "## SQLite queries",
+        "",
+        "```sql",
+        "SELECT type, COUNT(*) FROM nodes GROUP BY type ORDER BY type;",
+        "SELECT key, label FROM nodes WHERE type='cast' ORDER BY key;",
+        "SELECT key, label FROM nodes WHERE type='scene' ORDER BY key;",
+        "```",
+        "",
+        "## PDF geometry",
+        "",
+        "- MediaBox: `[0 0 612 792]` (US Letter)",
+        "- Margins: 0.75 in (54 pt)",
+        "- Content width: 504 pt",
+        "",
+    ]
+    return lines
+
+
+def build_local_wiki_json(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None,
+    showcase: Any,
+    usage: Any,
+) -> dict[str, Any]:
+    """Offline Build Mechanica wiki when API wiki is unavailable."""
+    blocks = build_mechanica_lines(
+        name, graph, status=status, wiki=None, showcase=showcase, usage=usage
+    )
+    # Group into sections by title blocks
+    sections: list[dict[str, str]] = []
+    cur_h = "Build Mechanica"
+    cur_body: list[str] = []
+    for style, text in blocks:
+        if style == "title":
+            if cur_body:
+                sections.append({"heading": cur_h, "body_markdown": "\n".join(cur_body)})
+            cur_h = text
+            cur_body = []
+        elif style == "sub":
+            cur_body.append(f"### {text}")
+            cur_body.append("")
+        elif style == "rule":
+            cur_body.append("---")
+        elif style == "blank":
+            cur_body.append("")
+        else:
+            cur_body.append(text)
+    if cur_body:
+        sections.append({"heading": cur_h, "body_markdown": "\n".join(cur_body)})
+    story = next((n for n in graph.get("nodes") or [] if n.get("type") == "story"), None)
+    synopsis = ""
+    if story:
+        synopsis = _ptext(_payload(story), "synopsis")
+    if not synopsis and isinstance(showcase, dict):
+        synopsis = str(showcase.get("one_liner") or "")
+    return {
+        "job_id": str((status or graph).get("job_id", graph.get("job_id", ""))),
+        "title": f"Build Mechanica — {name}",
+        "synopsis": synopsis,
+        "sections": sections,
+    }
+
+
+def package_outputs(
+    out: Path,
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    wiki: Any = None,
+    showcase: Any = None,
+    usage: Any = None,
+) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    graph = normalize_graph(graph)
+
+    # ── Graph is always JSON (primary machine artifact) ──────────────
+    graph_export = build_graph_export(name, graph, status=status)
+    (out / "graph.json").write_text(
+        json.dumps(graph_export, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    graph_index = build_graph_index(name, graph, status=status)
+    (out / "graph_index.json").write_text(
+        json.dumps(graph_index, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    write_sqlite(out / "graph.sqlite", graph)
+
+    if status is not None:
+        (out / "status.json").write_text(
+            json.dumps(status, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        jid = status.get("job_id") or graph.get("job_id")
+        if jid:
+            (out / "job_id.txt").write_text(str(jid) + "\n", encoding="utf-8")
+        if showcase is None:
+            showcase = status.get("showcase")
+        if usage is None:
+            usage = status.get("usage_report")
+
+    # Prefer sibling artifacts when offline-packaging a graph export
+    if showcase is None and (out / "showcase.json").exists():
+        try:
+            showcase = json.loads((out / "showcase.json").read_text(encoding="utf-8-sig"))
+        except Exception:
+            pass
+    if usage is None and (out / "usage.json").exists():
+        try:
+            usage = json.loads((out / "usage.json").read_text(encoding="utf-8-sig"))
+        except Exception:
+            pass
+    # Prefer API Build Mechanica wiki; otherwise rebuild a Letter-friendly tour
+    # from graph payloads (legacy wiki.json dumps inflate PDFs badly).
+    if isinstance(wiki, dict):
+        title = str(wiki.get("title") or "")
+        if "Build Mechanica" not in title:
+            wiki = None
+    if wiki is None:
+        wiki = build_local_wiki_json(name, graph, status, showcase, usage)
+
+    (out / "wiki.json").write_text(
+        json.dumps(wiki, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    if showcase is not None:
+        (out / "showcase.json").write_text(
+            json.dumps(showcase, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+    if usage is not None:
+        (out / "usage.json").write_text(
+            json.dumps(usage, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+    # PDFs (US Letter) — graph.pdf mirrors graph_index.json
+    make_mechanica_pdf(
+        out / "wiki.pdf",
+        name,
+        graph,
+        status=status,
+        wiki=wiki,
+        showcase=showcase,
+        usage=usage,
+        out_dir=out,
+    )
+    make_graph_index_pdf(
+        out / "graph.pdf", name, graph, status=status, index=graph_index
+    )
+
+    report_lines = build_report_md(
+        name, graph, status, out, showcase=showcase, usage=usage
+    )
+    (out / "REPORT.md").write_text("\n".join(report_lines), encoding="utf-8")
+
+
+def run_pipeline(
+    base_url: str,
+    source: Path,
+    name: str,
+    out: Path,
+    auto_approve: bool,
+    timeout_s: float,
+    poll_interval: float,
+) -> int:
+    print(f"API:     {base_url}")
+    try:
+        h = health_check(base_url)
+    except Exception as e:
+        die(
+            f"API not reachable at {base_url} ({e}). "
+            f"Start with: docker compose up --build  (host port 8088 by default)"
+        )
+    print(f"Health:  status={h.get('status')} model={h.get('model')} service={h.get('service')}")
+    if source.suffix.lower() not in SOURCE_SUFFIXES | GRAPH_SUFFIXES:
+        print(f"WARN: unusual suffix {source.suffix!r}; uploading anyway", flush=True)
+
+    print(f"Submit:  {source}  title={name}", flush=True)
+    job_id = submit_job(base_url, source, title=name, auto_approve=auto_approve)
+    print(f"Job:     {job_id}", flush=True)
+    print("Polling pipeline…", flush=True)
+    status = poll_job(base_url, job_id, timeout_s=timeout_s, interval_s=poll_interval)
+    st = (status.get("status") or "").lower()
+    if st != "completed":
+        err = status.get("error_message") or "unknown"
+        # Still try to export partial graph
+        try:
+            graph = get_json(base_url, f"/v1/jobs/{job_id}/graph", timeout=120.0)
+            package_outputs(out, name, graph, status=status)
+            print(f"Partial outputs under {out}", flush=True)
+        except Exception as ex:
+            print(f"Could not export partial graph: {ex}", file=sys.stderr)
+        die(f"pipeline ended with status={st}: {err}")
+
+    print("Fetching graph / wiki / showcase / usage…", flush=True)
+    graph = get_json(base_url, f"/v1/jobs/{job_id}/graph", timeout=180.0)
+    wiki = get_json(base_url, f"/v1/jobs/{job_id}/wiki", timeout=120.0)
+    showcase = get_json(base_url, f"/v1/jobs/{job_id}/showcase", timeout=60.0)
+    usage = get_json(base_url, f"/v1/jobs/{job_id}/usage", timeout=60.0)
+    # Refresh status for final showcase/usage embedded fields
+    status = get_json(base_url, f"/v1/jobs/{job_id}", timeout=30.0)
+
+    package_outputs(out, name, graph, status=status, wiki=wiki, showcase=showcase, usage=usage)
+    nodes = graph.get("nodes") or []
+    edges = graph.get("edges") or []
+    by_type = Counter(n.get("type", "?") for n in nodes)
+    print(f"Project: {out}")
+    print(f"Graph:   {out / 'graph.json'}  (JSON)")
+    print(f"Index:   {out / 'graph_index.json'}  (JSON) + {out / 'graph.pdf'}")
+    print(f"SQLite:  {out / 'graph.sqlite'}")
+    print(f"Wiki PDF:{out / 'wiki.pdf'}  (Build Mechanica, US Letter)")
+    print(f"Report:  {out / 'REPORT.md'}")
+    print(f"Nodes:   {len(nodes)}  Edges: {len(edges)}")
+    print(f"Types:   {dict(sorted(by_type.items()))}")
+    return 0
+
+
+def _load_sibling(source: Path, stem_suffix: str) -> Any | None:
+    """Load job_*_wiki.json / showcase / usage next to a graph export."""
+    # job_UUID_graph.json → job_UUID_wiki.json
+    name = source.name
+    candidates: list[Path] = []
+    if name.endswith("_graph.json"):
+        base = name[: -len("_graph.json")]
+        candidates.append(source.with_name(f"{base}_{stem_suffix}.json"))
+    candidates.append(source.parent / f"{stem_suffix}.json")
+    candidates.append(source.parent / f"{source.stem}_{stem_suffix}.json")
+    for p in candidates:
+        if p.is_file():
+            try:
+                return load_json(p)
+            except Exception:
+                continue
+    return None
+
+
+def run_offline(source: Path, name: str, out: Path) -> int:
+    print(f"Offline package from {source}")
+    raw = load_json(source)
+    if not is_graph_export(source, raw):
+        die(
+            "offline mode requires a Story Atom graph JSON "
+            "(keys: job_id, nodes[], edges[]). Use the API path for source files."
+        )
+    wiki = _load_sibling(source, "wiki")
+    showcase = _load_sibling(source, "showcase")
+    usage = _load_sibling(source, "usage")
+    status = _load_sibling(source, "status")
+    package_outputs(
+        out, name, raw, status=status if isinstance(status, dict) else None,
+        wiki=wiki, showcase=showcase, usage=usage,
+    )
+    print(f"Project: {out}")
+    print(f"Graph:   {out / 'graph.json'}  (JSON)")
+    print(f"Index:   {out / 'graph_index.json'}  (JSON) + {out / 'graph.pdf'}")
+    print(f"SQLite:  {out / 'graph.sqlite'}")
+    print(f"Wiki PDF:{out / 'wiki.pdf'}  (Build Mechanica, US Letter)")
+    print(f"Report:  {out / 'REPORT.md'}")
+    return 0
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(
+        description="Story Atom: run agent pipeline and package graph/SQLite/PDF under projects/"
+    )
+    ap.add_argument(
+        "input",
+        nargs="?",
+        help="source file (.txt/.md/.pdf/.docx) or existing graph JSON",
+    )
+    ap.add_argument("--project-root", default="projects", help="output root (default: projects)")
+    ap.add_argument("--name", help="project folder name (default: from title/stem)")
+    ap.add_argument(
+        "--base-url",
+        default=None,
+        help=f"Story Atom API base URL (default: env STORYATOM_BASE_URL or {DEFAULT_BASE_URL})",
+    )
+    ap.add_argument(
+        "--timeout",
+        type=float,
+        default=7200.0,
+        help="max seconds to wait for pipeline (default: 7200)",
+    )
+    ap.add_argument(
+        "--poll-interval",
+        type=float,
+        default=3.0,
+        help="seconds between status polls (default: 3)",
+    )
+    ap.add_argument(
+        "--no-auto-approve",
+        action="store_true",
+        help="set auto_approve=false (will pause at entity approval)",
+    )
+    ap.add_argument(
+        "--offline",
+        action="store_true",
+        help="only package an existing graph JSON (no API)",
+    )
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if not args.input:
+        try:
+            args.input = input("Enter source file or *_graph.json path: ").strip()
+        except EOFError:
+            die("no input path")
+    if not args.input:
+        die("no input path")
+
+    source = Path(args.input).expanduser().resolve()
+    if not source.is_file():
+        die(f"file not found: {source}")
+
+    name = slug(args.name or source.stem)
+    # interactive name if launched without --name and stdin is a TTY
+    if args.name is None and sys.stdin.isatty() and len(sys.argv) <= 2:
+        try:
+            typed = input(f"Project name (optional) [{name}]: ").strip()
+            if typed:
+                name = slug(typed)
+        except EOFError:
+            pass
+
+    out = Path(args.project_root) / name
+    base_url = (
+        args.base_url
+        or __import__("os").environ.get("STORYATOM_BASE_URL")
+        or DEFAULT_BASE_URL
+    ).rstrip("/")
+
+    offline = args.offline or is_graph_export(source)
+    if offline and source.suffix.lower() == ".json":
+        # only treat as offline graph if content looks like a graph (or --offline)
+        if args.offline or is_graph_export(source, load_json(source)):
+            return run_offline(source, name, out)
+
+    return run_pipeline(
+        base_url=base_url,
+        source=source,
+        name=name,
+        out=out,
+        auto_approve=not args.no_auto_approve,
+        timeout_s=args.timeout,
+        poll_interval=args.poll_interval,
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

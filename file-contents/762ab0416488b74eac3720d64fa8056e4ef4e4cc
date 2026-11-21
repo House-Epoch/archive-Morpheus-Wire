@@ -1,0 +1,299 @@
+// F-06.11 / F-06.12 / F-06.13 / F-20.1 / F-20.2:
+//  - enrollment and activation are commands that write runtime_private.desired_routes and observed_owner_epochs and
+//    return runtime.route/1 and runtime.cutover/1;
+//  - live gateways (Story) take authority from those rows, and a stopped / ungranted / unenrolled route denies;
+//  - T39: the permit quiescence barrier is a database row lock with a receipt, proven across SEPARATE OS processes
+//    (two workers, a third worker and a controller, each its own `node` process).
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import postgres from 'postgres';
+import { validateContract } from '@morpheus/contracts';
+
+import { RUNTIME_ROOT } from './support/portal.mjs';
+import {
+  createEffectGateway,
+  createStoryModelGateway,
+  enrollOwnerRoute,
+  insertPolicySnapshot,
+  readRouteAuthority,
+  setRouteAdmission,
+} from '../src/policy/index.mjs';
+
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+};
+const LIVE = {
+  CANDIDATE_ENGINE_ENABLED: true, DARK_LAUNCH: false, STORY_ATOM_TWO_STEP_ENABLED: true,
+  CALLMESH_ENGINE_ENABLED: false, AGENT_SESSION_EXECUTION_ENABLED: false, CANDIDATE_PREVIEW_ENABLED: false,
+  SHADOW_REPLAY_ENABLED: false, CANDIDATE_EMERGENCY_STOP: false,
+};
+const PREFIX = `routeauth_${crypto.randomUUID().slice(0, 8)}`;
+const OWNER = crypto.randomUUID();
+const FIXTURES = path.join(RUNTIME_ROOT, 'tests', 'fixtures');
+
+function runNode(script, job) {
+  const child = spawn(process.execPath, [path.join(FIXTURES, script), JSON.stringify(job)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let out = '';
+  let err = '';
+  child.stdout.on('data', (c) => { out += c; });
+  child.stderr.on('data', (c) => { err += c; });
+  const done = new Promise((resolve, reject) => child.on('close', (code) => {
+    if (code !== 0) reject(new Error(`${script} exited ${code}: ${err}`));
+    else resolve(JSON.parse(out.trim().split('\n').pop()));
+  }));
+  return { pid: child.pid, done };
+}
+async function waitFile(file, ms = 20000) {
+  const until = Date.now() + ms;
+  while (!fs.existsSync(file)) {
+    if (Date.now() > until) throw new Error(`timed out waiting for ${path.basename(file)}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+describe('route authority, activation command and cross-process permit barrier', () => {
+  let sql;
+  before(() => { sql = postgres(DB); });
+  after(async () => {
+    for (const t of ['media_private.domain_effect_permits', 'media_private.dispatcher_generations', 'media_private.domain_write_fences',
+      'runtime_private.desired_routes', 'runtime_private.observed_owner_epochs', 'runtime_private.policy_snapshots']) {
+      await sql.unsafe(`DELETE FROM ${t} WHERE project_id LIKE $1`, [PREFIX + '%']);
+    }
+    await sql.end();
+  });
+
+  it('enrollment writes the fence, desired route and observed epoch; projections refuse to move backwards', async () => {
+    const projectId = `${PREFIX}_enroll`;
+    const res = await enrollOwnerRoute(sql, { projectId, ownerAuthId: OWNER, domain: 'media', boundaryId: 'media.primary', providerGrants: ['higgsfield'] });
+    assert.equal(validateContract('runtime.route/1', res.route).valid, true);
+    assert.deepEqual(res.fence, { activeImplementation: 'candidate', epoch: 1, storeGeneration: 1 });
+    const authority = await readRouteAuthority(sql, { projectId, ownerAuthId: OWNER, boundaryId: 'media.primary' });
+    assert.equal(authority.desiredRoute, 'candidate');
+    assert.equal(authority.admissionState, 'open');
+    assert.deepEqual(authority.providerGrants, ['higgsfield']);
+    assert.equal(authority.observedEpoch, 1);
+    assert.match(authority.contractsPin, /^[0-9a-f]{40}$/);
+    // Another owner sees nothing (RLS), exactly like an unenrolled route.
+    assert.equal(await readRouteAuthority(sql, { projectId, ownerAuthId: crypto.randomUUID(), boundaryId: 'media.primary' }), null);
+    await assert.rejects(sql`UPDATE runtime_private.observed_owner_epochs SET observed_epoch = 0 WHERE project_id = ${projectId}`);
+  });
+
+  it('the Story model gateway takes authority from the stored route: unenrolled, stopped and ungranted deny before any call', async () => {
+    const projectId = `${PREFIX}_story`;
+    await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 1, flags: LIVE, executionMode: 'authoritative' });
+    let calls = 0;
+    const gateway = createStoryModelGateway({
+      sql,
+      readGrant: async () => ({ epoch: 1, store_generation: 1, active_implementation: 'candidate' }),
+      invokeWithPermit: async () => { calls += 1; return { receipt: { providerRequestId: 'p1' }, text: 'ok' }; },
+    });
+    const call = (stage) => gateway({ projectId, ownerAuthId: OWNER, proposalId: `prop_${stage}`, stage, request: { stage } });
+    await assert.rejects(call('a'), (e) => e.code === 'route_not_enrolled');
+    await enrollOwnerRoute(sql, { projectId, ownerAuthId: OWNER, domain: 'media', boundaryId: 'story.comprehension', providerGrants: ['story-model'] });
+    await setRouteAdmission(sql, { projectId, ownerAuthId: OWNER, boundaryId: 'story.comprehension', admissionState: 'stopped' });
+    await assert.rejects(call('b'), (e) => e.code === 'actor_authorization_missing');
+    await setRouteAdmission(sql, { projectId, ownerAuthId: OWNER, boundaryId: 'story.comprehension', admissionState: 'open' });
+    await sql`UPDATE runtime_private.desired_routes SET provider_grants = '{}' WHERE project_id = ${projectId}`;
+    await assert.rejects(call('c'), (e) => e.code === 'provider_authorization_missing');
+    assert.equal(calls, 0, 'no model call under any denied authority');
+    await sql`UPDATE runtime_private.desired_routes SET provider_grants = '{story-model}' WHERE project_id = ${projectId}`;
+    const reply = await call('d');
+    assert.equal(reply.text, 'ok');
+    assert.equal(calls, 1);
+  });
+
+  it('tenant isolation: two owners with the same project, boundary and generation never share a barrier or a route', async () => {
+    const projectId = `${PREFIX}_shared`;
+    const X = OWNER;
+    const Y = crypto.randomUUID();
+    const asMedia = (owner, fn) => sql.begin(async (tx) => {
+      await tx.unsafe('SET LOCAL ROLE role_media_app');
+      await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+      return fn(tx);
+    });
+    const issue = (owner, req) => asMedia(owner, (tx) => tx`INSERT INTO media_private.domain_effect_permits
+      (permit_id, project_id, owner_auth_id, boundary_id, job_id, attempt_id, owner_epoch, dispatcher_gen, request_id, status)
+      VALUES (${crypto.randomUUID()}::uuid, ${projectId}, ${owner}::uuid, 'media.shared', ${'job_' + req}, ${crypto.randomUUID()}::uuid, 1, 5, ${req}, 'issued') RETURNING status`);
+    const gateway = createEffectGateway({ sql });
+    try {
+      // X closes generation 5 first.
+      await issue(X, 'x1');
+      const xq = await gateway.quiesceDispatcherGeneration({ projectId, ownerAuthId: X, boundaryId: 'media.shared', dispatcherGen: 5 });
+      assert.equal(xq.revokedCount, 1);
+      await assert.rejects(issue(X, 'x2'), /dispatcher_generation_closed/);
+      // Y, with identical ids, is not blocked by X's closed barrier...
+      const [yp] = await issue(Y, 'y1');
+      assert.equal(yp.status, 'issued');
+      // ...and Y's own quiesce closes only Y's generation; X's barrier row is untouched.
+      const yq = await gateway.quiesceDispatcherGeneration({ projectId, ownerAuthId: Y, boundaryId: 'media.shared', dispatcherGen: 5 });
+      assert.equal(yq.revokedCount, 1, 'Y revoked its own permit only');
+      assert.notEqual(yq.barrierId, xq.barrierId);
+      const rows = await sql`SELECT owner_auth_id, state, revoked_unsent_count FROM media_private.dispatcher_generations WHERE project_id = ${projectId} ORDER BY owner_auth_id`;
+      assert.equal(rows.length, 2);
+      assert.ok(rows.every((r) => r.state === 'closed' && r.revoked_unsent_count === 1));
+      // Reverse order: a fresh generation opened by Y does not stop X from issuing.
+      await asMedia(Y, (tx) => tx`INSERT INTO media_private.domain_effect_permits
+        (permit_id, project_id, owner_auth_id, boundary_id, job_id, attempt_id, owner_epoch, dispatcher_gen, request_id, status)
+        VALUES (${crypto.randomUUID()}::uuid, ${projectId}, ${Y}::uuid, 'media.shared', 'job_y6', ${crypto.randomUUID()}::uuid, 1, 6, 'y6', 'issued')`);
+      await gateway.quiesceDispatcherGeneration({ projectId, ownerAuthId: Y, boundaryId: 'media.shared', dispatcherGen: 6 });
+      const [xp6] = await asMedia(X, (tx) => tx`INSERT INTO media_private.domain_effect_permits
+        (permit_id, project_id, owner_auth_id, boundary_id, job_id, attempt_id, owner_epoch, dispatcher_gen, request_id, status)
+        VALUES (${crypto.randomUUID()}::uuid, ${projectId}, ${X}::uuid, 'media.shared', 'job_x6', ${crypto.randomUUID()}::uuid, 1, 6, 'x6', 'issued') RETURNING status`);
+      assert.equal(xp6.status, 'issued');
+      // Routes and observed epochs are per owner as well: Y's enrollment of the same ids neither fails nor touches X's.
+      const { writeRouteProjection } = await import('../src/policy/owner-routing.mjs');
+      await writeRouteProjection(sql, { projectId, ownerAuthId: X, boundaryId: 'media.route2', desiredImpl: 'candidate', observedImpl: 'candidate', observedEpoch: 3, providerGrants: ['higgsfield'] });
+      await writeRouteProjection(sql, { projectId, ownerAuthId: Y, boundaryId: 'media.route2', desiredImpl: 'v2_primary', observedImpl: 'v2_primary', observedEpoch: 1 });
+      const ax = await readRouteAuthority(sql, { projectId, ownerAuthId: X, boundaryId: 'media.route2' });
+      const ay = await readRouteAuthority(sql, { projectId, ownerAuthId: Y, boundaryId: 'media.route2' });
+      assert.deepEqual([ax.desiredRoute, ax.observedEpoch, ay.desiredRoute, ay.observedEpoch], ['candidate', 3, 'v2_primary', 1]);
+    } finally {
+      await sql`DELETE FROM media_private.domain_effect_permits WHERE project_id = ${projectId}`;
+    }
+  });
+
+  it('owner-scoped domain fences: two owners with the same project id each hold their own fence in all four owner schemas', async () => {
+    const projectId = `${PREFIX}_fence_shared`;
+    const X = OWNER;
+    const Y = crypto.randomUUID();
+    const asRole = (role, owner, fn) => sql.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL ROLE ${role}`);
+      await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+      return fn(tx);
+    });
+    const fenceOf = async (schema, owner, boundaryId) => (await sql.unsafe(
+      `SELECT active_implementation, epoch, store_generation FROM ${schema}.domain_write_fences WHERE project_id = $1 AND owner_auth_id = $2::uuid AND boundary_id = $3`,
+      [projectId, owner, boundaryId]))[0];
+    try {
+      // Media: the enrollment command creates a fence for each owner; Y is no longer refused with fence_unavailable.
+      const ex = await enrollOwnerRoute(sql, { projectId, ownerAuthId: X, domain: 'media', boundaryId: 'media.primary', providerGrants: ['higgsfield'] });
+      const ey = await enrollOwnerRoute(sql, { projectId, ownerAuthId: Y, domain: 'media', boundaryId: 'media.primary', providerGrants: ['higgsfield'] });
+      assert.deepEqual([ex.fence.epoch, ey.fence.epoch], [1, 1]);
+      // X's cutover moves only X's fence; Y keeps epoch 1 and can still write at 1, X cannot.
+      const gw = createEffectGateway({ sql });
+      const cut = await gw.cutoverImplementation({ projectId, ownerAuthId: X, boundaryId: 'media.primary', expectedEpoch: 1, dispatcherGen: 1, nextImplementation: 'candidate' });
+      assert.equal(cut.status, 'switched', JSON.stringify(cut));
+      assert.equal(Number((await fenceOf('media_private', X, 'media.primary')).epoch), 2);
+      assert.equal(Number((await fenceOf('media_private', Y, 'media.primary')).epoch), 1);
+      await asRole('role_media_app', Y, (tx) => tx`SELECT media_private.assert_domain_writer_epoch(${projectId}, 'media.primary', 'candidate', 1)`);
+      await assert.rejects(asRole('role_media_app', X, (tx) => tx`SELECT media_private.assert_domain_writer_epoch(${projectId}, 'media.primary', 'candidate', 1)`), /stale_authority_epoch/);
+      assert.equal((await readRouteAuthority(sql, { projectId, ownerAuthId: Y, boundaryId: 'media.primary' })).observedEpoch, 1);
+      assert.equal((await readRouteAuthority(sql, { projectId, ownerAuthId: X, boundaryId: 'media.primary' })).observedEpoch, 2);
+      // Y's own cutover at its own epoch succeeds, independent of X's history.
+      const cutY = await gw.cutoverImplementation({ projectId, ownerAuthId: Y, boundaryId: 'media.primary', expectedEpoch: 1, dispatcherGen: 1, nextImplementation: 'v2_primary' });
+      assert.equal(cutY.status, 'switched', JSON.stringify(cutY));
+      assert.equal((await fenceOf('media_private', Y, 'media.primary')).active_implementation, 'v2_primary');
+      assert.equal((await fenceOf('media_private', X, 'media.primary')).active_implementation, 'candidate');
+
+      // Story, Spatial and Studio: same ids under each owner's role, each sees and asserts only its own row.
+      for (const [schema, role] of [['story_private', 'role_story_app'], ['spatial_private', 'role_spatial_app'], ['studio_private', 'role_studio_app']]) {
+        for (const [owner, epoch] of [[X, 4], [Y, 1]]) {
+          await asRole(role, owner, (tx) => tx.unsafe(`INSERT INTO ${schema}.domain_write_fences (project_id, owner_auth_id, boundary_id, active_implementation, epoch, store_generation, lifecycle_state)
+            VALUES ($1, $2::uuid, 'shared.boundary', 'candidate', $3, 1, 'active')`, [projectId, owner, epoch]));
+        }
+        await asRole(role, Y, (tx) => tx.unsafe(`SELECT ${schema}.assert_domain_writer_epoch($1, 'shared.boundary', 'candidate', 1)`, [projectId]));
+        await asRole(role, X, (tx) => tx.unsafe(`SELECT ${schema}.assert_domain_writer_epoch($1, 'shared.boundary', 'candidate', 4)`, [projectId]));
+        await assert.rejects(asRole(role, X, (tx) => tx.unsafe(`SELECT ${schema}.assert_domain_writer_epoch($1, 'shared.boundary', 'candidate', 1)`, [projectId])), /stale_authority_epoch/, schema);
+        const visible = await asRole(role, Y, (tx) => tx.unsafe(`SELECT owner_auth_id FROM ${schema}.domain_write_fences WHERE project_id = $1`, [projectId]));
+        assert.deepEqual(visible.map((r) => r.owner_auth_id), [Y], `${schema}: an owner sees only its own fence`);
+        // Without an owner in the session the check never picks one of two owners' rows.
+        await assert.rejects(sql.unsafe(`SELECT ${schema}.assert_domain_writer_epoch($1, 'shared.boundary', 'candidate', 1)`, [projectId]), /fence_owner_ambiguous/, schema);
+      }
+      const keys = await sql`SELECT n.nspname AS schema, array_agg(a.attname ORDER BY k.ord) AS cols
+        FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace
+        CROSS JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS k(attnum, ord)
+        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+        WHERE c.contype = 'p' AND c.conrelid::regclass::text LIKE '%.domain_write_fences'
+        GROUP BY n.nspname ORDER BY 1`;
+      assert.deepEqual(keys.map((k) => [k.schema, k.cols]), ['media_private', 'spatial_private', 'story_private', 'studio_private']
+        .map((sch) => [sch, ['owner_auth_id', 'project_id', 'boundary_id']]));
+    } finally {
+      for (const sch of ['story_private', 'spatial_private', 'studio_private']) await sql.unsafe(`DELETE FROM ${sch}.domain_write_fences WHERE project_id = $1`, [projectId]);
+    }
+  });
+
+  it('T39 across OS processes: closed generation revokes a paused issued permit, refuses new permits, holds the switch while a send is in flight', async () => {
+    const projectId = `${PREFIX}_t39`;
+    const boundaryId = 'media.primary';
+    const control = fs.mkdtempSync(path.join(os.tmpdir(), 't39-'));
+    try {
+      await enrollOwnerRoute(sql, { projectId, ownerAuthId: OWNER, domain: 'media', boundaryId, providerGrants: ['higgsfield'] });
+      await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 1, flags: LIVE, executionMode: 'authoritative' });
+      const job = (name, extra) => ({ db: DB, projectId, ownerAuthId: OWNER, boundaryId, gen: 7, epoch: 1, controlDir: control, name, ...extra });
+      const marker = (n) => path.join(control, n);
+
+      // Worker A (process 1): permit issued, paused before it may start sending.
+      const a = runNode('permit-worker.mjs', job('A', { pause: 'before-dispatch' }));
+      // Worker B (process 2): permit dispatching, paused inside the send.
+      const b = runNode('permit-worker.mjs', job('B', { pause: 'during-send' }));
+      await waitFile(marker('A.issued'));
+      await waitFile(marker('B.sending'));
+      assert.notEqual(a.pid, b.pid);
+
+      // Controller (process 3): the activation command quiesces generation 7. B is mid-send, so it must hold.
+      const cut = { projectId, ownerAuthId: OWNER, boundaryId, expectedEpoch: 1, dispatcherGen: 7, nextImplementation: 'candidate' };
+      const held = await runNode('cutover-controller.mjs', { db: DB, cutover: cut }).done;
+      assert.equal(held.status, 'barrier_pending', JSON.stringify(held));
+      assert.equal(held.receipt.phase, 'quiescing');
+      assert.equal(validateContract('runtime.cutover/1', held.receipt).valid, true);
+      assert.equal(held.barrier.revokedCount, 1, 'A’s issued permit was revoked by the barrier in the controller process');
+      assert.equal(held.barrier.dispatchingCount, 1);
+      assert.equal(held.barrier.barrierReceipt.state, 'closed');
+      const [fenceHeld] = await sql`SELECT epoch FROM media_private.domain_write_fences WHERE project_id = ${projectId}`;
+      assert.equal(Number(fenceHeld.epoch), 1, 'the fence is untouched while a send is in flight');
+
+      // Worker A resumes in its own process: the database refuses issued->dispatching on the closed generation.
+      fs.writeFileSync(marker('A.go'), '1');
+      const aOut = await a.done;
+      assert.equal(aOut.status, 'revoked_unsent', JSON.stringify(aOut));
+      assert.equal(fs.existsSync(marker('A.sending')), false, 'A never sent');
+
+      // Worker C (process 4) asks for a NEW permit in the closed generation: refused by the trigger, zero sends.
+      const cOut = await runNode('permit-worker.mjs', job('C', {})).done;
+      assert.equal(cOut.status, 'denied');
+      assert.equal(cOut.denialCode, 'dispatcher_quiescing');
+      assert.equal(fs.existsSync(marker('C.issued')), false);
+
+      // B finishes its in-flight send; then the controller (process 5) switches E=1 -> E=2.
+      fs.writeFileSync(marker('B.go'), '1');
+      const bOut = await b.done;
+      assert.equal(bOut.status, 'submitted');
+      const switched = await runNode('cutover-controller.mjs', { db: DB, cutover: cut }).done;
+      assert.equal(switched.status, 'switched', JSON.stringify(switched));
+      assert.deepEqual({ from: switched.receipt.fromEpoch, to: switched.receipt.toEpoch, phase: switched.receipt.phase }, { from: 1, to: 2, phase: 'switched' });
+      assert.equal(validateContract('runtime.cutover/1', switched.receipt).valid, true);
+      assert.equal(validateContract('runtime.route/1', switched.route).valid, true);
+      assert.ok(switched.barrier.barrierReceipt.satisfiedAt, 'the switch carries a satisfied barrier receipt');
+
+      const [gen] = await sql`SELECT state, revoked_unsent_count, dispatching_at_close, satisfied_at, barrier_id FROM media_private.dispatcher_generations WHERE project_id = ${projectId} AND dispatcher_gen = 7`;
+      assert.deepEqual({ s: gen.state, r: gen.revoked_unsent_count, d: gen.dispatching_at_close }, { s: 'closed', r: 1, d: 1 });
+      assert.ok(gen.satisfied_at);
+      assert.equal(gen.barrier_id, held.barrier.barrierId, 'one barrier receipt across both controller processes');
+      await assert.rejects(sql`UPDATE media_private.dispatcher_generations SET state = 'open' WHERE project_id = ${projectId} AND dispatcher_gen = 7`, /cannot reopen/);
+
+      const authority = await readRouteAuthority(sql, { projectId, ownerAuthId: OWNER, boundaryId });
+      assert.equal(authority.observedEpoch, 2, 'observed_owner_epochs follows the domain receipt');
+
+      // Process 6: the old epoch cannot send; process 7: the new epoch and a new generation can.
+      const stale = await runNode('permit-worker.mjs', job('D', { gen: 8, epoch: 1 })).done;
+      assert.equal(stale.status, 'denied');
+      const fresh = await runNode('permit-worker.mjs', job('E', { gen: 8, epoch: 2 })).done;
+      assert.equal(fresh.status, 'submitted', JSON.stringify(fresh));
+      const permits = await sql`SELECT request_id, status FROM media_private.domain_effect_permits WHERE project_id = ${projectId} ORDER BY request_id`;
+      assert.deepEqual(permits.map((p) => [p.request_id, p.status]), [['req_A', 'revoked_unsent'], ['req_B', 'submitted'], ['req_E', 'submitted']]);
+      assert.deepEqual(['A', 'B', 'C', 'D', 'E'].filter((n) => fs.existsSync(marker(`${n}.sent`))), ['B', 'E']);
+    } finally {
+      fs.rmSync(control, { recursive: true, force: true });
+    }
+  });
+});

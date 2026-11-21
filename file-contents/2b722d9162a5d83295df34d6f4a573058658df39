@@ -1,0 +1,123 @@
+// SpatialLang through its single operation catalog (spatial-and-media "Migrate media preparation",
+// replacing the legacy HTTP spatial-client for v2 code).
+//
+// Both transports expose the same SpatialOperationPort:
+//   operation(id, input) -> spatial.operation_result/1 envelope   (never throws for a typed refusal)
+//   describe()           -> the catalog as data
+// In-process uses the published `@spatiallang/engine/adapters` (dispatchOperation), loaded lazily so media
+// installs without it; HTTP posts to `<base>/v2/ops/<id>` on a SpatialLang host. Same request, same envelope.
+import { assertPort } from '../../ports/index.mjs';
+
+export const OPERATION_RESULT_CONTRACT = 'spatial.operation_result/1';
+export const REQUIRED_OPERATIONS = Object.freeze(['scene.compile', 'scene.check', 'scene.evidence', 'capture.plan', 'capture.run']);
+
+function spatialError(code, message, status = 502, detail) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  if (detail !== undefined) err.detail = detail;
+  return err;
+}
+
+function checkEnvelope(envelope, operation) {
+  if (!envelope || envelope.contract !== OPERATION_RESULT_CONTRACT || envelope.operation !== operation || typeof envelope.ok !== 'boolean') {
+    throw spatialError('spatial_envelope_invalid', `SpatialLang returned no ${OPERATION_RESULT_CONTRACT} envelope for ${operation}`);
+  }
+  if (!envelope.ok && (!envelope.error || typeof envelope.error.code !== 'string')) {
+    throw spatialError('spatial_envelope_invalid', `SpatialLang refusal for ${operation} has no typed error`);
+  }
+  return envelope;
+}
+
+/**
+ * In-process transport over the published engine package. `adapters` may be injected (tests, hosts that
+ * already loaded the engine); otherwise `@spatiallang/engine/adapters` is imported on first use.
+ */
+export function createInProcessSpatialPort({ adapters = null, load = () => import('@spatiallang/engine/adapters'), context = null } = {}) {
+  let loaded = adapters;
+  let ctx = context;
+  async function engine() {
+    if (!loaded) {
+      try {
+        loaded = await load();
+      } catch (err) {
+        throw spatialError('spatial_engine_unavailable', `@spatiallang/engine is not installed: ${err.message}`, 503);
+      }
+    }
+    if (typeof loaded.dispatchOperation !== 'function' || typeof loaded.describeOperations !== 'function') {
+      throw spatialError('spatial_engine_unavailable', 'The engine package does not export the operation catalog', 503);
+    }
+    // One context per port, so the content-keyed compile cache is shared across operations.
+    if (!ctx && typeof loaded.createOperationContext === 'function') ctx = loaded.createOperationContext();
+    return loaded;
+  }
+  return assertPort('SpatialOperationPort', {
+    transport: 'in_process',
+    async operation(id, input) {
+      const e = await engine();
+      return checkEnvelope(await e.dispatchOperation(id, input, ...(ctx ? [ctx] : [])), id);
+    },
+    async describe() {
+      return (await engine()).describeOperations();
+    },
+  });
+}
+
+/**
+ * HTTP transport to a SpatialLang host. Only https, or http on loopback (a local host process).
+ */
+export function createHttpSpatialPort({ baseUrl, fetchImpl = globalThis.fetch, token = null, timeoutMs = 120_000 } = {}) {
+  let base;
+  try { base = new URL(String(baseUrl)); } catch { throw spatialError('invalid_spatial_url', 'SpatialLang base URL is invalid', 400); }
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname);
+  if (base.username || base.password || !(base.protocol === 'https:' || (base.protocol === 'http:' && loopback))) {
+    throw spatialError('invalid_spatial_url', 'SpatialLang base URL must be https, or http on loopback, without credentials', 400);
+  }
+  const root = base.href.replace(/\/+$/, '');
+  const headers = { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) };
+  async function call(url, init) {
+    let res;
+    try {
+      res = await fetchImpl(url, { ...init, headers, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+    } catch (err) {
+      throw spatialError('spatial_unreachable', `SpatialLang host unreachable: ${err?.name === 'TimeoutError' ? 'timeout' : 'network'}`, 503);
+    }
+    let body;
+    try { body = await res.json(); } catch { throw spatialError('spatial_envelope_invalid', `SpatialLang answered ${res.status} without JSON`); }
+    return { status: res.status, body };
+  }
+  return assertPort('SpatialOperationPort', {
+    transport: 'http',
+    async operation(id, input) {
+      if (!/^[a-z]+(\.[a-z]+)+$/.test(String(id))) throw spatialError('invalid_spatial_operation', `Invalid operation id "${id}"`, 400);
+      const { body } = await call(`${root}/v2/ops/${id}`, { method: 'POST', body: JSON.stringify(input ?? {}) });
+      return checkEnvelope(body, id);
+    },
+    async describe() {
+      const { status, body } = await call(`${root}/v2/ops`, { method: 'GET' });
+      if (status !== 200 || !Array.isArray(body?.operations)) throw spatialError('spatial_envelope_invalid', 'SpatialLang catalog listing is invalid');
+      return body.operations;
+    },
+  });
+}
+
+/** SPATIAL_OPS_URL selects HTTP; otherwise the in-process published package. */
+export function createSpatialPortFromEnv(env = process.env, options = {}) {
+  return env.SPATIAL_OPS_URL
+    ? createHttpSpatialPort({ baseUrl: env.SPATIAL_OPS_URL, token: env.SPATIAL_OPS_TOKEN || null, ...options })
+    : createInProcessSpatialPort(options);
+}
+
+/** Refuses a host whose catalog lacks an operation media needs (unsupported_capability, not a guess). */
+export async function assertSpatialCatalog(port, required = REQUIRED_OPERATIONS) {
+  const ids = new Set((await port.describe()).map((op) => op.id));
+  const missing = required.filter((id) => !ids.has(id));
+  if (missing.length) throw spatialError('unsupported_capability', `SpatialLang host lacks ${missing.join(', ')}`, 422, { missing });
+  return [...ids];
+}
+
+/** Unwraps an envelope: the result, or a typed error carrying SpatialLang's own code. */
+export function unwrapOperation(envelope) {
+  if (envelope.ok) return envelope.result;
+  throw spatialError(envelope.error.code, `${envelope.operation}: ${envelope.error.message}`, 422, envelope.error.details);
+}

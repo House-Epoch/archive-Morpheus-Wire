@@ -1,0 +1,46 @@
+// AssetStorePort composed in the runtime (PI-25, PI-27): asset records come from the Media owner's read port
+// (owner-scoped), bytes stream from private Storage, and signed URLs are bounded and expiring. The shadow bucket is
+// never served. A foreign asset and a missing asset give the same null answer.
+import { MAX_SIGNED_URL_TTL_SECONDS, storageError } from './storage-http.mjs';
+
+const SERVABLE_BUCKETS = Object.freeze(['morpheus-sources', 'morpheus-assets', 'morpheus-deliveries']);
+
+export function createRuntimeAssetStorePort({ readAssetRecord, storage }) {
+  if (typeof readAssetRecord !== 'function' || !storage) throw new TypeError('The asset store port needs the Media owner asset reader and a Storage client');
+  for (const b of storage.buckets) {
+    if (!SERVABLE_BUCKETS.includes(b)) throw storageError('bucket_not_allowed', `Asset serving must not hold ${b}`);
+  }
+
+  async function row({ projectId, ownerAuthId, assetId }) {
+    if (!projectId || !ownerAuthId || typeof assetId !== 'string' || assetId.length > 200) return null;
+    // The Media owner's read port returns this owner's record or null (foreign and missing are the same answer);
+    // the runtime never queries media tables here.
+    const r = await readAssetRecord({ projectId, ownerAuthId, assetId });
+    if (!r || !storage.buckets.includes(r.bucket_id)) return null;
+    return r;
+  }
+
+  return {
+    async getMetadata(args) {
+      const r = await row(args);
+      if (!r) return null;
+      return { assetId: r.asset_id, projectId: r.project_id, role: r.asset_role, bucket: r.bucket_id,
+        sha256: r.sha256, mimeType: r.mime_type, byteSize: Number(r.byte_size), createdAt: r.created_at };
+    },
+    /** { stream (web ReadableStream), mimeType, byteSize, sha256 } or null. Bytes are never buffered here. */
+    async getContent(args) {
+      const r = await row(args);
+      if (!r) return null;
+      const obj = await storage.getStream({ bucket: r.bucket_id, objectPath: r.object_path });
+      if (!obj) return null;
+      return { stream: obj.body, mimeType: r.mime_type ?? obj.contentType, byteSize: Number(r.byte_size), sha256: r.sha256 };
+    },
+    async getSignedUrl({ expiresIn = 300, ...args }) {
+      const r = await row(args);
+      if (!r) return null;
+      const ttl = Math.min(Math.max(1, Number(expiresIn) || 300), MAX_SIGNED_URL_TTL_SECONDS);
+      const signed = await storage.signedUrl({ bucket: r.bucket_id, objectPath: r.object_path, expiresIn: ttl });
+      return { assetId: r.asset_id, url: signed.url, expiresIn: signed.expiresIn, expiresAt: signed.expiresAt, sha256: r.sha256 };
+    },
+  };
+}

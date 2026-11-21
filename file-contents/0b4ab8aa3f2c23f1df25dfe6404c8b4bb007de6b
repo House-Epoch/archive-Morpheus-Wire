@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+git add ops/schema-manifest.json BUILD-STATE.json
+git commit -m "$(cat <<'EOF'
+Sync schema manifest with applied spend-gate migration
+
+EOF
+)"
+git status --short
+git log -1 --format='%H %s'
+git log -4 --format='%H %s'

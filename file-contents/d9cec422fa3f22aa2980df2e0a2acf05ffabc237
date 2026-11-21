@@ -1,0 +1,125 @@
+// Media scene preparation through the SpatialLang operation catalog (spatial-and-media seam:
+// morpheus-media src/application/prepare-scene). Replaces the legacy hidden self-certified completion
+// with revision-bound evidence:
+//   compile  -> content digest bound to bundle/scene revision
+//   evidence -> three-stage check with rendered subject tracks (the ShotPacket's spatialCheckReport)
+//   capture  -> optional previs capture whose receipt must list every declared artifact, hashed
+// A shot package exported with evidence is verified (digest) and, when asked, re-measured: a host that now
+// measures different tracks for the same scene digest is refused, never silently trusted.
+import crypto from 'node:crypto';
+import { unwrapOperation } from '../adapters/spatial/engine-port.mjs';
+import { readShotPackage } from '../adapters/spatial/shot-package.mjs';
+import { compileScreenDirections } from './shot-packet/compiler.mjs';
+
+function prepareError(code, message, status = 422, detail) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  if (detail !== undefined) err.detail = detail;
+  return err;
+}
+
+const TRACK_TOLERANCE = 1e-6;
+function sameTracks(a = [], b = []) {
+  if (a.length !== b.length) return false;
+  const bySubject = new Map(b.map((t) => [t.subject, t.samples]));
+  return a.every((t) => {
+    const other = bySubject.get(t.subject);
+    return other && other.length === t.samples.length
+      && t.samples.every((s, i) => Math.abs(s.t - other[i].t) <= TRACK_TOLERANCE && Math.abs(s.x - other[i].x) <= TRACK_TOLERANCE);
+  });
+}
+
+/** Verify a capture receipt: complete, every declared artifact present with a 64-hex sha256 (and bytes matching when shipped). */
+export function verifyCaptureResult(result) {
+  const receipt = result?.receipt;
+  if (!receipt || receipt.terminalStatus !== 'complete') {
+    throw prepareError(result?.code ?? 'receipt_incomplete', `Capture ended ${receipt?.terminalStatus ?? 'without a receipt'}`, 422);
+  }
+  const artifacts = result.artifacts ?? [];
+  const expected = result.plan?.expectedArtifactCount;
+  if (!Number.isInteger(expected) || artifacts.length !== expected) {
+    throw prepareError('receipt_incomplete', `Capture declared ${expected} artifacts and returned ${artifacts.length}`, 422);
+  }
+  for (const a of artifacts) {
+    if (!/^[a-f0-9]{64}$/.test(String(a.sha256 ?? '')) || !Number.isInteger(a.byteLength) || a.byteLength <= 0) {
+      throw prepareError('receipt_incomplete', `Artifact ${a.artifactId} is not hashed`, 422);
+    }
+    if (a.base64 !== undefined) {
+      const bytes = Buffer.from(a.base64, 'base64');
+      if (bytes.length !== a.byteLength || crypto.createHash('sha256').update(bytes).digest('hex') !== a.sha256) {
+        throw prepareError('capture_artifact_hash_mismatch', `Artifact ${a.artifactId} bytes do not match its receipt hash`, 422);
+      }
+    }
+  }
+  return { receipt, artifacts, plan: result.plan };
+}
+
+/**
+ * @param {{
+ *   spatial: { operation: Function, transport: string },
+ *   sceneRequest?: object,          // spatial.scene_request/1 (with scopes/scenes/rigs)
+ *   shotPackage?: object,           // spatiallang.shot_package/1, with evidence
+ *   render?: { startT, endT, fps, width, height },
+ *   remeasure?: boolean,            // re-run scene.evidence and compare with the package's tracks
+ *   capture?: object,               // spatial.capture_request/1 fields (+ sceneId)
+ *   includeBytes?: boolean,
+ *   movements?: Array,              // authored movements to check against the measured tracks
+ * }} input
+ */
+export async function prepareScene({ spatial, sceneRequest = null, shotPackage = null, render = undefined, remeasure = false, capture = null, includeBytes = false, movements = [] } = {}) {
+  if (!spatial || typeof spatial.operation !== 'function') throw prepareError('spatial_port_required', 'A SpatialOperationPort is required', 500);
+  const pkg = shotPackage ? readShotPackage(shotPackage, { requireEvidence: !remeasure && !render }) : null;
+  const request = pkg?.sceneRequest ?? sceneRequest;
+  if (!request) throw prepareError('scene_request_required', 'A scene request or shot package is required', 400);
+
+  const compiled = unwrapOperation(await spatial.operation('scene.compile', { request }));
+  if (pkg?.sceneDigest && compiled.contentDigest !== pkg.sceneDigest) {
+    throw prepareError('revision_conflict', 'The shot package evidence was measured on a different scene revision', 409,
+      { packageSceneDigest: pkg.sceneDigest, compiledDigest: compiled.contentDigest });
+  }
+
+  let spatialCheckReport = pkg?.spatialCheckReport ?? null;
+  let span = pkg?.span ?? null;
+  let evidenceSource = pkg?.evidence ? 'shot_package' : null;
+  if (!spatialCheckReport || remeasure || render) {
+    const renderSpan = render ?? (pkg ? { startT: pkg.timing.startSeconds, endT: pkg.timing.endSeconds, fps: pkg.span?.fps, width: pkg.span?.width, height: pkg.span?.height } : {});
+    const measured = unwrapOperation(await spatial.operation('scene.evidence', { request, render: renderSpan }));
+    if (measured.sceneDigest !== compiled.contentDigest) throw prepareError('revision_conflict', 'Evidence and compile disagree on the scene digest', 409);
+    if (pkg?.spatialCheckReport && !sameTracks(pkg.subjectTracks, measured.spatialCheckReport?.rendered?.subjectTracks ?? [])) {
+      throw prepareError('shot_evidence_mismatch', 'Re-measured subject tracks differ from the shot package evidence', 409);
+    }
+    spatialCheckReport = measured.spatialCheckReport;
+    span = measured.span;
+    evidenceSource = `scene.evidence:${spatial.transport}`;
+  }
+
+  // The previs truth for screen direction comes from the measured tracks; a disagreeing authored
+  // direction stops here (previs_screen_direction_mismatch), before any paid request exists.
+  const screenDirections = compileScreenDirections({ movements, spatialCheckReport });
+
+  let previsCapture = null;
+  if (capture) {
+    const raw = unwrapOperation(await spatial.operation('capture.run', { request, capture, includeBytes }));
+    previsCapture = verifyCaptureResult(raw);
+  }
+
+  return {
+    transport: spatial.transport,
+    binding: {
+      bundleId: compiled.bundleId,
+      bundleRevision: compiled.bundleRevision,
+      sceneId: compiled.sceneId,
+      sceneRevision: compiled.sceneRevision,
+      sceneDigest: compiled.contentDigest,
+      engineAbiVersion: compiled.engineAbiVersion,
+      packageDigest: pkg?.packageDigest ?? null,
+    },
+    span,
+    evidenceSource,
+    spatialCheckReport,
+    subjectTracks: spatialCheckReport?.rendered?.subjectTracks ?? [],
+    screenDirections,
+    previsCapture,
+  };
+}

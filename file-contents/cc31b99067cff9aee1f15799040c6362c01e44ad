@@ -1,0 +1,114 @@
+package com.storyatom.agents
+
+import com.storyatom.db.AgentRunRepository
+import com.storyatom.llm.CallTokenUsage
+import com.storyatom.llm.GrokClient
+import com.storyatom.llm.TokenCalculator
+import kotlinx.serialization.DeserializationStrategy
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.slf4j.LoggerFactory
+import java.util.UUID
+
+data class AgentOutcome<T>(
+    val value: T,
+    val usage: CallTokenUsage,
+)
+
+class AgentRunner(
+    private val grok: GrokClient,
+    private val runs: AgentRunRepository,
+    private val json: Json = Json { ignoreUnknownKeys = true; isLenient = true; encodeDefaults = true },
+) {
+    private val log = LoggerFactory.getLogger(AgentRunner::class.java)
+
+    suspend fun <T> run(
+        jobId: UUID,
+        role: String,
+        wave: String,
+        rolePrompt: String,
+        sourceGrid: String,
+        deserializer: DeserializationStrategy<T>,
+        contextBlock: String = "",
+        maxTokens: Int? = null,
+        temperature: Double? = null,
+    ): AgentOutcome<T> {
+        val system = buildString {
+            appendLine(AgentPrompts.systemPreamble())
+            appendLine()
+            appendLine(rolePrompt.trimIndent())
+        }
+        val user = buildString {
+            if (contextBlock.isNotBlank()) {
+                appendLine("## GRAPH / AGENT CONTEXT")
+                appendLine(contextBlock)
+                appendLine()
+            }
+            appendLine("## SOURCE GRID")
+            appendLine(sourceGrid)
+            appendLine()
+            appendLine("Return the JSON object now.")
+        }
+
+        val inputEst = TokenCalculator.countMessages(system, user)
+        log.info(
+            "token.calc.pre role={} wave={} calculator={} input_est={} system_chars={} user_chars={}",
+            role, wave, TokenCalculator.NAME, inputEst, system.length, user.length,
+        )
+
+        val runId = runs.start(
+            jobId = jobId,
+            role = role,
+            wave = wave,
+            model = grok.model,
+            request = buildJsonObject {
+                put("role", role)
+                put("wave", wave)
+                put("user_chars", user.length)
+                put("input_tokens_est", inputEst)
+                put("calculator", TokenCalculator.NAME)
+            },
+        )
+
+        return try {
+            val result = when {
+                maxTokens != null && temperature != null ->
+                    grok.chatJson(system, user, temperature = temperature, maxTokens = maxTokens)
+                maxTokens != null ->
+                    grok.chatJson(system, user, maxTokens = maxTokens)
+                temperature != null ->
+                    grok.chatJson(system, user, temperature = temperature)
+                else ->
+                    grok.chatJson(system, user)
+            }
+            val outputEst = result.outputTokensEst ?: TokenCalculator.count(result.content)
+            val usage = CallTokenUsage(
+                model = result.model,
+                agentRole = role,
+                wave = wave,
+                agentRunId = runId,
+                inputTokensApi = result.inputTokens,
+                outputTokensApi = result.outputTokens,
+                inputTokensEst = result.inputTokensEst ?: inputEst,
+                outputTokensEst = outputEst,
+                calculator = TokenCalculator.NAME,
+            )
+            val decoded = json.decodeFromString(deserializer, result.content)
+            val responseObj = runCatching {
+                json.parseToJsonElement(result.content) as? JsonObject
+            }.getOrNull()
+            runs.succeed(runId, responseObj, usage, nodesWritten = 0)
+            log.info(usage.logLine())
+            AgentOutcome(decoded, usage)
+        } catch (e: Exception) {
+            runs.fail(runId, e.message ?: e.toString())
+            throw e
+        }
+    }
+
+    fun markNodesWritten(usage: CallTokenUsage, count: Int) {
+        runs.setNodesWritten(usage.agentRunId, count)
+    }
+}

@@ -1,0 +1,54 @@
+// MCP session to the Higgsfield connector, owned by the v2 adapter (it no longer imports the legacy
+// src/core copy). Behaviour is the same as the legacy provider session: the official transport handles
+// JSON/SSE/sessions; the caller supplies only the connector URL and its own sealed grant; a tool
+// submission is never retried here (a lost response is reconciled by the execution owner).
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
+
+const fail = (message) => Object.assign(Error(message), { status: 502 });
+
+export async function withProviderSession({ url, token, version, fetchImpl = fetch }, operation) {
+  const client = new Client({ name: 'morpheus-cloud-mcp', version }, { capabilities: {} });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { authorization: 'Bearer ' + token }, redirect: 'error' },
+    fetch: (input, init = {}) => fetchImpl(input, { ...init, redirect: 'error',
+      signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(25000)]) : AbortSignal.timeout(25000) }),
+  });
+  try {
+    await client.connect(transport, { timeout: 10000 });
+    return await operation({
+      async tools() {
+        const result = [];
+        const seen = new Set();
+        let cursor;
+        for (let page = 0; page < 20; page++) {
+          const response = await client.listTools(cursor ? { cursor } : {}, { timeout: 10000 });
+          result.push(...response.tools);
+          if (result.length > 1000) throw fail('provider_catalog_too_large');
+          cursor = response.nextCursor;
+          if (!cursor) return result;
+          if (seen.has(cursor)) throw fail('provider_catalog_invalid');
+          seen.add(cursor);
+        }
+        throw fail('provider_catalog_too_large');
+      },
+      // tools/call as a plain request: checked as a tool result but not against the provider's own declared
+      // output schema (a live answer once carried an undeclared property and the SDK dropped a paid receipt).
+      call: (name, args) => client.request({ method: 'tools/call', params: { name, arguments: args } }, CallToolResultSchema,
+        { timeout: 20000, maxTotalTimeout: 20000, resetTimeoutOnProgress: false }),
+    });
+  } finally {
+    await client.close().catch(() => {});
+  }
+}
+
+/** The JSON body of a tool result: structuredContent, else the first JSON text block. */
+export function payloadOf(result) {
+  if (result?.structuredContent && typeof result.structuredContent === 'object') return result.structuredContent;
+  for (const c of result?.content || []) {
+    if (c?.type !== 'text') continue;
+    try { const v = JSON.parse(c.text); if (v && typeof v === 'object') return v; } catch {}
+  }
+  return null;
+}

@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+// T-08 / T45 cost run: Step 1 class lexicon -> combined-prefix warm -> Step 2 cached pools over
+// >= 2,000 TimePoints, then prices the provider receipts and projects $ per 2,000 TimePoints.
+//
+//   Offline (default, no network, no key):
+//     node scripts/run-2000tp-cost.mjs --dry-run [--out DIR]
+//   Live (PAID, the person's own Anthropic key):
+//     STORY_ATOM_TWO_STEP_ENABLED=true ANTHROPIC_API_KEY=... \
+//       node scripts/run-2000tp-cost.mjs --live --source story.txt --max-usd 25 [--pool-size 50] [--out DIR]
+//
+// The dry run drives the real engine (pools, margins, bisection, coverage, advisory checks,
+// receipts, calculator) through a recording adapter whose usage is calibrated from the recorded
+// 2026-11-17 spike run (test/fixtures/tp-spike/run-01). It proves the harness, not the price:
+// the live Step 2 output rate at the engine's effort is the number that decides the target.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  sliceSourceToTimePoints,
+  runTwoStepComprehension,
+  createAnthropicStoryInvoker,
+  calculateTwoStepCostFromReceipts,
+  computeUsageCostUsd,
+  DEFAULT_POOL_SIZE,
+  STEP2_EFFORT,
+  TWO_STEP_WIRE_FORMAT,
+} from '../src/v2-comprehension/index.mjs';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FIXTURES = path.join(REPO, 'test', 'fixtures', 'tp-spike');
+const argv = process.argv.slice(2);
+const flag = (name) => argv.includes(name);
+const opt = (name, fallback = null) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : fallback; };
+const fail = (msg) => { console.error(`run-2000tp-cost: ${msg}`); process.exit(2); };
+
+const live = flag('--live');
+const mode = live ? 'live' : 'dry_run';
+const outDir = path.resolve(opt('--out', path.join(REPO, 'eval', 'out', `cost-2000tp-${mode}-${Date.now()}`)));
+const poolSize = Number(opt('--pool-size', DEFAULT_POOL_SIZE));
+const minTps = Number(opt('--min-tps', 2000));
+const LIVE_COMMAND = 'STORY_ATOM_TWO_STEP_ENABLED=true ANTHROPIC_API_KEY=<BYO key> node scripts/run-2000tp-cost.mjs --live --source <story with >= 2000 TimePoints> --max-usd 25 --out eval/out/cost-2000tp-live';
+
+function readSourceText(file) {
+  const raw = fs.readFileSync(file, 'utf8');
+  if (file.endsWith('.json')) {
+    const json = JSON.parse(raw);
+    if (Array.isArray(json.paragraphs)) return json.paragraphs.map((p) => p.text).join('\n');
+    if (typeof json.text === 'string') return json.text;
+    fail(`${file}: expected {paragraphs:[{text}]} or {text}`);
+  }
+  return raw;
+}
+
+// ---------- source ----------
+let sourceText;
+let sourceLabel;
+if (opt('--source')) {
+  sourceText = readSourceText(path.resolve(opt('--source')));
+  sourceLabel = path.basename(opt('--source'));
+} else if (live) {
+  fail('--live needs --source <story with >= 2000 TimePoints>; the recorded fixture is only 541 TimePoints');
+} else {
+  // Dry run: the recorded interknotted source, repeated until it reaches the TimePoint target.
+  const base = readSourceText(path.join(FIXTURES, 'sources', 'interknotted.source.json'));
+  const parts = [base];
+  while (sliceSourceToTimePoints(parts.join('\n\n'), { sourceId: 'probe' }).tp_count < minTps) parts.push(base);
+  sourceText = parts.join('\n\n');
+  sourceLabel = `interknotted.source.json x${parts.length} (dry-run stand-in)`;
+}
+const sourceId = 'cost_run_source';
+const projectId = `cost_run_${mode}`;
+const sliced = sliceSourceToTimePoints(sourceText, { sourceId });
+if (sliced.tp_count < minTps && !flag('--allow-short')) fail(`source has ${sliced.tp_count} TimePoints (< ${minTps}); pass --allow-short to run anyway`);
+
+// ---------- live guards ----------
+let maxUsd = null;
+if (live) {
+  if (process.env.STORY_ATOM_TWO_STEP_ENABLED !== 'true') fail('STORY_ATOM_TWO_STEP_ENABLED=true is required for a live run');
+  if (!process.env.ANTHROPIC_API_KEY) fail('ANTHROPIC_API_KEY (the person\'s own key) is required for a live run');
+  maxUsd = Number(opt('--max-usd'));
+  if (!(maxUsd > 0)) fail('--max-usd <dollars> is required for a live run (spend cap; calls stop once reached)');
+}
+
+// Projection cap: once a few Step 2 replies are priced, stop admitting calls if the run's projected
+// total (spent so far + remaining pools at the measured mean) would pass this many dollars.
+const maxProjectedUsd = opt('--max-projected-usd') ? Number(opt('--max-projected-usd')) : null;
+if (maxProjectedUsd !== null && !(maxProjectedUsd > 0)) fail('--max-projected-usd must be a positive number of dollars');
+
+fs.mkdirSync(outDir, { recursive: true });
+const receiptsFile = path.join(outDir, 'receipts.jsonl');
+const repliesDir = path.join(outDir, 'replies');
+fs.writeFileSync(receiptsFile, '');
+fs.mkdirSync(repliesDir, { recursive: true });
+const receipts = [];
+let spentUsd = 0;
+let step2Spent = 0;
+let step2Priced = 0;
+let step2CoveredTps = 0;
+let projectionStop = null;
+const record = (stage, args, reply) => {
+  const r = {
+    seq: receipts.length + 1,
+    stage,
+    label: args.label ?? stage,
+    coreTpCount: args.pool?.coreTpIds?.length ?? 0,
+    coreTpRange: args.pool?.coreTpRange ?? null,
+    poolSize,
+    stop_reason: reply?.stop_reason ?? reply?.receipt?.stop_reason ?? null,
+    http_status: reply?.receipt?.http_status ?? null,
+    usage: reply?.receipt?.usage ?? null,
+    ...(reply?.receipt?.rateLimit ? { rateLimit: reply.receipt.rateLimit } : {}),
+    ...(reply?.receipt?.providerError ? { providerError: reply.receipt.providerError } : {}),
+    ...(reply?.receipt?.parseRecovery ? { parseRecovery: reply.receipt.parseRecovery } : {}),
+  };
+  if (r.usage) {
+    const usd = computeUsageCostUsd(r.usage);
+    spentUsd += usd;
+    if (stage === 'time_graph') {
+      step2Spent += usd;
+      step2Priced += 1;
+      if (r.stop_reason === 'end_turn') step2CoveredTps += r.coreTpCount;
+    }
+  }
+  // Every reply's text is kept, so a rejected batch can be re-read offline for free.
+  const replyFile = `${String(r.seq).padStart(3, '0')}-${r.label}.txt`;
+  if (typeof reply?.raw === 'string') fs.writeFileSync(path.join(repliesDir, replyFile), reply.raw);
+  r.replyFile = typeof reply?.raw === 'string' ? `replies/${replyFile}` : null;
+  r.provider = reply?.receipt?.provider ?? 'recording_adapter';
+  r.requestSha256 = reply?.receipt?.requestSha256 ?? null;
+  r.providerRequestId = reply?.receipt?.providerRequestId ?? null;
+  receipts.push(r);
+  fs.appendFileSync(receiptsFile, `${JSON.stringify(r)}\n`);
+  return reply;
+};
+// Projected from TimePoints, not call counts: truncations, half-pool splits and re-asks all raise the
+// cost per covered TimePoint, which is exactly what this guard must see.
+const projectedTotalUsd = () => (step2Priced >= 3 && step2CoveredTps > 0
+  ? spentUsd + Math.max(0, sliced.tp_count - step2CoveredTps) * (step2Spent / step2CoveredTps)
+  : null);
+
+// ---------- invokers ----------
+let invoke;
+let calibration;
+if (live) {
+  const transport = createAnthropicStoryInvoker({
+    getApiKey: async () => process.env.ANTHROPIC_API_KEY,
+    authorizeRequest: async () => {
+      if (spentUsd >= maxUsd) return { allowed: false };
+      const projected = projectedTotalUsd();
+      if (maxProjectedUsd !== null && projected !== null && projected > maxProjectedUsd) {
+        projectionStop ??= { at: new Date().toISOString(), spentUsd, projectedUsd: projected, step2Priced };
+        return { allowed: false };
+      }
+      return { allowed: true, receiptId: `cap_${maxUsd}_spent_${spentUsd.toFixed(4)}` };
+    },
+  });
+  invoke = (stage) => async (args) => record(stage, args, await transport({ ...args, stage, projectId, sourceId, ownerAuthId: 'cost-run', proposalId: 'cost-run' }));
+  calibration = 'live provider usage';
+} else {
+  const spike = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'run-01', 'receipts.json'), 'utf8'));
+  const step1Recorded = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'run-01', '01-step1-lexicon', 'output.json'), 'utf8'));
+  const byName = Object.fromEntries(spike.map((r) => [r.request_name, r]));
+  const SPIKE_TPS = 541;
+  const scale = sliced.tp_count / SPIKE_TPS;
+  const s1 = byName['01-step1-lexicon'].usage;
+  const warm = byName['02-combined-warm'].usage;
+  const pool50 = byName['pool-b-50tp/w01-tp_0145-tp_0194'].usage; // matched 50-TP pool, medium effort
+  const truncated = byName['pool-b-50tp/w02-tp_0195-tp_0244'].usage; // recorded max_tokens stop
+  const outPerTp = pool50.output_tokens / 50;
+  const prefix = Math.round((s1.cache_creation_input_tokens + warm.cache_creation_input_tokens) * scale);
+  let truncationReplayed = false;
+  invoke = (stage) => async (args) => {
+    if (stage === 'lexicon') {
+      return record(stage, args, { stop_reason: 'end_turn', parsed: step1Recorded, receipt: { stop_reason: 'end_turn', usage: {
+        input_tokens: s1.input_tokens, cache_creation_input_tokens: Math.round(s1.cache_creation_input_tokens * scale), cache_read_input_tokens: 0,
+        output_tokens: Math.round(s1.output_tokens * scale) } } });
+    }
+    if (stage === 'cache_ready') {
+      return record(stage, args, { stop_reason: 'end_turn', parsed: { phase: 'cache_ready', ready: true }, receipt: { stop_reason: 'end_turn', usage: {
+        input_tokens: warm.input_tokens, cache_creation_input_tokens: Math.round(warm.cache_creation_input_tokens * scale),
+        cache_read_input_tokens: Math.round(s1.cache_creation_input_tokens * scale), output_tokens: warm.output_tokens } } });
+    }
+    const core = args.pool.coreTpIds;
+    if (!truncationReplayed && core.length > 1) {
+      truncationReplayed = true; // replay the recorded max_tokens stop once; the engine must bisect it
+      return record(stage, args, { stop_reason: 'max_tokens', parsed: null, receipt: { stop_reason: 'max_tokens', usage: {
+        input_tokens: truncated.input_tokens, cache_creation_input_tokens: 0, cache_read_input_tokens: prefix, output_tokens: truncated.output_tokens } } });
+    }
+    const tps = core.map((tpId, i) => ({ tp: Number.parseInt(tpId.slice(3), 10), d: 3.5, s: 'seq_01:c', ...(i === 0 ? { l: null, p: [] } : {}) }));
+    return record(stage, args, { stop_reason: 'end_turn', parsed: { phase: 'time_graph', wire_format: TWO_STEP_WIRE_FORMAT, tps, issues: [] }, receipt: { stop_reason: 'end_turn', usage: {
+      input_tokens: Math.round((pool50.input_tokens * core.length) / 50), cache_creation_input_tokens: 0, cache_read_input_tokens: prefix,
+      output_tokens: Math.round(outPerTp * core.length) } } });
+  };
+  calibration = 'run-01 recorded medium-effort output rate';
+}
+
+// ---------- run ----------
+const started = Date.now();
+const run = await runTwoStepComprehension({
+  projectId, sourceId, slicesResult: sliced, poolSize,
+  invokeStep1: invoke('lexicon'), invokeWarmup: invoke('cache_ready'), invokeStep2: invoke('time_graph'),
+  policyFlags: { STORY_ATOM_TWO_STEP_ENABLED: live ? process.env.STORY_ATOM_TWO_STEP_ENABLED === 'true' : true },
+  requireVersionedWire: true,
+  maxParallel: Number(opt('--parallel', 4)),
+});
+// A paid Step 2 reply whose TimePoints never reached the graph (a decode re-ask's first try, or any
+// reply inside a pool that failed) is spend without accepted output; the calculator must not count it.
+const decodeRejected = new Set((run.decodeRecoveries ?? []).map((d) => d.label));
+const failedRanges = (run.failures ?? []).map((f) => f.coreTpRange).filter(Array.isArray);
+const insideFailed = (range) => Array.isArray(range)
+  && failedRanges.some(([lo, hi]) => range[0] >= lo && range[1] <= hi);
+for (const r of receipts) {
+  if (r.stage !== 'time_graph' || r.stop_reason === 'max_tokens' || !r.usage) continue;
+  if (decodeRejected.has(r.label) || insideFailed(r.coreTpRange)) r.rejected = true;
+}
+fs.writeFileSync(receiptsFile, receipts.map((r) => JSON.stringify(r)).join('\n') + (receipts.length ? '\n' : ''));
+const step2 = receipts.filter((r) => r.stage === 'time_graph');
+const cost = receipts.some((r) => r.usage)
+  ? { ...calculateTwoStepCostFromReceipts({ receipts, sourceTpCount: sliced.tp_count, poolSize }), calibration }
+  : { evidenceScope: 'none', calibration };
+const report = {
+  mode,
+  network: live ? 'api.anthropic.com' : 'none',
+  source: sourceLabel,
+  sourceSha256: sliced.source_sha256,
+  tpCount: sliced.tp_count,
+  poolSize,
+  step2Effort: STEP2_EFFORT,
+  maxUsd,
+  maxProjectedUsd,
+  projectionStop,
+  elapsedMs: Date.now() - started,
+  run: {
+    status: run.status,
+    coverage: run.coverage,
+    failures: run.failures ?? [],
+    failedPools: (run.failures ?? []).length,
+    decodeRecoveries: run.decodeRecoveries ?? [],
+    refusals: run.refusals ?? [],
+    usageEvidence: run.usageEvidence ?? null,
+    step2Calls: step2.length,
+    rejectedCalls: step2.filter((r) => r.rejected).length,
+    refusedCalls: step2.filter((r) => !r.usage && [429, 529].includes(r.http_status)).length,
+    bisectedCalls: step2.filter((r) => /-[LR]$/.test(r.label)).length,
+    truncatedCalls: step2.filter((r) => r.stop_reason === 'max_tokens').length,
+    advisoryCodes: Object.fromEntries(Object.entries(Object.groupBy(run.advisories?.notices ?? [], (n) => n.code)).map(([k, v]) => [k, v.length])),
+  },
+  cost,
+  liveCommand: LIVE_COMMAND,
+};
+fs.writeFileSync(path.join(outDir, 'cost-report.json'), `${JSON.stringify(report, null, 2)}\n`);
+console.log(JSON.stringify({ mode, out: outDir, tpCount: report.tpCount, status: run.status, step2Calls: report.run.step2Calls, failedPools: report.run.failedPools,
+  decodeRecoveries: report.run.decodeRecoveries.length, refusedCalls: report.run.refusedCalls, projectionStop,
+  actualUsd: cost.actualUsd, projectedUsdPer2000Tp: cost.projection?.totalUsd2000Tp, verdict: cost.verdict,
+  breakEvenOutTokensPerTp: cost.breakEvenOutTokensPerTp }, null, 2));
+process.exit(run.status === 'completed' ? 0 : 1);

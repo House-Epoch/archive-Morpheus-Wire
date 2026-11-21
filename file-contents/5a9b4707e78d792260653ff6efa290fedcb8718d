@@ -1,0 +1,92 @@
+"""Write the featured wiki.pdf from a graph package."""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from make_report.fill_graph import fill_graph_nodes
+from make_report.layout import write_pdf
+from make_report.template import build_report_blocks
+
+
+def write_wiki_pdf(
+    path: Path | str,
+    name: str,
+    graph: dict[str, Any],
+    showcase: Any = None,
+    usage: Any = None,
+    status: Any = None,
+    *,
+    fill_fields: bool = True,
+) -> Path:
+    """
+    Deterministic explorative report:
+      cover (synopsis + bible totals + story/tokens)
+      -> every scene -> beats -> frames (pilled cast/place/props)
+      -> bible (world, cast, locations, props)
+    """
+    path = Path(path)
+    g = fill_graph_nodes(graph) if fill_fields else graph
+    title = name
+    if isinstance(showcase, dict) and showcase.get("title"):
+        title = str(showcase["title"])
+    blocks = build_report_blocks(
+        name=name,
+        graph=g,
+        showcase=showcase,
+        usage=usage,
+        status=status,
+    )
+    write_pdf(path, str(title)[:70], blocks)
+    return path
+
+
+def write_wiki_json_outline(
+    name: str,
+    graph: dict[str, Any],
+    showcase: Any = None,
+    usage: Any = None,
+    status: Any = None,
+) -> dict[str, Any]:
+    """Lightweight wiki.json twin of the report."""
+    g = fill_graph_nodes(graph)
+    blocks = build_report_blocks(name, g, showcase=showcase, usage=usage, status=status)
+    sections: list[dict[str, str]] = []
+    cur_h = "Overview"
+    cur: list[str] = []
+    for style, text in blocks:
+        if style == "page_break":
+            continue
+        if style == "title":
+            if cur:
+                sections.append({"heading": cur_h, "body_markdown": "\n".join(cur)})
+            cur_h = text
+            cur = []
+        elif style == "h1":
+            cur.append(f"## {text}")
+        elif style == "h2":
+            cur.append(f"### {text}")
+        elif style == "bullet":
+            cur.append(f"- {text}")
+        elif style == "rule":
+            cur.append("---")
+        elif style == "blank":
+            cur.append("")
+        elif style == "pill":
+            cur.append(f"`{text}`")
+        else:
+            cur.append(text)
+    if cur:
+        sections.append({"heading": cur_h, "body_markdown": "\n".join(cur)})
+    story = next((n for n in g.get("nodes") or [] if n.get("type") == "story"), None)
+    synopsis = ""
+    if story and isinstance(story.get("payload"), dict):
+        synopsis = str(story["payload"].get("synopsis") or "")
+    if not synopsis and isinstance(showcase, dict):
+        synopsis = str(showcase.get("one_liner") or "")
+    return {
+        "job_id": str((status or graph).get("job_id", graph.get("job_id", ""))),
+        "title": name,
+        "synopsis": synopsis,
+        "sections": sections,
+    }

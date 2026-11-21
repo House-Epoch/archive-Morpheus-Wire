@@ -1,0 +1,143 @@
+// T-08 / T45: receipt-driven cost calculator, the 2,000-TP runner (offline dry run) and the
+// advisory checks the traceability audit found missing (speech rate, duplicated spoken words
+// across batch seams, cost drift).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  calculateTwoStepCostFromReceipts,
+  receiptsFromSpikeRun,
+  runAdvisoryChecks,
+} from '../src/v2-comprehension/index.mjs';
+import { validateContract } from '../src/v2-comprehension/contracts.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(HERE, '..');
+const RUN_01 = path.join(REPO, 'test', 'fixtures', 'tp-spike', 'run-01');
+const spike = JSON.parse(fs.readFileSync(path.join(RUN_01, 'receipts.json'), 'utf8'));
+const analysis = JSON.parse(fs.readFileSync(path.join(RUN_01, 'analysis.json'), 'utf8'));
+
+test('calculator reproduces the recorded spike bill from provider usage (to the recorded 6-dp rounding)', () => {
+  const receipts = receiptsFromSpikeRun(spike);
+  const all = calculateTwoStepCostFromReceipts({ receipts, sourceTpCount: 541 });
+  assert.equal(all.evidenceScope, 'measured');
+  // analysis.json summed per-call costs already rounded to 6 dp; agree within that rounding.
+  assert.ok(Math.abs(all.actualUsd - analysis.total_actual_usd) < 1e-5, `${all.actualUsd} vs ${analysis.total_actual_usd}`);
+  assert.equal(Number(all.byStage.lexicon.toFixed(6)), analysis.step1_lexicon.cost_usd);
+  assert.equal(Number(all.byStage.cache_ready.toFixed(6)), analysis.combined_warm.cost_usd);
+});
+
+test('measured per-TP output drives the 2,000-TP projection and reports the target honestly', () => {
+  const receipts = receiptsFromSpikeRun(spike);
+  const poolA = calculateTwoStepCostFromReceipts({
+    receipts: receipts.filter((r) => r.stage !== 'time_graph' || r.pool === 'pool-a-25tp'),
+    sourceTpCount: 541,
+  });
+  assert.equal(poolA.step2.calls, 4);
+  assert.equal(poolA.step2.acceptedCoreTps, 100);
+  assert.equal(poolA.step2.outTokensPerAcceptedTp, analysis.pool_a_all100.output_tokens_per_tp);
+  assert.equal(poolA.projection.poolSize, 25);
+  assert.equal(poolA.projection.step2Calls, 80);
+  // Medium effort at 327.7 output tokens/TP is far over the $6 target.
+  assert.ok(poolA.projection.totalUsd2000Tp > 12, `got ${poolA.projection.totalUsd2000Tp}`);
+  assert.equal(poolA.under6Usd, false);
+  assert.equal(poolA.verdict, 'over_target');
+  // The break-even output rate is what a live low-effort run must stay under.
+  assert.ok(poolA.breakEvenOutTokensPerTp > 50 && poolA.breakEvenOutTokensPerTp < 130, `got ${poolA.breakEvenOutTokensPerTp}`);
+
+  // A truncated (max_tokens) call is still billed: its tokens count against accepted TPs only.
+  const poolB = calculateTwoStepCostFromReceipts({
+    receipts: receipts.filter((r) => r.stage !== 'time_graph' || r.pool === 'pool-b-50tp'),
+    sourceTpCount: 541,
+  });
+  assert.equal(poolB.step2.truncatedCalls, 1);
+  assert.equal(poolB.step2.acceptedCoreTps, 50);
+  assert.equal(poolB.step2.outTokensPerAcceptedTp, (14595 + 16384) / 50);
+});
+
+test('the advisory checker flags implausible speech rate, duplicated words at a batch seam and cost drift (nonblocking)', () => {
+  const ent = 'ent_01J00000000000000000000001';
+  const frozenBundle = { lexicon: { entities: [{ entityId: ent, entityClass: 'character' }] } };
+  const base = (tpId, extra) => ({
+    tp_id: tpId, ordinal: Number(tpId.slice(3)), duration_source: 'model_estimate', sequence_ref: 'seq_01',
+    sequence_boundary: 'continues', present_entity_ids: [ent], mentioned_entity_ids: [], action_summary: 'beat', ...extra,
+  });
+  const spoken = (text, utt, boundary) => ({
+    speaker_entity_id: ent, delivery_mode: 'physically_spoken', text, utterance_ref: utt, utterance_boundary: boundary,
+    speaker_turn_ref: 'turn_01', speaker_turn_boundary: 'continues',
+  });
+  const timePoints = [
+    // 18 words in 2 s = 9 words/s: implausible for physically spoken dialogue.
+    base('tp_0001', { duration_seconds: 2, dialogue: [spoken('We have to leave the harbour before the tide turns or the patrol boats will find us here', 'utt_01', 'complete')] }),
+    // Batch seam: pool 1 ends tp_0002, pool 2 starts tp_0003 and repeats the last words of the same utterance.
+    base('tp_0002', { duration_seconds: 4, dialogue: [spoken('Keep your voice down, the lantern', 'utt_02', 'starts')] }),
+    base('tp_0003', { duration_seconds: 4, dialogue: [spoken('down, the lantern is still lit near the gate', 'utt_02', 'ends')] }),
+    base('tp_0004', { duration_seconds: 3, dialogue: [spoken('Fine.', 'utt_03', 'complete')] }),
+  ];
+  const sliceLookup = {
+    tp_0001: { text: '"We have to leave the harbour before the tide turns or the patrol boats will find us here."' },
+    tp_0002: { text: '"Keep your voice down, the lantern' },
+    tp_0003: { text: ' is still lit near the gate."' },
+    tp_0004: { text: '"Fine."' },
+  };
+  const costReport = calculateTwoStepCostFromReceipts({ receipts: receiptsFromSpikeRun(spike), sourceTpCount: 541 });
+  const report = runAdvisoryChecks({
+    projectId: 'proj_adv', frozenBundle, timePoints, sliceLookup,
+    batchBoundaries: [{ endTpId: 'tp_0002', nextStartTpId: 'tp_0003' }],
+    costReport,
+  });
+  assert.equal(report.blocking, false);
+  assert.equal(report.autoRetryTriggered, false);
+  const byCode = Object.groupBy(report.notices, (n) => n.code);
+  assert.deepEqual(byCode.implausible_speech_rate?.[0]?.tpIds, ['tp_0001']);
+  assert.deepEqual(byCode.duplicated_spoken_words_at_batch_seam?.[0]?.tpIds, ['tp_0002', 'tp_0003']);
+  assert.ok(byCode.duplicated_spoken_words_at_batch_seam[0].message.includes('down, the lantern'));
+  assert.equal(byCode.cost_drift_over_target?.length, 1);
+  assert.equal(byCode.implausible_speech_rate.length, 1, 'the plausible tp_0004 line is not flagged');
+  for (const n of report.notices) {
+    assert.equal(n.origin, 'checker');
+    assert.equal(validateContract('story.advisory_notice/1', n).valid, true, JSON.stringify(n));
+  }
+
+  // The same seam with the source actually repeating the words is not a duplicate.
+  const repeated = runAdvisoryChecks({
+    projectId: 'proj_adv', frozenBundle, timePoints: timePoints.slice(1, 3),
+    sliceLookup: { tp_0002: { text: '"Keep your voice down, the lantern' }, tp_0003: { text: ' down, the lantern is still lit near the gate."' } },
+    batchBoundaries: [{ endTpId: 'tp_0002', nextStartTpId: 'tp_0003' }],
+  });
+  assert.equal(repeated.notices.some((n) => n.code === 'duplicated_spoken_words_at_batch_seam'), false);
+});
+
+test('2,000-TP cost runner dry run: full engine path on recorded rates, zero network, refuses live without a cap', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cost2000-'));
+  try {
+    const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot ?? '' };
+    const dry = spawnSync(process.execPath, ['scripts/run-2000tp-cost.mjs', '--dry-run', '--out', out], { cwd: REPO, env, encoding: 'utf8' });
+    assert.equal(dry.status, 0, dry.stderr + dry.stdout);
+    const report = JSON.parse(fs.readFileSync(path.join(out, 'cost-report.json'), 'utf8'));
+    assert.equal(report.mode, 'dry_run');
+    assert.equal(report.network, 'none');
+    assert.ok(report.tpCount >= 2000, `tpCount ${report.tpCount}`);
+    assert.equal(report.run.status, 'completed');
+    assert.equal(report.run.coverage.accepted, report.tpCount);
+    assert.equal(report.run.coverage.duplicate.length, 0);
+    assert.ok(report.run.step2Calls >= Math.ceil(report.tpCount / 50));
+    assert.ok(report.run.bisectedCalls >= 1, 'a recorded max_tokens truncation is replayed and bisected');
+    assert.equal(report.cost.evidenceScope, 'measured');
+    assert.equal(typeof report.cost.projection.totalUsd2000Tp, 'number');
+    assert.equal(report.cost.calibration, 'run-01 recorded medium-effort output rate');
+    assert.ok(report.liveCommand.includes('--live'));
+    assert.ok(fs.existsSync(path.join(out, 'receipts.jsonl')));
+
+    const live = spawnSync(process.execPath, ['scripts/run-2000tp-cost.mjs', '--live', '--out', out], { cwd: REPO, env, encoding: 'utf8' });
+    assert.notEqual(live.status, 0);
+    assert.match(live.stderr, /--max-usd|STORY_ATOM_TWO_STEP_ENABLED|ANTHROPIC_API_KEY|--source/);
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+});

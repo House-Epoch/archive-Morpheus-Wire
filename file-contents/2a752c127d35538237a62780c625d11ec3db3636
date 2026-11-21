@@ -1,0 +1,335 @@
+package com.storyatom.db
+
+import kotlinx.serialization.json.JsonElement
+import org.jetbrains.exposed.sql.ResultRow
+import org.jetbrains.exposed.sql.SortOrder
+import org.jetbrains.exposed.sql.and
+import org.jetbrains.exposed.sql.insertIgnore
+import org.jetbrains.exposed.sql.or
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.time.OffsetDateTime
+import java.util.UUID
+
+enum class RepairScope {
+    FIELD,
+    NODE;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): RepairScope = valueOf(value.uppercase())
+    }
+}
+
+enum class RepairStatus {
+    QUEUED,
+    RUNNING,
+    COMPLETED,
+    FAILED;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): RepairStatus = valueOf(value.uppercase())
+    }
+}
+
+/**
+ * Durable audit record for a surgical field or node repair.
+ *
+ * [originalJson] and [replacementJson] are graph fragments only. Raw source,
+ * prompts, provider responses, and credentials deliberately have no columns in
+ * this record.
+ */
+data class RepairRecord(
+    val id: UUID,
+    val jobId: UUID,
+    val phase: String,
+    val nodeKey: String?,
+    val fieldPath: String?,
+    val scope: RepairScope,
+    val status: RepairStatus,
+    val validationError: String,
+    val errorFingerprint: String,
+    val originalJson: JsonElement?,
+    val replacementJson: JsonElement?,
+    val attempts: Int,
+    val agentRunId: UUID?,
+    val failureError: String?,
+    val createdAt: OffsetDateTime,
+    val updatedAt: OffsetDateTime,
+    val startedAt: OffsetDateTime?,
+    val completedAt: OffsetDateTime?,
+    val failedAt: OffsetDateTime?,
+)
+
+/** Persistence boundary used by the runner so repair lifecycle policy is testable without a database. */
+interface RepairStore {
+    fun enqueue(
+        jobId: UUID,
+        phase: String,
+        scope: RepairScope,
+        validationError: String,
+        originalJson: JsonElement? = null,
+        nodeKey: String? = null,
+        fieldPath: String? = null,
+        errorFingerprint: String = RepairRepository.fingerprint(validationError),
+    ): RepairRecord
+
+    fun markRunning(id: UUID, agentRunId: UUID? = null): RepairRecord?
+
+    fun complete(id: UUID, replacementJson: JsonElement, agentRunId: UUID? = null): RepairRecord?
+
+    fun fail(id: UUID, failureError: String, agentRunId: UUID? = null): RepairRecord?
+
+    /** Demote a cached completion that no longer satisfies decode/semantic validation. */
+    fun invalidate(id: UUID, failureError: String): RepairRecord?
+
+    fun listPending(limit: Int = 100): List<RepairRecord>
+
+    fun listForJob(jobId: UUID, limit: Int = 500): List<RepairRecord>
+}
+
+class RepairRepository : RepairStore {
+    /**
+     * Enqueue once for a stable job/phase/node/path/error identity.
+     * Concurrent callers receive the same persisted record.
+     */
+    override fun enqueue(
+        jobId: UUID,
+        phase: String,
+        scope: RepairScope,
+        validationError: String,
+        originalJson: JsonElement?,
+        nodeKey: String?,
+        fieldPath: String?,
+        errorFingerprint: String,
+    ): RepairRecord = transaction {
+        val cleanPhase = phase.trim()
+        val cleanNodeKey = nodeKey.cleanOptional()
+        val cleanFieldPath = fieldPath.cleanOptional()
+        val cleanValidationError = validationError.trim()
+        val cleanFingerprint = errorFingerprint.trim()
+        require(cleanPhase.isNotEmpty()) { "phase must not be blank" }
+        require(cleanValidationError.isNotEmpty()) { "validationError must not be blank" }
+        require(cleanFingerprint.isNotEmpty()) { "errorFingerprint must not be blank" }
+        require(cleanFingerprint.length <= MAX_FINGERPRINT_LENGTH) {
+            "errorFingerprint must be at most $MAX_FINGERPRINT_LENGTH characters"
+        }
+
+        val candidateId = UUID.randomUUID()
+        val now = nowTz()
+        RepairsTable.insertIgnore {
+            it[id] = candidateId
+            it[RepairsTable.jobId] = jobId
+            it[RepairsTable.phase] = cleanPhase
+            it[RepairsTable.nodeKey] = cleanNodeKey
+            it[RepairsTable.fieldPath] = cleanFieldPath
+            it[RepairsTable.scope] = scope.db()
+            it[status] = RepairStatus.QUEUED.db()
+            it[RepairsTable.validationError] = cleanValidationError.take(MAX_ERROR_LENGTH)
+            it[RepairsTable.errorFingerprint] = cleanFingerprint
+            it[RepairsTable.originalJson] = originalJson
+            it[replacementJson] = null
+            it[attempts] = 0
+            it[agentRunId] = null
+            it[failureError] = null
+            it[createdAt] = now
+            it[updatedAt] = now
+            it[startedAt] = null
+            it[completedAt] = null
+            it[failedAt] = null
+        }
+
+        findByIdentity(jobId, cleanPhase, cleanNodeKey, cleanFieldPath, cleanFingerprint)
+            ?: error("Repair enqueue did not persist or find its idempotency record")
+    }
+
+    /** Atomically claim a queued repair, or explicitly retry a failed repair. */
+    override fun markRunning(
+        id: UUID,
+        agentRunId: UUID?,
+    ): RepairRecord? = transaction {
+        val existing = findById(id) ?: return@transaction null
+        if (existing.status !in setOf(RepairStatus.QUEUED, RepairStatus.FAILED)) return@transaction null
+
+        val now = nowTz()
+        val updated = RepairsTable.update({
+            (RepairsTable.id eq id) and
+                ((RepairsTable.status eq RepairStatus.QUEUED.db()) or
+                    (RepairsTable.status eq RepairStatus.FAILED.db()))
+        }) {
+            it[status] = RepairStatus.RUNNING.db()
+            it[attempts] = existing.attempts + 1
+            it[RepairsTable.agentRunId] = agentRunId
+            it[replacementJson] = null
+            it[failureError] = null
+            it[startedAt] = now
+            it[completedAt] = null
+            it[failedAt] = null
+            it[updatedAt] = now
+        }
+        if (updated == 0) null else findById(id)
+    }
+
+    /** Complete a running repair. Repeating completion returns the existing final record. */
+    override fun complete(
+        id: UUID,
+        replacementJson: JsonElement,
+        agentRunId: UUID?,
+    ): RepairRecord? = transaction {
+        val now = nowTz()
+        val updated = RepairsTable.update({
+            (RepairsTable.id eq id) and (RepairsTable.status eq RepairStatus.RUNNING.db())
+        }) {
+            it[status] = RepairStatus.COMPLETED.db()
+            it[RepairsTable.replacementJson] = replacementJson
+            if (agentRunId != null) it[RepairsTable.agentRunId] = agentRunId
+            it[failureError] = null
+            it[completedAt] = now
+            it[failedAt] = null
+            it[updatedAt] = now
+        }
+        if (updated > 0) {
+            findById(id)
+        } else {
+            findById(id)?.takeIf { it.status == RepairStatus.COMPLETED }
+        }
+    }
+
+    /** Fail a running repair. Repeating failure returns the existing failed record. */
+    override fun fail(
+        id: UUID,
+        failureError: String,
+        agentRunId: UUID?,
+    ): RepairRecord? = transaction {
+        val cleanError = failureError.trim()
+        require(cleanError.isNotEmpty()) { "failureError must not be blank" }
+        val now = nowTz()
+        val updated = RepairsTable.update({
+            (RepairsTable.id eq id) and (RepairsTable.status eq RepairStatus.RUNNING.db())
+        }) {
+            it[status] = RepairStatus.FAILED.db()
+            if (agentRunId != null) it[RepairsTable.agentRunId] = agentRunId
+            it[RepairsTable.failureError] = cleanError.take(MAX_ERROR_LENGTH)
+            it[failedAt] = now
+            it[completedAt] = null
+            it[updatedAt] = now
+        }
+        if (updated > 0) {
+            findById(id)
+        } else {
+            findById(id)?.takeIf { it.status == RepairStatus.FAILED }
+        }
+    }
+
+    /**
+     * Invalidate a previously cached completion after applying it proves that it is not contract-valid.
+     * The failed record remains retryable through [markRunning], which clears its stale replacement.
+     */
+    override fun invalidate(id: UUID, failureError: String): RepairRecord? = transaction {
+        val cleanError = failureError.trim()
+        require(cleanError.isNotEmpty()) { "failureError must not be blank" }
+        val now = nowTz()
+        val updated = RepairsTable.update({
+            (RepairsTable.id eq id) and (RepairsTable.status eq RepairStatus.COMPLETED.db())
+        }) {
+            it[status] = RepairStatus.FAILED.db()
+            it[RepairsTable.failureError] = cleanError.take(MAX_ERROR_LENGTH)
+            it[failedAt] = now
+            it[completedAt] = null
+            it[updatedAt] = now
+        }
+        if (updated > 0) {
+            findById(id)
+        } else {
+            findById(id)?.takeIf { it.status == RepairStatus.FAILED }
+        }
+    }
+
+    /** New work only; failed records require an explicit retry via [markRunning]. */
+    override fun listPending(limit: Int): List<RepairRecord> = transaction {
+        require(limit > 0) { "limit must be positive" }
+        RepairsTable.selectAll()
+            .where { RepairsTable.status eq RepairStatus.QUEUED.db() }
+            .orderBy(RepairsTable.createdAt to SortOrder.ASC, RepairsTable.id to SortOrder.ASC)
+            .limit(limit)
+            .map(::toRecord)
+    }
+
+    override fun listForJob(
+        jobId: UUID,
+        limit: Int,
+    ): List<RepairRecord> = transaction {
+        require(limit > 0) { "limit must be positive" }
+        RepairsTable.selectAll()
+            .where { RepairsTable.jobId eq jobId }
+            .orderBy(RepairsTable.createdAt to SortOrder.ASC, RepairsTable.id to SortOrder.ASC)
+            .limit(limit)
+            .map(::toRecord)
+    }
+
+    private fun findById(id: UUID): RepairRecord? =
+        RepairsTable.selectAll()
+            .where { RepairsTable.id eq id }
+            .singleOrNull()
+            ?.let(::toRecord)
+
+    private fun findByIdentity(
+        jobId: UUID,
+        phase: String,
+        nodeKey: String?,
+        fieldPath: String?,
+        errorFingerprint: String,
+    ): RepairRecord? = RepairsTable.selectAll()
+        .where {
+            (RepairsTable.jobId eq jobId) and
+                (RepairsTable.phase eq phase) and
+                (RepairsTable.nodeKey eq nodeKey) and
+                (RepairsTable.fieldPath eq fieldPath) and
+                (RepairsTable.errorFingerprint eq errorFingerprint)
+        }
+        .singleOrNull()
+        ?.let(::toRecord)
+
+    private fun toRecord(row: ResultRow): RepairRecord = RepairRecord(
+        id = row[RepairsTable.id],
+        jobId = row[RepairsTable.jobId],
+        phase = row[RepairsTable.phase],
+        nodeKey = row[RepairsTable.nodeKey],
+        fieldPath = row[RepairsTable.fieldPath],
+        scope = RepairScope.fromDb(row[RepairsTable.scope]),
+        status = RepairStatus.fromDb(row[RepairsTable.status]),
+        validationError = row[RepairsTable.validationError],
+        errorFingerprint = row[RepairsTable.errorFingerprint],
+        originalJson = row[RepairsTable.originalJson],
+        replacementJson = row[RepairsTable.replacementJson],
+        attempts = row[RepairsTable.attempts],
+        agentRunId = row[RepairsTable.agentRunId],
+        failureError = row[RepairsTable.failureError],
+        createdAt = row[RepairsTable.createdAt],
+        updatedAt = row[RepairsTable.updatedAt],
+        startedAt = row[RepairsTable.startedAt],
+        completedAt = row[RepairsTable.completedAt],
+        failedAt = row[RepairsTable.failedAt],
+    )
+
+    companion object {
+        private const val MAX_ERROR_LENGTH = 8_000
+        private const val MAX_FINGERPRINT_LENGTH = 256
+
+        fun fingerprint(validationError: String): String {
+            val normalized = validationError.trim()
+            require(normalized.isNotEmpty()) { "validationError must not be blank" }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(normalized.toByteArray(StandardCharsets.UTF_8))
+            return digest.joinToString("") { byte -> "%02x".format(byte) }
+        }
+    }
+}
+
+private fun String?.cleanOptional(): String? = this?.trim()?.takeIf(String::isNotEmpty)

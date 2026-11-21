@@ -1,0 +1,48 @@
+{
+  "name": "@storyatom/story-atom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Story Atom: script and direct agent authoring -> authoritative story graph via MCP, plus embeddable display components (graph navigator, source view).",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "exports": {
+    "./service": "./service/sa/index.mjs",
+    "./skill": "./skill/SKILL.md",
+    "./navigator": "./display/graph-navigator/dist/graph-navigator.js",
+    "./v2-store": "./src/v2-store/index.mjs",
+    "./v2-comprehension": "./src/v2-comprehension/index.mjs",
+    "./navigator/browser": "./dist/navigator/graph-navigator.js",
+    "./navigator/browser.css": "./dist/navigator/graph-navigator.css"
+  },
+  "bin": {
+    "story-atom": "./service/server.mjs"
+  },
+  "scripts": {
+    "serve": "node service/server.mjs",
+    "start:loop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start.ps1",
+    "build": "npm --prefix display/graph-navigator run build && npm --prefix display/graph-navigator run build:module",
+    "build:display": "cd display/graph-navigator && npm run build && cd ../source-view && npm run build",
+    "test": "node --test --test-concurrency=4 \"test/**/*.test.mjs\"",
+    "test:v2-store": "node --test tests/v2-store.test.mjs",
+    "test:v2-comprehension": "node --test tests/v2-comprehension.test.mjs",
+    "test:v2": "node --test tests/v2-comprehension.test.mjs tests/two-phase-comprehension.test.mjs tests/anthropic-invoker.test.mjs tests/voice-attribution.test.mjs",
+    "test:v2:db": "node scripts/with-disposable-db.mjs -- node --test tests/v2-store.test.mjs",
+    "test:all": "npm test && npm run test:v2 && npm run test:v2:db",
+    "vendor:contracts": "node scripts/vendor-contracts.mjs"
+  },
+  "workspaces": [
+    "display/graph-navigator",
+    "display/source-view"
+  ],
+  "dependencies": {
+    "@morpheus/contracts": "file:vendor/morpheus-contracts-1.0.0.tgz",
+    "gpt-tokenizer": "^4.1.0",
+    "pdfjs-dist": "6.4.299",
+    "postgres": "^4.1.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10"
+  }
+}

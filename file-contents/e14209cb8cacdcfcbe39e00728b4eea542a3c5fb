@@ -1,0 +1,121 @@
+/**
+ * Conformance suite: for every registered contract and every variant
+ * (`base`, `worker_input`, `stored`) it
+ *   1. synthesizes a valid instance from the canonical source schema,
+ *   2. derives mutation cases (missing required, unknown field, wrong type),
+ *   3. validates each case with BOTH the shipped dependency-free validator
+ *      and an independent JSON Schema 2020-12 engine (Ajv, strict mode) loaded
+ *      from the GENERATED JSON file on disk,
+ *   4. records accept/reject parity and whether both engines report the
+ *      expected JSON path.
+ *
+ * Run: `npm run conformance` (writes conformance/report.json, exits 1 on any divergence).
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { CONTRACT_DEFINITIONS } from '../src/registry/namespaces.mjs';
+import { buildDualSchemas } from '../src/registry/dual-schema.mjs';
+import { validateJsonSchema } from '../src/validators/json-schema.mjs';
+import { synthesize, deriveMutations } from '../src/conformance/synthesize.mjs';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+const ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function makeAjv() {
+  const ajv = new Ajv2020({ strict: true, allErrors: true, strictRequired: false, allowUnionTypes: true });
+  ajv.addFormat('date-time', ISO_DATETIME_RE);
+  ajv.addFormat('uuid', UUID_RE);
+  return ajv;
+}
+
+function ajvPath(err) {
+  let p = '$';
+  for (const seg of err.instancePath.split('/').slice(1)) {
+    const s = seg.replace(/~1/g, '/').replace(/~0/g, '~');
+    p += /^\d+$/.test(s) ? `[${s}]` : `.${s}`;
+  }
+  if (err.keyword === 'required') p += `.${err.params.missingProperty}`;
+  if (err.keyword === 'additionalProperties') p += `.${err.params.additionalProperty}`;
+  if (err.params && typeof err.params.propertyName === 'string') p += `.${err.params.propertyName}`;
+  return p;
+}
+
+function variantFiles(def) {
+  const out = [{ variant: 'base', file: `${def.slug}.schema.json`, schema: def.schema }];
+  if (def.supportsDualSchema) {
+    const dual = buildDualSchemas(def.schema);
+    out.push({ variant: 'worker_input', file: `${def.slug}.worker-input.schema.json`, schema: dual.worker_input });
+    out.push({ variant: 'stored', file: `${def.slug}.stored.schema.json`, schema: dual.stored });
+  }
+  if (def.writeSchema) {
+    out.push({ variant: 'write', file: `${def.slug}.write.schema.json`, schema: def.writeSchema });
+  }
+  return out;
+}
+
+/**
+ * @param {{ definitions?: typeof CONTRACT_DEFINITIONS }} [opts]
+ */
+export function runConformance(opts = {}) {
+  const definitions = opts.definitions ?? CONTRACT_DEFINITIONS;
+  const ajv = makeAjv();
+  const results = [];
+  const divergences = [];
+  for (const def of definitions) {
+    for (const { variant, file, schema } of variantFiles(def)) {
+      const onDisk = JSON.parse(readFileSync(join(repoRoot, 'generated', 'schemas', file), 'utf8'));
+      const sourceMatchesDisk = JSON.stringify(onDisk) === JSON.stringify(schema);
+      let ajvValidate;
+      try {
+        ajvValidate = ajv.compile(onDisk);
+      } catch (err) {
+        divergences.push({ contractId: def.contractId, variant, case: 'schema_compile', error: err.message });
+        continue;
+      }
+      const valid = synthesize(schema);
+      const cases = [{ name: 'valid', data: valid, expectPath: null }, ...deriveMutations(schema, valid)];
+      for (const c of cases) {
+        const ours = validateJsonSchema(schema, c.data);
+        const theirsOk = ajvValidate(c.data);
+        const theirsPaths = theirsOk ? [] : ajvValidate.errors.map(ajvPath);
+        const oursPaths = ours.errors.map((e) => e.jsonPath);
+        const expectAccept = c.expectPath === null;
+        const row = {
+          contractId: def.contractId,
+          variant,
+          case: c.name,
+          expectAccept,
+          oursAccept: ours.valid,
+          ajvAccept: theirsOk,
+          oursHasPath: expectAccept || oursPaths.includes(c.expectPath),
+          ajvHasPath: expectAccept || theirsPaths.includes(c.expectPath),
+          sourceMatchesDisk,
+        };
+        results.push(row);
+        const ok = row.oursAccept === row.ajvAccept
+          && row.oursAccept === expectAccept
+          && row.oursHasPath
+          && row.ajvHasPath
+          && sourceMatchesDisk;
+        if (!ok) divergences.push({ ...row, oursPaths, theirsPaths });
+      }
+    }
+  }
+  return {
+    contracts: definitions.length,
+    variants: new Set(results.map((r) => `${r.contractId}#${r.variant}`)).size,
+    cases: results.length,
+    divergences,
+  };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const report = runConformance();
+  writeFileSync(join(repoRoot, 'conformance', 'report.json'), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  console.log(`conformance: ${report.contracts} contracts, ${report.variants} schema variants, ${report.cases} cases, ${report.divergences.length} divergences`);
+  process.exitCode = report.divergences.length === 0 ? 0 : 1;
+}

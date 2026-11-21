@@ -1,0 +1,66 @@
+package com.storyatom.config
+
+import com.typesafe.config.ConfigFactory
+import io.ktor.server.config.HoconApplicationConfig
+
+data class XaiConfig(
+    val apiKey: String,
+    val baseUrl: String,
+    val model: String,
+    val temperature: Double,
+    val maxTokens: Int,
+)
+
+data class DatabaseConfig(
+    val url: String,
+    val user: String,
+    val password: String,
+    val maxPoolSize: Int,
+)
+
+data class StoryAtomConfig(
+    val publicBaseUrl: String,
+    val autoApprove: Boolean,
+    val webhookSecret: String,
+    val uploadDir: String,
+    val xai: XaiConfig,
+    val database: DatabaseConfig,
+)
+
+object AppConfig {
+    fun load(): StoryAtomConfig {
+        val raw = ConfigFactory.load()
+        val cfg = HoconApplicationConfig(raw)
+        fun s(path: String, default: String = ""): String =
+            runCatching { cfg.property(path).getString() }.getOrDefault(default)
+
+        fun b(path: String, default: Boolean): Boolean =
+            runCatching { cfg.property(path).getString().toBooleanStrict() }.getOrDefault(default)
+
+        fun i(path: String, default: Int): Int =
+            runCatching { cfg.property(path).getString().toInt() }.getOrDefault(default)
+
+        fun d(path: String, default: Double): Double =
+            runCatching { cfg.property(path).getString().toDouble() }.getOrDefault(default)
+
+        return StoryAtomConfig(
+            publicBaseUrl = s("storyatom.publicBaseUrl", "http://localhost:8080"),
+            autoApprove = b("storyatom.autoApprove", true),
+            webhookSecret = s("storyatom.webhookSecret", ""),
+            uploadDir = s("storyatom.uploadDir", "./uploads"),
+            xai = XaiConfig(
+                apiKey = s("xai.apiKey"),
+                baseUrl = s("xai.baseUrl", "https://api.x.ai/v1").trimEnd('/'),
+                model = s("xai.model", "grok-4.3"),
+                temperature = d("xai.temperature", 0.2),
+                maxTokens = i("xai.maxTokens", 65536),
+            ),
+            database = DatabaseConfig(
+                url = s("database.url", "jdbc:postgresql://localhost:5433/storyatom"),
+                user = s("database.user", "storyatom"),
+                password = s("database.password", "storyatom"),
+                maxPoolSize = i("database.maxPoolSize", 10),
+            ),
+        )
+    }
+}

@@ -1,0 +1,69 @@
+-- 0014: owner-scoped keys for every caller-choosable runtime_private id (the 0011 / 0013 treatment, applied to the
+-- run model of 0001).
+--
+-- runs, steps, attempts, agent_sessions, checkpoints, handoffs, handoff_traces, hook_receipts, test_credit_guard and
+-- policy_snapshots were keyed by a single text id. Callers choose most of these ids (run.start takes runId and
+-- steps[].stepId; agent.attachSession takes sessionId; agent.checkpoint takes checkpointId). Under RLS another owner's
+-- row is invisible but still occupies the key, so a second owner choosing the same id got 23505 (or, through an
+-- ON CONFLICT ... DO UPDATE on the invisible row, a refusal), and the first owner to arrive squatted the id.
+--
+-- Every such key is now (owner_auth_id, project_id, <id>), and every foreign key between them names the owner and the
+-- project too, so a child row can only point at a parent of its own owner and project.
+--
+-- Compatibility: upserts that named the old conflict targets (receipt_id, session_id, checkpoint_id, guard_id) no
+-- longer have a matching unique index. Runtime code names (owner_auth_id, project_id, <id>).
+
+-- 1. Foreign keys first (they depend on the primary keys being replaced).
+ALTER TABLE runtime_private.runs           DROP CONSTRAINT IF EXISTS runs_policy_snapshot_id_fkey;
+ALTER TABLE runtime_private.steps          DROP CONSTRAINT IF EXISTS steps_run_id_fkey;
+ALTER TABLE runtime_private.attempts       DROP CONSTRAINT IF EXISTS attempts_step_id_fkey;
+ALTER TABLE runtime_private.attempts       DROP CONSTRAINT IF EXISTS attempts_run_id_fkey;
+ALTER TABLE runtime_private.agent_sessions DROP CONSTRAINT IF EXISTS agent_sessions_run_id_fkey;
+ALTER TABLE runtime_private.checkpoints    DROP CONSTRAINT IF EXISTS checkpoints_run_id_fkey;
+ALTER TABLE runtime_private.checkpoints    DROP CONSTRAINT IF EXISTS checkpoints_step_id_fkey;
+ALTER TABLE runtime_private.handoffs       DROP CONSTRAINT IF EXISTS handoffs_run_id_fkey;
+ALTER TABLE runtime_private.handoff_traces DROP CONSTRAINT IF EXISTS handoff_traces_handoff_id_fkey;
+
+-- 2. Owner- and project-scoped primary keys.
+DO $$
+DECLARE t text; c text;
+BEGIN
+  FOR t, c IN SELECT * FROM (VALUES
+    ('policy_snapshots','snapshot_id'), ('runs','run_id'), ('steps','step_id'), ('attempts','attempt_id'),
+    ('agent_sessions','session_id'), ('checkpoints','checkpoint_id'), ('handoffs','handoff_id'),
+    ('hook_receipts','receipt_id'), ('handoff_traces','trace_id'), ('test_credit_guard','guard_id')) AS v(t, c)
+  LOOP
+    EXECUTE format('ALTER TABLE runtime_private.%I DROP CONSTRAINT IF EXISTS %I', t, t || '_pkey');
+    EXECUTE format('ALTER TABLE runtime_private.%I ADD CONSTRAINT %I PRIMARY KEY (owner_auth_id, project_id, %I)', t, t || '_pkey', c);
+  END LOOP;
+END $$;
+
+-- 3. Foreign keys that name the owner and the project.
+ALTER TABLE runtime_private.runs ADD CONSTRAINT runs_policy_snapshot_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, policy_snapshot_id)
+  REFERENCES runtime_private.policy_snapshots (owner_auth_id, project_id, snapshot_id) ON DELETE RESTRICT;
+ALTER TABLE runtime_private.steps ADD CONSTRAINT steps_run_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, run_id)
+  REFERENCES runtime_private.runs (owner_auth_id, project_id, run_id) ON DELETE CASCADE;
+ALTER TABLE runtime_private.attempts ADD CONSTRAINT attempts_step_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, step_id)
+  REFERENCES runtime_private.steps (owner_auth_id, project_id, step_id) ON DELETE CASCADE;
+ALTER TABLE runtime_private.attempts ADD CONSTRAINT attempts_run_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, run_id)
+  REFERENCES runtime_private.runs (owner_auth_id, project_id, run_id) ON DELETE CASCADE;
+-- run_id is optional on a session: deleting the run clears only run_id (the owner and project stay NOT NULL).
+ALTER TABLE runtime_private.agent_sessions ADD CONSTRAINT agent_sessions_run_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, run_id)
+  REFERENCES runtime_private.runs (owner_auth_id, project_id, run_id) ON DELETE SET NULL (run_id);
+ALTER TABLE runtime_private.checkpoints ADD CONSTRAINT checkpoints_run_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, run_id)
+  REFERENCES runtime_private.runs (owner_auth_id, project_id, run_id) ON DELETE CASCADE;
+ALTER TABLE runtime_private.checkpoints ADD CONSTRAINT checkpoints_step_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, step_id)
+  REFERENCES runtime_private.steps (owner_auth_id, project_id, step_id) ON DELETE CASCADE;
+ALTER TABLE runtime_private.handoffs ADD CONSTRAINT handoffs_run_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, run_id)
+  REFERENCES runtime_private.runs (owner_auth_id, project_id, run_id) ON DELETE CASCADE;
+ALTER TABLE runtime_private.handoff_traces ADD CONSTRAINT handoff_traces_handoff_id_fkey
+  FOREIGN KEY (owner_auth_id, project_id, handoff_id)
+  REFERENCES runtime_private.handoffs (owner_auth_id, project_id, handoff_id) ON DELETE CASCADE;

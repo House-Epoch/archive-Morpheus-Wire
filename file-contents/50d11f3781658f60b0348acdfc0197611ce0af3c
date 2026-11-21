@@ -1,0 +1,185 @@
+package com.storyatom.recovery
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * Recovers only fully closed nodes from a truncated phase envelope.
+ *
+ * The incomplete tail is deliberately discarded. Callers persist the returned
+ * nodes and request a continuation after [acceptedNodeKeys]; they never ask the
+ * model to regenerate the accepted prefix.
+ */
+data class PartialJsonSalvage(
+    val envelope: JsonObject,
+    val acceptedNodeKeys: List<String>,
+    val collectionKeys: List<String>,
+)
+
+object PartialJsonSalvager {
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    fun salvage(role: String, raw: String): PartialJsonSalvage? = when (role.uppercase()) {
+        "CAST" -> arrayEnvelope(raw, "cast")
+        "PROP" -> arrayEnvelope(raw, "props")
+        "LOCATION" -> arrayEnvelope(raw, "locations")
+        "SCENE" -> arrayEnvelope(raw, "scenes")
+        "BEAT" -> arrayEnvelope(raw, "beats")
+        "WORLD" -> worldEnvelope(raw)
+        "STORY" -> storyEnvelope(raw)
+        else -> null
+    }
+
+    private fun arrayEnvelope(raw: String, key: String): PartialJsonSalvage? {
+        val nodes = extractCompleteObjectArray(raw, key)
+        if (nodes.isEmpty()) return null
+        return PartialJsonSalvage(
+            envelope = buildJsonObject {
+                put(key, JsonArray(nodes))
+                put("assumptions", JsonArray(emptyList()))
+            },
+            acceptedNodeKeys = nodeKeys(nodes),
+            collectionKeys = listOf(key),
+        )
+    }
+
+    private fun worldEnvelope(raw: String): PartialJsonSalvage? {
+        val world = extractProperty(raw, "world") as? JsonObject ?: return null
+        val locations = extractCompleteObjectArray(raw, "locations")
+        return PartialJsonSalvage(
+            envelope = buildJsonObject {
+                put("world", world)
+                put("locations", JsonArray(locations))
+                put("assumptions", JsonArray(emptyList()))
+            },
+            acceptedNodeKeys = nodeKeys(locations),
+            collectionKeys = listOf("locations"),
+        )
+    }
+
+    private fun storyEnvelope(raw: String): PartialJsonSalvage? {
+        val synopsis = extractProperty(raw, "synopsis") as? JsonPrimitive ?: return null
+        if (!synopsis.isString || synopsis.content.isBlank()) return null
+        val events = extractCompleteObjectArray(raw, "key_events")
+        if (events.isEmpty()) return null
+        val narratives = extractCompleteObjectArray(raw, "narratives")
+        return PartialJsonSalvage(
+            envelope = buildJsonObject {
+                put("synopsis", synopsis)
+                put("key_events", JsonArray(events))
+                put("narratives", JsonArray(narratives))
+                put("assumptions", JsonArray(emptyList()))
+            },
+            acceptedNodeKeys = nodeKeys(events + narratives),
+            collectionKeys = listOf("key_events", "narratives"),
+        )
+    }
+
+    private fun nodeKeys(nodes: List<JsonObject>): List<String> = nodes.mapNotNull { node ->
+        node["id"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+            ?.takeIf(String::isNotBlank)
+    }.distinct()
+
+    internal fun extractCompleteObjectArray(raw: String, key: String): List<JsonObject> {
+        val arrayStart = propertyValueStart(raw, key)
+            ?.takeIf { it < raw.length && raw[it] == '[' }
+            ?: return emptyList()
+        val out = mutableListOf<JsonObject>()
+        var cursor = arrayStart + 1
+        while (cursor < raw.length) {
+            cursor = skipWhitespaceAndCommas(raw, cursor)
+            if (cursor >= raw.length || raw[cursor] == ']') break
+            if (raw[cursor] != '{') break
+            val end = completeValueEnd(raw, cursor) ?: break
+            val parsed = runCatching {
+                json.parseToJsonElement(raw.substring(cursor, end)) as? JsonObject
+            }.getOrNull() ?: break
+            out += parsed
+            cursor = end
+        }
+        return out
+    }
+
+    internal fun extractProperty(raw: String, key: String): JsonElement? {
+        val start = propertyValueStart(raw, key) ?: return null
+        val end = when (raw.getOrNull(start)) {
+            '{', '[' -> completeValueEnd(raw, start)
+            '"' -> completeStringEnd(raw, start)
+            else -> primitiveEnd(raw, start)
+        } ?: return null
+        return runCatching { json.parseToJsonElement(raw.substring(start, end)) }.getOrNull()
+    }
+
+    private fun propertyValueStart(raw: String, key: String): Int? {
+        val match = Regex("\\\"${Regex.escape(key)}\\\"\\s*:").find(raw) ?: return null
+        var cursor = match.range.last + 1
+        while (cursor < raw.length && raw[cursor].isWhitespace()) cursor++
+        return cursor.takeIf { it < raw.length }
+    }
+
+    private fun skipWhitespaceAndCommas(raw: String, start: Int): Int {
+        var cursor = start
+        while (cursor < raw.length && (raw[cursor].isWhitespace() || raw[cursor] == ',')) cursor++
+        return cursor
+    }
+
+    /** End-exclusive index for one fully balanced JSON object/array. */
+    private fun completeValueEnd(raw: String, start: Int): Int? {
+        val opening = raw.getOrNull(start) ?: return null
+        if (opening != '{' && opening != '[') return null
+        val stack = ArrayDeque<Char>()
+        var inString = false
+        var escaped = false
+        for (index in start until raw.length) {
+            val ch = raw[index]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{' -> stack.addLast('}')
+                '[' -> stack.addLast(']')
+                '}', ']' -> {
+                    if (stack.isEmpty() || stack.removeLast() != ch) return null
+                    if (stack.isEmpty()) return index + 1
+                }
+            }
+        }
+        return null
+    }
+
+    private fun completeStringEnd(raw: String, start: Int): Int? {
+        if (raw.getOrNull(start) != '"') return null
+        var escaped = false
+        for (index in start + 1 until raw.length) {
+            val ch = raw[index]
+            if (escaped) {
+                escaped = false
+            } else if (ch == '\\') {
+                escaped = true
+            } else if (ch == '"') {
+                return index + 1
+            }
+        }
+        return null
+    }
+
+    private fun primitiveEnd(raw: String, start: Int): Int? {
+        var cursor = start
+        while (cursor < raw.length && raw[cursor] !in charArrayOf(',', '}', ']', '\n', '\r')) cursor++
+        return cursor.takeIf { it > start }
+    }
+}

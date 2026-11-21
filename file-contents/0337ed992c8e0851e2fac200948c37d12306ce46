@@ -1,0 +1,41 @@
+# Build
+.gradle/
+build/
+out/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*~
+
+# Secrets & local config
+.env
+local.properties
+
+# Runtime / generated
+uploads/
+data/
+projects/
+exports/
+# legacy root dumps (prefer exports/jobs/<uuid>/)
+job_*.json
+job_*.md
+.last_job_id
+*.log
+*.sqlite
+*.db
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyc
+

@@ -1,0 +1,111 @@
+/**
+ * Single-source generator. Every artifact below is derived from
+ * `src/registry/namespaces.mjs` (the canonical contract source):
+ *   - generated/schemas/<slug>[.worker-input|.stored].schema.json  (flat, package export `./schemas/*`)
+ *   - schemas/<namespace>/<name>.v<N>[.worker-input|.stored].schema.json  (owner layout per T-02)
+ *   - generated/types.d.ts
+ *   - catalog.json + generated/catalog.json
+ *
+ * `buildArtifacts()` is pure (returns path -> content) so tests can prove
+ * that committed outputs never drift from the source.
+ */
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CONTRACT_DEFINITIONS } from '../src/registry/namespaces.mjs';
+import { buildDualSchemas, DEPENDENCY_TABLE } from '../src/registry/dual-schema.mjs';
+import { ModelRegistry } from '../src/registry/model-registry.mjs';
+import { generateTypeDeclarations } from '../src/types/generate-dts.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(__dirname, '..');
+
+const PACKAGE_VERSION = '1.0.0';
+
+function json(value) {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+function namespacePath(def, suffix) {
+  const [name, ver] = def.contractId.split('/');
+  const [ns, ...rest] = name.split('.');
+  return `schemas/${ns}/${rest.join('.')}.v${ver}${suffix}.schema.json`;
+}
+
+/** @returns {Map<string, string>} repo-relative path -> file content */
+export function buildArtifacts() {
+  const files = new Map();
+  const catalogEntries = [];
+
+  for (const def of CONTRACT_DEFINITIONS) {
+    const baseFile = `${def.slug}.schema.json`;
+    files.set(`generated/schemas/${baseFile}`, json(def.schema));
+    files.set(namespacePath(def, ''), json(def.schema));
+
+    const entry = {
+      contractId: def.contractId,
+      slug: def.slug,
+      namespace: def.contractId.split('.')[0],
+      owner: def.owner,
+      mutability: def.mutability,
+      supportsDualSchema: def.supportsDualSchema,
+      ...(def.deprecatedAliasOf ? { deprecatedAliasOf: def.deprecatedAliasOf } : {}),
+      schemaFile: `generated/schemas/${baseFile}`,
+      ownerLayoutFile: namespacePath(def, ''),
+    };
+
+    if (def.supportsDualSchema) {
+      const dual = buildDualSchemas(def.schema);
+      const workerFile = `${def.slug}.worker-input.schema.json`;
+      const storedFile = `${def.slug}.stored.schema.json`;
+      files.set(`generated/schemas/${workerFile}`, json(dual.worker_input));
+      files.set(`generated/schemas/${storedFile}`, json(dual.stored));
+      files.set(namespacePath(def, '.worker-input'), json(dual.worker_input));
+      files.set(namespacePath(def, '.stored'), json(dual.stored));
+      entry.workerInputSchemaFile = `generated/schemas/${workerFile}`;
+      entry.storedSchemaFile = `generated/schemas/${storedFile}`;
+    }
+
+    if (def.writeSchema) {
+      const writeFile = `${def.slug}.write.schema.json`;
+      files.set(`generated/schemas/${writeFile}`, json(def.writeSchema));
+      files.set(namespacePath(def, '.write'), json(def.writeSchema));
+      entry.writeSchemaFile = `generated/schemas/${writeFile}`;
+    }
+
+    catalogEntries.push(entry);
+  }
+
+  files.set('generated/types.d.ts', generateTypeDeclarations(CONTRACT_DEFINITIONS, buildDualSchemas));
+
+  const catalog = {
+    package: '@morpheus/contracts',
+    version: PACKAGE_VERSION,
+    goalVersion: 9,
+    namespaceCount: catalogEntries.length,
+    modelRegistry: ModelRegistry,
+    dependencyTableKeys: Object.keys(DEPENDENCY_TABLE),
+    contracts: catalogEntries,
+  };
+  files.set('catalog.json', json(catalog));
+  files.set('generated/catalog.json', json(catalog));
+  return files;
+}
+
+export function writeArtifacts() {
+  const files = buildArtifacts();
+  rmSync(join(repoRoot, 'generated'), { recursive: true, force: true });
+  rmSync(join(repoRoot, 'schemas'), { recursive: true, force: true });
+  for (const [rel, content] of files) {
+    const abs = join(repoRoot, rel);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, content, 'utf8');
+  }
+  return files;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const files = writeArtifacts();
+  const dual = CONTRACT_DEFINITIONS.filter((d) => d.supportsDualSchema).length;
+  console.log(`Generated ${CONTRACT_DEFINITIONS.length} contracts (${dual} dual worker_input/stored pairs), ${files.size} files`);
+}

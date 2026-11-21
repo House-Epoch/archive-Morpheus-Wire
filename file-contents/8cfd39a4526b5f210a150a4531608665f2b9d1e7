@@ -1,0 +1,31 @@
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { OPERATION_CATALOG } from '../src/hosts/catalog.mjs';
+import { POST_V2_TOP_ROUTES, POST_V2_PROJECT_SUBROUTES } from '../src/hosts/v2-routes.mjs';
+
+const require = createRequire(import.meta.url);
+const catalog = require('@morpheus/contracts/catalog');
+const deprecated = new Set(catalog.contracts.filter((c) => c.deprecatedAliasOf).map((c) => c.contractId));
+
+it('the operation catalog names canonical contracts, never a deprecated alias', () => {
+  assert.ok(deprecated.has('media.comic_balloon_patch/1') && deprecated.has('media.comic_flipbook/1'));
+  const hits = OPERATION_CATALOG.flatMap((op) => [op.inputSchemaRef, op.outputSchemaRef]
+    .filter((ref) => deprecated.has(ref)).map((ref) => `${op.operation}: ${ref}`));
+  assert.deepEqual(hits, []);
+  const byName = Object.fromEntries(OPERATION_CATALOG.map((op) => [op.operation, op]));
+  assert.equal(byName['media.comicBalloonPatch'].inputSchemaRef, 'media.comic_correction_patch/1');
+  assert.equal(byName['media.comicFlipbook'].outputSchemaRef, 'media.animated_flipbook/1');
+});
+
+it('canonical comic routes exist beside the old ones', () => {
+  for (const [route, op] of [
+    ['/v2/media/comic-correction-patch', 'media.comicBalloonPatch'],
+    ['/v2/media/comic-balloon-patch', 'media.comicBalloonPatch'],
+    ['/v2/media/animated-flipbook', 'media.comicFlipbook'],
+    ['/v2/media/comic-flipbook', 'media.comicFlipbook'],
+  ]) {
+    assert.equal(POST_V2_TOP_ROUTES[route], op, route);
+    assert.equal(POST_V2_PROJECT_SUBROUTES[route.replace('/v2/', '')], op, route);
+  }
+});

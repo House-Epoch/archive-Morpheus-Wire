@@ -1,0 +1,221 @@
+// Restartable exports for every delivery medium.
+//
+// An export is an ordered list of named steps. Each finished step's output is
+// written atomically (temp file + rename) and recorded with its SHA-256 in a
+// journal next to it. Re-running the same export (same input digest) after an
+// interruption reuses every step whose file still hashes to its journal entry
+// and runs only what is missing. An `optional` step that fails is recorded as
+// a gap and the export is delivered as `delivered_with_gaps`; a required step
+// that fails leaves the journal intact for the next restart.
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import sharp from 'sharp';
+
+import { compileAssemblyRecipe, renderVideoRecipeMp4, buildDeliverablePdf, buildDeliverableZip } from './recipe-compiler.mjs';
+import { renderComicFlipbookMp4 } from './comic-flipbook.mjs';
+import { applyComicCorrectionLayer } from './comic-correction.mjs';
+
+export const EXPORT_MEDIUMS = Object.freeze(['comic_book', 'animated_flipbook', 'storyboard', 'film_cut', 'trailer', 'music_video']);
+
+const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+function makeError(code, message, status = 400, extra = {}) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  Object.assign(err, extra);
+  return err;
+}
+
+async function writeAtomic(file, bytes) {
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fs.writeFile(tmp, bytes);
+  await fs.rename(tmp, file);
+}
+
+async function readJournal(file) {
+  try { return JSON.parse(await fs.readFile(file, 'utf8')); } catch { return null; }
+}
+
+function safeName(name) {
+  if (!/^[a-z0-9][a-z0-9_.:-]*$/i.test(name)) throw makeError('invalid_export_step_name', `Unsafe export step name "${name}"`);
+  return name.replace(/:/g, '__');
+}
+
+/**
+ * @param {{ exportId: string, medium: string, workDir: string, inputDigest: string,
+ *   steps: Array<{ name: string, ext?: string, optional?: boolean, run: (ctx) => Promise<Buffer> }> }} spec
+ */
+export async function runRestartableExport({ exportId, medium, workDir, inputDigest, steps }) {
+  if (!exportId || !workDir || !inputDigest || !Array.isArray(steps) || steps.length === 0) {
+    throw makeError('export_spec_required', 'exportId, workDir, inputDigest and steps are required');
+  }
+  await fs.mkdir(workDir, { recursive: true });
+  const journalPath = path.join(workDir, 'export.journal.json');
+  let journal = await readJournal(journalPath);
+  if (!journal || journal.exportId !== exportId || journal.inputDigest !== inputDigest) {
+    // New export or changed input: nothing from an older run may be reused.
+    journal = { contract: 'media.export_journal/1', exportId, medium, inputDigest, steps: {}, gaps: [], attempts: 0 };
+  }
+  journal.attempts += 1;
+  journal.gaps = [];
+  await writeAtomic(journalPath, JSON.stringify(journal, null, 2));
+
+  const outputs = {};
+  const ran = [];
+  const reused = [];
+  const ctx = {
+    outputs,
+    async read(name) {
+      const o = outputs[name];
+      if (!o) throw makeError('export_step_output_missing', `Step "${name}" has no output`, 409);
+      return fs.readFile(o.path);
+    },
+  };
+
+  for (const step of steps) {
+    const file = path.join(workDir, `${safeName(step.name)}${step.ext ?? '.bin'}`);
+    const prior = journal.steps[step.name];
+    if (prior?.status === 'completed') {
+      const bytes = await fs.readFile(file).catch(() => null);
+      if (bytes && sha256(bytes) === prior.sha256) {
+        outputs[step.name] = { path: file, sha256: prior.sha256, bytes: bytes.length };
+        reused.push(step.name);
+        continue;
+      }
+    }
+    let bytes;
+    try {
+      bytes = await step.run(ctx);
+      if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw makeError('export_step_empty', `Step "${step.name}" produced no bytes`, 500);
+    } catch (err) {
+      if (step.optional) {
+        journal.gaps.push({ step: step.name, issue_type: err.code ?? 'export_step_failed', detail: String(err.message).slice(0, 300) });
+        delete journal.steps[step.name];
+        await writeAtomic(journalPath, JSON.stringify(journal, null, 2));
+        continue;
+      }
+      journal.steps[step.name] = { status: 'failed', error: err.code ?? 'export_step_failed', at: new Date().toISOString() };
+      await writeAtomic(journalPath, JSON.stringify(journal, null, 2));
+      throw makeError('export_interrupted', `Export ${exportId} stopped at "${step.name}": ${err.message}`, 503, { step: step.name, cause: err });
+    }
+    await writeAtomic(file, bytes);
+    const digest = sha256(bytes);
+    journal.steps[step.name] = { status: 'completed', sha256: digest, file: path.basename(file), bytes: bytes.length, at: new Date().toISOString() };
+    await writeAtomic(journalPath, JSON.stringify(journal, null, 2));
+    outputs[step.name] = { path: file, sha256: digest, bytes: bytes.length };
+    ran.push(step.name);
+  }
+
+  const status = journal.gaps.length > 0 ? 'delivered_with_gaps' : 'complete';
+  journal.status = status;
+  await writeAtomic(journalPath, JSON.stringify(journal, null, 2));
+  return { exportId, medium, status, gaps: journal.gaps, outputs, ran, reused, attempts: journal.attempts, journalPath };
+}
+
+function digestOf(value) {
+  return sha256(Buffer.from(JSON.stringify(value, (_k, v) => {
+    if (Buffer.isBuffer(v)) return `sha256:${sha256(v)}`;
+    if (v && v.type === 'Buffer' && Array.isArray(v.data)) return `sha256:${sha256(Buffer.from(v.data))}`;
+    if (v instanceof Map) return [...v.entries()];
+    return v;
+  })));
+}
+
+async function normalizePage(bytes) {
+  return sharp(bytes).rotate().png().toBuffer();
+}
+
+/**
+ * Builds the step plan for one medium from already-collected assets.
+ * comic_book / storyboard: per-page normalize (+ optional correction), PDF, ZIP, manifest.
+ * animated_flipbook: per-page normalize, flipbook MP4, cue manifest.
+ * film_cut / trailer / music_video: per-clip stage, recipe MP4 render, manifest.
+ */
+export function planMediumExport(input) {
+  const { medium, projectId, outputWorkspaceId } = input;
+  if (!EXPORT_MEDIUMS.includes(medium)) throw makeError('unsupported_medium', `Unsupported export medium "${medium}"`);
+  const steps = [];
+  const manifest = (extra) => ({
+    name: 'manifest', ext: '.json',
+    run: async (ctx) => Buffer.from(JSON.stringify({
+      contract: 'media.export_manifest/1', medium, projectId, outputWorkspaceId,
+      files: Object.fromEntries(Object.entries(ctx.outputs).map(([k, v]) => [k, { sha256: v.sha256, bytes: v.bytes }])),
+      ...extra,
+    }, null, 2)),
+  });
+
+  if (medium === 'comic_book' || medium === 'storyboard') {
+    const pages = medium === 'comic_book' ? input.pages : input.stills;
+    if (!Array.isArray(pages) || pages.length === 0) throw makeError('export_pages_required', `${medium} export needs pages`);
+    if (medium === 'comic_book') {
+      compileAssemblyRecipe({ projectId, outputWorkspaceId, medium, comicPages: pages.map((p) => ({ page_shot_id: p.itemId, durationSeconds: p.durationSeconds ?? 3, compositedAssetId: p.assetId ?? p.itemId })) });
+    }
+    for (const p of pages) {
+      steps.push({ name: `page:${p.itemId}`, ext: '.png', run: async () => normalizePage(p.bytes) });
+      if (medium === 'comic_book' && Array.isArray(p.findings) && p.findings.length > 0) {
+        steps.push({
+          name: `lettering:${p.itemId}`, ext: '.png', optional: true,
+          run: async (ctx) => (await applyComicCorrectionLayer({ imageBytes: await ctx.read(`page:${p.itemId}`), projectId, outputWorkspaceId, pageShotId: p.itemId, findings: p.findings, inspectAfterRender: p.inspectAfterRender ?? null })).compositedBytes,
+        });
+      }
+    }
+    const finalPage = async (ctx, id) => (ctx.outputs[`lettering:${id}`] ? ctx.read(`lettering:${id}`) : ctx.read(`page:${id}`));
+    steps.push({ name: 'deliverable.pdf', ext: '.pdf', run: async (ctx) => buildDeliverablePdf(await Promise.all(pages.map(async (p) => ({ itemId: p.itemId, bytes: await finalPage(ctx, p.itemId) })))) });
+    steps.push({ name: 'deliverable.zip', ext: '.zip', run: async (ctx) => buildDeliverableZip(await Promise.all(pages.map(async (p) => ({ itemId: p.itemId, bytes: await finalPage(ctx, p.itemId) })))) });
+    steps.push(manifest({ pages: pages.map((p) => p.itemId) }));
+  } else if (medium === 'animated_flipbook') {
+    const { pages, flipbook } = input;
+    if (!Array.isArray(pages) || pages.length === 0) throw makeError('export_pages_required', 'animated_flipbook export needs pages');
+    for (const p of pages) steps.push({ name: `page:${p.page_shot_id}`, ext: '.png', run: async () => normalizePage(p.imageBytes) });
+    let rendered = null;
+    steps.push({
+      name: 'flipbook.mp4', ext: '.mp4',
+      run: async (ctx) => {
+        const staged = await Promise.all(pages.map(async (p) => ({ ...p, imageBytes: await ctx.read(`page:${p.page_shot_id}`) })));
+        rendered = await renderComicFlipbookMp4({ projectId, outputWorkspaceId, ...flipbook, pages: staged });
+        return rendered.mp4Bytes;
+      },
+    });
+    steps.push({
+      name: 'cues', ext: '.json',
+      run: async (ctx) => {
+        if (!rendered) {
+          // Restarted after the MP4 step: rebuild the deterministic cue manifest only.
+          const { buildComicFlipbookManifest } = await import('./comic-flipbook.mjs');
+          const staged = await Promise.all(pages.map(async (p) => ({ ...p, imageBytes: await ctx.read(`page:${p.page_shot_id}`) })));
+          const m = buildComicFlipbookManifest({ projectId, outputWorkspaceId, ...flipbook, pages: staged });
+          return Buffer.from(JSON.stringify({ manifest: m.manifest, studioCues: m.studioCues }, null, 2));
+        }
+        return Buffer.from(JSON.stringify({ manifest: rendered.manifest, studioCues: rendered.studioCues }, null, 2));
+      },
+    });
+    steps.push(manifest({ pages: pages.map((p) => p.page_shot_id) }));
+  } else {
+    const compiled = compileAssemblyRecipe({ projectId, outputWorkspaceId, medium, ...input.recipe });
+    const clips = input.clips;
+    for (const [itemId, entry] of clips) {
+      steps.push({ name: `clip:${itemId}`, ext: '.mp4', run: async () => {
+        if (!Buffer.isBuffer(entry?.bytes) || entry.bytes.length === 0) throw makeError('clip_bytes_missing', `Missing clip ${itemId}`, 422);
+        return entry.bytes;
+      } });
+    }
+    steps.push({
+      name: 'render.mp4', ext: '.mp4',
+      run: async (ctx) => {
+        const staged = new Map();
+        for (const [itemId, entry] of clips) staged.set(itemId, { ...entry, bytes: await ctx.read(`clip:${itemId}`) });
+        const out = await renderVideoRecipeMp4({ compiled, clipAssetsByItemId: staged, audioMasterBytes: input.audioMasterBytes ?? null, voiceAssetsByItemId: input.voiceAssetsByItemId, sfxAssetsByItemId: input.sfxAssetsByItemId, asr: input.asr ?? null, expectedDialogue: input.expectedDialogue ?? null });
+        return out.mp4Bytes;
+      },
+    });
+    steps.push(manifest({ recipe: compiled.recipe }));
+  }
+  return { steps, inputDigest: digestOf({ medium, projectId, outputWorkspaceId, input }) };
+}
+
+export async function exportMediumRestartable({ exportId, workDir, ...input }) {
+  const { steps, inputDigest } = planMediumExport(input);
+  return runRestartableExport({ exportId, medium: input.medium, workDir, inputDigest, steps });
+}

@@ -1,0 +1,72 @@
+{
+  "name": "@morpheus/media",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/v2/index.mjs",
+  "exports": {
+    ".": "./src/v2/index.mjs",
+    "./v2": "./src/v2/index.mjs",
+    "./v2/media-store": "./src/adapters/postgres/media-store.mjs",
+    "./v2/asset-store": "./src/adapters/asset-store/asset-store.mjs",
+    "./v2/asset-registration": "./src/application/asset-registration.mjs",
+    "./v2/execution": "./src/application/execution.mjs",
+    "./v2/higgsfield-port": "./src/adapters/higgsfield/provider-port.mjs",
+    "./v2/queue-runner": "./src/application/queue-runner.mjs",
+    "./v2/references": "./src/application/references/exif-and-stapling.mjs",
+    "./v2/shot-packet": "./src/application/shot-packet/compiler.mjs",
+    "./v2/comic-correction": "./src/application/assembly/comic-correction.mjs",
+    "./v2/comic-flipbook": "./src/application/assembly/comic-flipbook.mjs",
+    "./v2/recipe-compiler": "./src/application/assembly/recipe-compiler.mjs",
+    "./v2/perceivable": "./src/application/review/perceivable.mjs",
+    "./package.json": "./package.json",
+    "./v2/asr": "./src/adapters/asr/asr.mjs",
+    "./v2/comic-ocr": "./src/adapters/ocr/ocr.mjs",
+    "./ports": "./src/ports/index.mjs",
+    "./v2/spatial": "./src/adapters/spatial/engine-port.mjs",
+    "./v2/shot-package": "./src/adapters/spatial/shot-package.mjs",
+    "./v2/prepare-scene": "./src/application/prepare-scene.mjs",
+    "./v2/animation-assets": "./src/adapters/animation-assets/meshy.mjs",
+    "./v2/grounding-policy": "./src/domain/grounding-policy.mjs",
+    "./v2/comic-geometry": "./src/application/assembly/comic-geometry.mjs",
+    "./v2/track-alignment": "./src/application/audio/track-alignment.mjs",
+    "./v2/audio-slice": "./src/adapters/asr/audio-slice.mjs"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "predev:local": "npm run build",
+    "dev:local": "node scripts/dev-local.mjs",
+    "build": "node scripts/build.mjs",
+    "pretest": "npm run build",
+    "test": "node --test --test-concurrency=4 tests/*.test.js",
+    "test:v2": "node --test tests/v2-core.test.mjs",
+    "test:v2-all": "node --preserve-symlinks --test tests/v2-*.test.mjs",
+    "test:v2-disposable": "node scripts/test-v2-disposable.mjs",
+    "qualify:clip": "node scripts/qualify-clip.mjs",
+    "vendor:contracts": "node scripts/vendor-package.mjs ../morpheus-contracts",
+    "vendor:runtime": "node scripts/vendor-package.mjs ../morpheus-runtime",
+    "qualify:gate-shot": "node scripts/qualify-live.mjs gate-shot",
+    "qualify:comic-page": "node scripts/qualify-live.mjs comic-page",
+    "qualify:tts-line": "node scripts/qualify-live.mjs tts-line"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.0.3",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@morpheus/contracts": "file:vendor/morpheus-contracts-1.0.0.tgz",
+    "@supabase/supabase-js": "2.117.3",
+    "express": "5.3.0",
+    "postgres": "^4.1.1",
+    "sharp": "^0.34.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10",
+    "@morpheus/runtime": "file:vendor/morpheus-runtime-1.0.0.tgz"
+  },
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "overrides": {
+    "@morpheus/contracts": "$@morpheus/contracts"
+  }
+}

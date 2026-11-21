@@ -1,0 +1,49 @@
+// LC-23 (agent-lifecycle timeouts table): required asynchronous outbox delivery
+// retries the SAME event at most 3 times per episode, waiting 250 ms then 1,000 ms.
+// Exhaustion keeps the event pending; nothing is dropped or rolled back.
+import { it } from 'node:test';
+import assert from 'node:assert/strict';
+import { processLifecycleEvent } from '../src/application/runs/outbox-delivery.mjs';
+
+function fixture({ failures }) {
+  let state = { eventId: 'evt_backoff', projectId: 'p', ownerAuthId: 'o', payload: {}, deliveredAt: null };
+  const seen = [];
+  return {
+    seen,
+    get state() { return state; },
+    options: {
+      event: state,
+      hookDispatcher: { listDefinitions: () => [], dispatchBoundary: async () => ({ ok: true }) },
+      persist: async (patch) => { state = { ...state, ...patch }; return state; },
+      acknowledge: async (ev, attempt) => { seen.push({ eventId: ev.eventId, attempt }); if (attempt <= failures) throw Object.assign(new Error('consumer down'), { code: 'consumer_down' }); return { ok: true, deduplicated: false }; },
+    },
+  };
+}
+
+it('waits 250 ms then 1,000 ms between delivery attempts of the same event', async () => {
+  const f = fixture({ failures: 2 });
+  const waits = [];
+  const out = await processLifecycleEvent({ ...f.options, sleep: async (ms) => { waits.push(ms); } });
+  assert.deepEqual(waits, [250, 1000]);
+  assert.deepEqual(f.seen.map((s) => s.attempt), [1, 2, 3]);
+  assert.ok(f.seen.every((s) => s.eventId === 'evt_backoff'));
+  assert.equal(out.pending, false);
+});
+
+it('exhaustion after 3 attempts keeps the event pending with its failures, no extra wait', async () => {
+  const f = fixture({ failures: 5 });
+  const waits = [];
+  const out = await processLifecycleEvent({ ...f.options, sleep: async (ms) => { waits.push(ms); } });
+  assert.deepEqual(waits, [250, 1000]);
+  assert.equal(f.seen.length, 3);
+  assert.equal(out.pending, true);
+  assert.equal(f.state.deliveredAt, null);
+  assert.equal(out.failures.filter((x) => x.code === 'consumer_down').length, 3);
+});
+
+it('the default sleep really waits (>= 1.2 s across two retries)', async () => {
+  const f = fixture({ failures: 2 });
+  const started = Date.now();
+  await processLifecycleEvent(f.options);
+  assert.ok(Date.now() - started >= 1200, `elapsed ${Date.now() - started}ms`);
+});

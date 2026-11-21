@@ -1,0 +1,32 @@
+create or replace function mw2_private.reconcile_operation_allowance(target_operation uuid) returns jsonb language plpgsql set search_path='' as $$
+declare owner_id uuid;reserved mw2_private.provider_reservations;estimated numeric;actual numeric;unknown_count integer;incremental numeric;customer numeric;millicredits bigint;op_status text;measured numeric;reservation_id uuid;credit_status text;
+begin
+ select account_id,status into owner_id,op_status from public.operations where id=target_operation;
+ if owner_id is null then raise exception 'operation unavailable';end if;
+ perform 1 from public.accounts where id=owner_id for update;
+ select * into reserved from mw2_private.provider_reservations where operation_id=target_operation for update;
+ if not found then return jsonb_build_object('state','not_applicable');end if;
+ select coalesce(sum(estimated_cost_usd),0),coalesce(sum(actual_cost_usd),0),count(*) filter(where status in('dispatching','submission_unknown') or(status='completed' and estimated_cost_usd is null and actual_cost_usd is null))
+ into estimated,actual,unknown_count from mw2_private.provider_calls where operation_id=target_operation;
+ if unknown_count>0 then return jsonb_build_object('state','awaiting_provider_evidence','pending_calls',unknown_count,'held_usd',reserved.held_usd,'credit_status','held');end if;
+ measured:=case when actual>0 then actual else estimated end;
+ customer:=measured*coalesce(reserved.execution_multiplier,1);
+ incremental:=greatest(0,customer-reserved.accounted_estimate_usd);
+ update mw2_private.provider_budgets set held_usd=held_usd-reserved.held_usd,spent_usd=spent_usd+incremental,updated_at=now() where account_id=owner_id;
+ update mw2_private.provider_reservations set held_usd=0,accounted_estimate_usd=greatest(accounted_estimate_usd,customer),updated_at=now() where operation_id=target_operation;
+ millicredits:=round(customer*100*1000);
+ select id,least(millicredits,amount_millicredits) into reservation_id,millicredits from public.credit_reservations where operation_id=target_operation and status='held';
+ credit_status:=case when reservation_id is null then 'none' else 'held' end;
+ if op_status in('succeeded','failed','cancelled','blocked') then
+  if millicredits is not null and millicredits>0 then
+   perform mw2_private.settle_operation_credits(target_operation,millicredits,'usage:'||target_operation::text||':'||reservation_id::text);
+   credit_status:='settled';
+  else
+   perform mw2_private.release_operation_credits(target_operation);
+   credit_status:='released';
+  end if;
+ end if;
+ update mw2_private.jobs set status='cancelled',lease_until=null where operation_id=target_operation and cancelled_at is not null and exists(select 1 from public.operations where id=target_operation and status='cancelled');
+ update public.provider_reconciliation_requests set status='recorded_evidence_reconciled',resolved_at=now() where operation_id=target_operation and status='pending_provider_evidence';
+ return jsonb_build_object('state','reconciled_estimate','recorded_usage_estimate_usd',estimated,'recorded_actual_usd',actual,'customer_usd',customer,'released_hold_usd',reserved.held_usd,'credit_millicredits',millicredits,'credit_status',credit_status);
+end $$;

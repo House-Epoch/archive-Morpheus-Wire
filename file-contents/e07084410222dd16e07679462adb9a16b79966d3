@@ -1,0 +1,129 @@
+// Comic inspect -> normalize -> verify: balloon tail pointing and panel bleed, measured on the
+// composited raster of a synthetic page (real sharp compositing; not generated art).
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import sharp from 'sharp';
+import { evaluatePerceivableAcceptance, validateContract } from '@morpheus/contracts';
+
+import { applyComicCorrectionLayer, COMIC_REQUIRED_CHECKS } from '../src/application/assembly/comic-correction.mjs';
+import { detectBalloonTail, measurePanelBleed, measureTailPointing } from '../src/application/assembly/comic-geometry.mjs';
+
+const W = 400;
+const H = 600;
+// Two stacked panels with a 20px gutter.
+const PANELS = [
+  { panelIndex: 1, bbox: { x: 10, y: 10, width: 380, height: 280 } },
+  { panelIndex: 2, bbox: { x: 10, y: 310, width: 380, height: 280 } },
+];
+const SPEAKER_LEFT = { x: 40, y: 190, width: 60, height: 80 }; // panel 1, bottom-left
+const SPEAKER_RIGHT = { x: 300, y: 190, width: 60, height: 80 }; // panel 1, bottom-right
+const BALLOON = { x: 120, y: 40, width: 160, height: 70 };
+
+/** Dark page, panel borders, a white balloon with a native tail toward (tx, ty) and garbled black glyphs. */
+async function page({ tailTo = { x: 85, y: 175 }, balloon = BALLOON } = {}) {
+  const cx = balloon.x + balloon.width / 2;
+  const by = balloon.y + balloon.height - 1;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+    <rect width="${W}" height="${H}" fill="#2a2a2a"/>
+    ${PANELS.map((p) => `<rect x="${p.bbox.x}" y="${p.bbox.y}" width="${p.bbox.width}" height="${p.bbox.height}" fill="#3b4a5a" stroke="#000" stroke-width="2"/>`).join('')}
+    <rect x="${SPEAKER_LEFT.x}" y="${SPEAKER_LEFT.y}" width="${SPEAKER_LEFT.width}" height="${SPEAKER_LEFT.height}" fill="#c06030"/>
+    <rect x="${SPEAKER_RIGHT.x}" y="${SPEAKER_RIGHT.y}" width="${SPEAKER_RIGHT.width}" height="${SPEAKER_RIGHT.height}" fill="#30a060"/>
+    ${tailTo ? `<polygon points="${cx - 14},${by} ${cx + 14},${by} ${tailTo.x},${tailTo.y}" fill="#ffffff" shape-rendering="crispEdges"/>` : ''}
+    <rect x="${balloon.x}" y="${balloon.y}" width="${balloon.width}" height="${balloon.height}" fill="#ffffff" shape-rendering="crispEdges"/>
+    <text x="${cx}" y="${balloon.y + 42}" font-family="Arial" font-size="20" text-anchor="middle" fill="#000">TEH GAET IZ</text>
+  </svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+const base = { projectId: 'proj_comic', outputWorkspaceId: 'ws_comic', pageShotId: 'page_1' };
+const garbled = (extra = {}) => ({
+  defect_type: 'garbled_text', balloon_bbox: { ...BALLOON, unit: 'px' }, target_text: 'The gate is open.',
+  balloon_type: 'speech', panel_index: 1, ...extra,
+});
+
+describe('comic tail pointing (measured on the composited page)', () => {
+  it('a native tail aimed at the speaker passes; the patch records the full verification block', async () => {
+    const out = await applyComicCorrectionLayer({ ...base, imageBytes: await page(), findings: [garbled({ speaker_bbox: { ...SPEAKER_LEFT, unit: 'px' } })], panels: PANELS });
+    const g = out.geometry[0];
+    assert.equal(g.tail.result, 'passed', JSON.stringify(g.tail));
+    assert.ok(g.tail.lengthPx > 30, 'the native tail was found in the pixels');
+    assert.deepEqual(out.patches[0].verification, { text_fit: 'passed', tail_pointing: 'passed', contrast: 'passed', panel_bleed_clear: 'passed' });
+    assert.deepEqual(validateContract('media.comic_correction_patch/1', out.patches[0]).errors, []);
+    const dims = Object.fromEntries(out.perceivableReceipt.dimensions.map((d) => [d.check, d.result]));
+    assert.equal(dims.comic_balloon_tail_pointing, 'passed');
+    assert.equal(dims.comic_panel_bleed_clearance, 'passed');
+    assert.equal(out.perceivableReceipt.status, 'passed');
+    assert.equal(evaluatePerceivableAcceptance(out.perceivableReceipt, { requiredChecks: COMIC_REQUIRED_CHECKS }).accepted, true);
+    assert.equal(out.inspectionHistory.at(-1).pixelInspection.outsideChangedPixels, 0, 'art outside the balloon untouched');
+  });
+
+  it('a tail that points at the other character fails, as does a balloon with no tail', async () => {
+    const wrong = await applyComicCorrectionLayer({ ...base, imageBytes: await page(), findings: [garbled({ speaker_bbox: { ...SPEAKER_RIGHT, unit: 'px' } })], panels: PANELS });
+    assert.equal(wrong.geometry[0].tail.result, 'failed');
+    assert.equal(wrong.geometry[0].tail.reason, 'tail_points_away_from_speaker');
+    assert.ok(wrong.geometry[0].tail.angleDeg > 30);
+    assert.equal(wrong.patches[0].verification.tail_pointing, 'failed');
+    assert.equal(wrong.perceivableReceipt.status, 'flagged');
+    const none = await applyComicCorrectionLayer({ ...base, imageBytes: await page({ tailTo: null }), findings: [garbled({ speaker_bbox: { ...SPEAKER_LEFT, unit: 'px' } })], panels: PANELS });
+    assert.equal(none.geometry[0].tail.reason, 'tail_missing');
+    assert.equal(none.patches[0].verification.tail_pointing, 'failed');
+  });
+
+  it('a new balloon gets a drawn tail aimed at its speaker, inside the patch area (art untouched)', async () => {
+    const empty = { x: 250, y: 118, width: 130, height: 50 };
+    const out = await applyComicCorrectionLayer({
+      ...base, imageBytes: await page(), panels: PANELS,
+      findings: [garbled({ speaker_bbox: { ...SPEAKER_LEFT, unit: 'px' } }),
+        { defect_type: 'missing_text', new_balloon: true, infill_mode: 'solid_white', balloon_bbox: { ...empty, unit: 'px' }, target_text: 'Run!', balloon_type: 'speech', panel_index: 1, speaker_bbox: { ...SPEAKER_RIGHT, unit: 'px' } }],
+    });
+    const drawn = out.geometry[1];
+    assert.equal(out.patches[1].patch_mode, 'new_balloon');
+    assert.equal(drawn.tail.result, 'passed', JSON.stringify(drawn.tail));
+    assert.equal(out.inspectionHistory.at(-1).pixelInspection.outsideChangedPixels, 0);
+  });
+
+  it('unknown speaker position is not_run (never a pass), and captions have no tail to check', async () => {
+    const out = await applyComicCorrectionLayer({ ...base, imageBytes: await page(), findings: [garbled()], panels: PANELS });
+    assert.equal(out.patches[0].verification.tail_pointing, 'not_run');
+    assert.equal(out.perceivableReceipt.dimensions.some((d) => d.check === 'comic_balloon_tail_pointing'), false);
+    const acceptance = evaluatePerceivableAcceptance(out.perceivableReceipt, { requiredChecks: COMIC_REQUIRED_CHECKS });
+    assert.equal(acceptance.accepted, false);
+    assert.ok(acceptance.reasons.includes('required_check_not_passed:comic_balloon_tail_pointing'));
+    const caption = await applyComicCorrectionLayer({ ...base, imageBytes: await page({ tailTo: null }), findings: [garbled({ balloon_type: 'caption' })], panels: PANELS });
+    assert.equal(caption.patches[0].verification.tail_pointing, 'not_run');
+  });
+});
+
+describe('comic panel bleed clearance', () => {
+  it('a balloon crossing the gutter into the next panel fails; one hugging the panel edge fails; no layout is not_run', async () => {
+    const crossing = { x: 120, y: 250, width: 160, height: 80 };
+    const out = await applyComicCorrectionLayer({ ...base, imageBytes: await page({ tailTo: null, balloon: crossing }), panels: PANELS,
+      findings: [garbled({ balloon_bbox: { ...crossing, unit: 'px' } })] });
+    assert.equal(out.geometry[0].bleed.result, 'failed');
+    assert.equal(out.geometry[0].bleed.reason, 'crosses_into_other_panel');
+    assert.deepEqual(out.geometry[0].bleed.crossesPanels, [2]);
+    assert.equal(out.patches[0].verification.panel_bleed_clear, 'failed');
+    const hug = { x: 12, y: 40, width: 120, height: 60 };
+    const tight = await applyComicCorrectionLayer({ ...base, imageBytes: await page({ tailTo: null, balloon: hug }), panels: PANELS,
+      findings: [garbled({ balloon_bbox: { ...hug, unit: 'px' }, target_text: 'Hi' })] });
+    assert.equal(tight.geometry[0].bleed.reason, 'too_close_to_panel_edge');
+    const nolayout = await applyComicCorrectionLayer({ ...base, imageBytes: await page(), findings: [garbled()] });
+    assert.equal(nolayout.patches[0].verification.panel_bleed_clear, 'not_run');
+  });
+
+  it('a tail that leaves its panel counts as bleed', () => {
+    const r = measurePanelBleed({ balloonBox: BALLOON, tailTip: { x: 200, y: 330 }, panels: PANELS, panelIndex: 1 });
+    assert.equal(r.result, 'failed');
+    assert.deepEqual(r.crossesPanels, [2]);
+  });
+});
+
+describe('geometry primitives', () => {
+  it('detects a tail tip from pixels and measures the pointing angle', async () => {
+    const { data, info } = await sharp(await page()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const tail = detectBalloonTail({ rawPixels: data, width: info.width, height: info.height, channels: info.channels, balloonBox: BALLOON });
+    assert.ok(Math.abs(tail.tip.x - 85) <= 10 && Math.abs(tail.tip.y - 175) <= 10, JSON.stringify(tail)); // the antialias-free apex is a few px short
+    assert.equal(measureTailPointing({ balloonBox: BALLOON, tailTip: tail.tip, speakerBox: SPEAKER_LEFT }).result, 'passed');
+    assert.equal(measureTailPointing({ balloonBox: BALLOON, tailTip: tail.tip, speakerBox: null }).result, 'not_run');
+  });
+});

@@ -1,0 +1,140 @@
+-- Story Atom graph + pipeline schema
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+
+CREATE TABLE jobs (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title           TEXT,
+    status          TEXT NOT NULL DEFAULT 'queued',
+    phase           TEXT NOT NULL DEFAULT 'receive',
+    progress_pct    INT NOT NULL DEFAULT 0 CHECK (progress_pct BETWEEN 0 AND 100),
+    error_message   TEXT,
+    webhook_url     TEXT,
+    webhook_secret  TEXT,
+    auto_approve    BOOLEAN NOT NULL DEFAULT TRUE,
+    options         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    showcase        JSONB,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    completed_at    TIMESTAMPTZ
+);
+
+CREATE TABLE source_documents (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    filename        TEXT,
+    content_type    TEXT,
+    original_text   TEXT NOT NULL,
+    byte_size       INT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Fixed text grid: line + indent coordinates for excerpt anchoring
+CREATE TABLE source_grid_lines (
+    id              BIGSERIAL PRIMARY KEY,
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    line_no         INT NOT NULL,
+    indent          INT NOT NULL DEFAULT 0,
+    text            TEXT NOT NULL,
+    UNIQUE (job_id, line_no)
+);
+
+CREATE INDEX idx_source_grid_job ON source_grid_lines(job_id);
+
+CREATE TABLE graph_nodes (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    node_key        TEXT NOT NULL,
+    type            TEXT NOT NULL,
+    label           TEXT,
+    payload         JSONB NOT NULL DEFAULT '{}'::jsonb,
+    dirty           BOOLEAN NOT NULL DEFAULT FALSE,
+    inferred        BOOLEAN NOT NULL DEFAULT FALSE,
+    version         INT NOT NULL DEFAULT 1,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (job_id, node_key)
+);
+
+CREATE INDEX idx_graph_nodes_job_type ON graph_nodes(job_id, type);
+CREATE INDEX idx_graph_nodes_dirty ON graph_nodes(job_id) WHERE dirty = TRUE;
+CREATE INDEX idx_graph_nodes_payload ON graph_nodes USING GIN (payload);
+
+CREATE TABLE graph_edges (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    from_key        TEXT NOT NULL,
+    to_key          TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    meta            JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (job_id, from_key, to_key, kind)
+);
+
+CREATE INDEX idx_graph_edges_job ON graph_edges(job_id);
+CREATE INDEX idx_graph_edges_from ON graph_edges(job_id, from_key);
+CREATE INDEX idx_graph_edges_to ON graph_edges(job_id, to_key);
+
+CREATE TABLE dirty_queue (
+    id              BIGSERIAL PRIMARY KEY,
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    node_key        TEXT NOT NULL,
+    reason          TEXT,
+    enqueued_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    processed_at    TIMESTAMPTZ
+);
+
+CREATE TABLE agent_runs (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    agent_role      TEXT NOT NULL,
+    wave            TEXT NOT NULL,
+    model           TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'running',
+    input_tokens    INT,
+    output_tokens   INT,
+    request_json    JSONB,
+    response_json   JSONB,
+    error_message   TEXT,
+    started_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    finished_at     TIMESTAMPTZ
+);
+
+CREATE INDEX idx_agent_runs_job ON agent_runs(job_id);
+
+CREATE TABLE webhook_deliveries (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    event           TEXT NOT NULL,
+    target_url      TEXT NOT NULL,
+    payload         JSONB NOT NULL,
+    response_code   INT,
+    response_body   TEXT,
+    attempt         INT NOT NULL DEFAULT 1,
+    delivered_at    TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE entity_approvals (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id          UUID NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+    status          TEXT NOT NULL DEFAULT 'pending',
+    notes           TEXT,
+    requested_changes JSONB,
+    decided_at      TIMESTAMPTZ,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (job_id)
+);
+
+CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER jobs_touch BEFORE UPDATE ON jobs
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+
+CREATE TRIGGER graph_nodes_touch BEFORE UPDATE ON graph_nodes
+    FOR EACH ROW EXECUTE FUNCTION touch_updated_at();

@@ -1,0 +1,130 @@
+package com.storyatom.recovery
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class RecoveryContextTest {
+    @Test
+    fun `source grid slice combines current coordinate and owner excerpts without broad context`() {
+        val sourceGrid = (0..30).joinToString("\n") { line -> "L$line|i0| source line $line" }
+        val owner = Json.parseToJsonElement(
+            """
+            {
+              "id":"prop_lantern",
+              "source_excerpt":{"in":[10,2], "out":[12,0]},
+              "states":[{"tag":"state_lit", "trigger":"at dusk"}]
+            }
+            """.trimIndent(),
+        )
+        val current = JsonArray(listOf(JsonPrimitive(20), JsonPrimitive(0)))
+
+        val slice = extractSourceGridSlice(
+            sourceGrid = sourceGrid,
+            owningNode = owner,
+            currentValue = current,
+            contextLines = 1,
+            maxLines = 20,
+        )
+
+        assertNotNull(slice)
+        assertEquals(listOf(10..12, 20..20), slice.excerptRanges)
+        assertEquals(listOf(9..13, 19..21), slice.includedRanges)
+        assertTrue("L9|i0| source line 9" in slice.text)
+        assertTrue("L13|i0| source line 13" in slice.text)
+        assertTrue("L19|i0| source line 19" in slice.text)
+        assertTrue("L21|i0| source line 21" in slice.text)
+        assertFalse("L8|i0|" in slice.text)
+        assertFalse("L14|i0|" in slice.text)
+        assertFalse("L18|i0|" in slice.text)
+        assertFalse("L22|i0|" in slice.text)
+    }
+
+    @Test
+    fun `graph context keeps only sections referenced by the repair node`() {
+        val owner = Json.parseToJsonElement(
+            """
+            {
+              "id":"scene_001",
+              "cast_present":["cast_ava"],
+              "locations":["loc_rooftop"],
+              "props_present":["prop_lantern"],
+              "narrative":"nar_escape",
+              "note":"cast_ava hands prop_lantern to cast_ben"
+            }
+            """.trimIndent(),
+        )
+        val context = """
+            ## GRAPH CONTEXT
+            node_count=6
+            ---
+            [world] key=world_main label=World
+            {"era":"industrial night"}
+            ---
+            [cast] key=cast_ava label=Ava
+            {"id":"cast_ava"}
+            ---
+            [cast] key=cast_ben label=Ben
+            {"id":"cast_ben"}
+            ---
+            [location] key=loc_rooftop label=Rooftop
+            {"id":"loc_rooftop"}
+            ---
+            [prop] key=prop_lantern label=Lantern
+            {"id":"prop_lantern"}
+            ---
+            [cast] key=cast_other label=Other
+            {"id":"cast_other"}
+        """.trimIndent()
+
+        val slice = extractUpstreamGraphContext(
+            graphContext = context,
+            owningNode = owner,
+            currentValue = JsonPrimitive("cast_ben"),
+            additionalNodeIds = setOf("world_main"),
+        )
+
+        assertEquals(
+            setOf("cast_ben", "cast_ava", "loc_rooftop", "prop_lantern", "nar_escape", "world_main"),
+            slice.referencedNodeIds,
+        )
+        assertEquals(
+            setOf("world_main", "cast_ava", "cast_ben", "loc_rooftop", "prop_lantern"),
+            slice.matchedNodeIds,
+        )
+        assertEquals(setOf("nar_escape"), slice.missingNodeIds)
+        assertTrue("key=world_main" in slice.text)
+        assertTrue("key=cast_ava" in slice.text)
+        assertTrue("key=cast_ben" in slice.text)
+        assertTrue("key=loc_rooftop" in slice.text)
+        assertTrue("key=prop_lantern" in slice.text)
+        assertFalse("key=cast_other" in slice.text)
+        assertFalse("key=scene_001" in slice.referencedNodeIds)
+    }
+
+    @Test
+    fun `source windows honor hard max while retaining both ends`() {
+        val sourceGrid = (0..200).joinToString("\n") { line -> "L$line|i0| line $line" }
+        val owner = Json.parseToJsonElement(
+            """{"id":"scene_001", "excerpt":{"in":[20,0], "out":[180,0]}}""",
+        )
+
+        val slice = extractSourceGridSlice(
+            sourceGrid = sourceGrid,
+            owningNode = owner,
+            contextLines = 0,
+            maxLines = 10,
+        )
+
+        assertNotNull(slice)
+        assertEquals(10, slice.includedRanges.sumOf { it.last - it.first + 1 })
+        assertTrue("L20|i0|" in slice.text)
+        assertTrue("L180|i0|" in slice.text)
+        assertFalse("L100|i0|" in slice.text)
+    }
+}

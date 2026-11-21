@@ -1,0 +1,959 @@
+"""Build Mechanica — full single-PDF report of all package outputs and nodes.
+
+Renders every graph node with complete payload fields into a US Letter PDF
+(8.5 x 11 in / 612 x 792 pt), organized digestively:
+
+  Synopsis
+    → World · Cast · Locations · Props
+    → Story → Scenes → Beats → Frames
+  (appendix: package · showcase · usage · edges · project · orphans)
+"""
+from __future__ import annotations
+
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+# ── US Letter page geometry (PDF user space: 1 pt = 1/72 in) ──────────
+PAGE_W = 612.0
+PAGE_H = 792.0
+MARGIN_L = 54.0  # 0.75 in
+MARGIN_R = 54.0
+MARGIN_T = 54.0
+MARGIN_B = 54.0
+CONTENT_W = PAGE_W - MARGIN_L - MARGIN_R  # 504 pt
+CONTENT_TOP = PAGE_H - MARGIN_T  # 738
+CONTENT_BOTTOM = MARGIN_B  # 54
+# body starts below header bar
+BODY_TOP = 740.0
+BODY_BOTTOM = CONTENT_BOTTOM + 22.0
+
+FONT_BODY = 9.5
+FONT_TITLE = 13.0
+FONT_SUB = 10.5
+FONT_META = 8.5
+FONT_FOOT = 8.0
+LEADING_BODY = 12.0
+LEADING_TITLE = 17.0
+LEADING_SUB = 13.5
+LEADING_META = 11.0
+
+# Helvetica avg width ~0.50em; use 0.51 for safe wrap inside 504 pt
+CHARS_BODY = max(40, int(CONTENT_W / (FONT_BODY * 0.51)))
+CHARS_TITLE = max(28, int(CONTENT_W / (FONT_TITLE * 0.51)))
+CHARS_META = max(48, int(CONTENT_W / (FONT_META * 0.51)))
+
+_NODE_TYPE_ORDER = [
+    "world",
+    "principle",
+    "cast",
+    "prop",
+    "location",
+    "story",
+    "narrative",
+    "scene",
+    "beat",
+    "frame",
+    "project",
+]
+
+_FIELD_ORDER: dict[str, list[str]] = {
+    "world": ["era", "advancements", "principles", "assumptions"],
+    "principle": ["tag", "description"],
+    "story": ["synopsis", "key_events", "narratives", "assumptions"],
+    "narrative": ["description", "events"],
+    "cast": [
+        "name",
+        "id",
+        "tier",
+        "age",
+        "genotype",
+        "phenotype",
+        "psychology",
+        "voice",
+        "relationships",
+        "states",
+        "source_excerpt",
+        "inferred",
+    ],
+    "location": [
+        "name",
+        "id",
+        "classification",
+        "description",
+        "source_excerpt",
+        "inferred",
+    ],
+    "prop": [
+        "name",
+        "id",
+        "appearance",
+        "function",
+        "states",
+        "source_excerpt",
+        "inferred",
+    ],
+    "scene": [
+        "number",
+        "title",
+        "id",
+        "start",
+        "event_points",
+        "end_fulfillment",
+        "cast_present",
+        "locations",
+        "props_present",
+        "dialogue",
+        "narrative",
+    ],
+    "beat": [
+        "order",
+        "id",
+        "parent_scene_id",
+        "location_3d",
+        "initial_setting",
+        "resolving_action",
+        "act_lines",
+        "performances",
+        "dialogue",
+    ],
+    "frame": [
+        "timeline_order",
+        "id",
+        "parent_beat_id",
+        "parent_scene_id",
+        "grid_cell",
+        "active",
+        "camera_annotation",
+        "annotations",
+    ],
+    "project": ["title", "usage_report"],
+}
+
+
+def pdf_escape(s: str) -> str:
+    return (
+        str(s)
+        .replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
+        .replace("\r", "")
+        .replace("\t", " ")
+    )
+
+
+def _ascii_safe(s: str) -> str:
+    repl = {
+        "\u2014": "-",
+        "\u2013": "-",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u00b7": "*",
+        "\u2192": "->",
+        "\u2010": "-",
+        "\u00a0": " ",
+        "\u2022": "*",
+    }
+    out: list[str] = []
+    for ch in str(s):
+        if ch in repl:
+            out.append(repl[ch])
+        elif ord(ch) < 128:
+            out.append(ch)
+        else:
+            try:
+                ch.encode("latin-1")
+                out.append(ch)
+            except UnicodeEncodeError:
+                out.append("?")
+    return "".join(out)
+
+
+def wrap_text(text: str, width: int | None = None) -> list[str]:
+    width = width or CHARS_BODY
+    lines: list[str] = []
+
+    def hard_chunks(token: str) -> list[str]:
+        if len(token) <= width:
+            return [token]
+        return [token[i : i + width] for i in range(0, len(token), width)]
+
+    for para in str(text).splitlines() or [""]:
+        para = para.rstrip()
+        if not para:
+            lines.append("")
+            continue
+        indent = ""
+        if para.startswith(" "):
+            stripped = para.lstrip(" ")
+            indent = " " * min(len(para) - len(stripped), 8)
+            para = stripped
+        words = para.split()
+        if not words:
+            lines.append(indent.rstrip() if indent else "")
+            continue
+        parts0 = hard_chunks(words[0])
+        cur = indent + parts0[0]
+        for part in parts0[1:]:
+            lines.append(cur)
+            cur = indent + part
+        for w in words[1:]:
+            for pi, part in enumerate(hard_chunks(w)):
+                if pi == 0 and cur and len(cur) + 1 + len(part) <= width:
+                    cur = f"{cur} {part}"
+                else:
+                    if cur:
+                        lines.append(cur)
+                    cur = indent + part
+        if cur:
+            lines.append(cur)
+    return lines
+
+
+def _payload(n: dict[str, Any]) -> dict[str, Any]:
+    p = n.get("payload")
+    return p if isinstance(p, dict) else {}
+
+
+def _ptext(p: dict[str, Any], *keys: str, default: str = "") -> str:
+    for k in keys:
+        v = p.get(k)
+        if v is None or isinstance(v, (dict, list)):
+            continue
+        s = str(v).strip().strip('"')
+        if s:
+            return s
+    return default
+
+
+def _fmt_scalar(v: Any) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float):
+        return f"{v:g}"
+    return str(v).strip()
+
+
+def flatten_value(value: Any, indent: int = 0, key: str | None = None) -> list[str]:
+    """Full nested payload → readable indented lines (no truncation)."""
+    pad = "  " * indent
+    out: list[str] = []
+    if value is None or value == "" or value == [] or value == {}:
+        return out
+    if isinstance(value, (bool, int, float, str)):
+        label = f"{key}: " if key else ""
+        out.extend(wrap_text(f"{pad}{label}{_fmt_scalar(value)}"))
+        return out
+    if isinstance(value, list):
+        if key:
+            out.extend(wrap_text(f"{pad}{key}:"))
+        if not value:
+            return out
+        if all(not isinstance(x, (dict, list)) for x in value):
+            for i, item in enumerate(value, 1):
+                out.extend(wrap_text(f"{pad}  - [{i}] {_fmt_scalar(item)}"))
+            return out
+        for i, item in enumerate(value, 1):
+            if isinstance(item, dict):
+                title = (
+                    item.get("id")
+                    or item.get("tag")
+                    or item.get("name")
+                    or item.get("cast_id")
+                    or item.get("speaker")
+                    or f"item {i}"
+                )
+                out.extend(wrap_text(f"{pad}  - {title}"))
+                for k, v in item.items():
+                    out.extend(flatten_value(v, indent + 2, str(k)))
+            else:
+                out.extend(flatten_value(item, indent + 1))
+        return out
+    if isinstance(value, dict):
+        if key:
+            out.extend(wrap_text(f"{pad}{key}:"))
+        base = indent + (1 if key else 0)
+        for k, v in value.items():
+            out.extend(flatten_value(v, base, str(k)))
+        return out
+    out.extend(wrap_text(f"{pad}{key + ': ' if key else ''}{_fmt_scalar(value)}"))
+    return out
+
+
+def _ordered_keys(node_type: str, payload: dict[str, Any]) -> list[str]:
+    pref = _FIELD_ORDER.get(node_type, [])
+    keys = [k for k in pref if k in payload]
+    rest = sorted(k for k in payload if k not in keys)
+    return keys + rest
+
+
+def build_full_report_blocks(
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    showcase: Any = None,
+    usage: Any = None,
+    out_dir: Path | None = None,
+) -> list[tuple[str, str]]:
+    """Build (style, text) blocks for the complete Mechanica PDF."""
+    nodes: list[dict] = list(graph.get("nodes") or [])
+    edges: list[dict] = list(graph.get("edges") or [])
+    typed: dict[str, list[dict]] = {}
+    for n in nodes:
+        typed.setdefault(str(n.get("type") or "node").lower(), []).append(n)
+    by_type = {k: len(v) for k, v in typed.items()}
+    job_id = (status or graph).get("job_id", graph.get("job_id", ""))
+    st = (status or {}).get("status") or graph.get("status") or "n/a"
+    if showcase is None and status:
+        showcase = status.get("showcase")
+    if usage is None and status:
+        usage = status.get("usage_report")
+
+    story = (typed.get("story") or [None])[0]
+    synopsis = _ptext(_payload(story), "synopsis") if story else ""
+    if not synopsis and isinstance(showcase, dict):
+        synopsis = str(showcase.get("one_liner") or "")
+
+    blocks: list[tuple[str, str]] = []
+
+    def T(s: str) -> None:
+        blocks.append(("title", s))
+
+    def S(s: str) -> None:
+        blocks.append(("sub", s))
+
+    def B(s: str) -> None:
+        blocks.append(("body", s))
+
+    def M(s: str) -> None:
+        blocks.append(("meta", s))
+
+    def R() -> None:
+        blocks.append(("rule", ""))
+
+    def N() -> None:
+        blocks.append(("blank", ""))
+
+    def emit_lines(lines: list[str]) -> None:
+        for line in lines:
+            B(line)
+
+    def emit_node(n: dict[str, Any], *, heading: str | None = None) -> None:
+        ntype = str(n.get("type") or "node").lower()
+        key = str(n.get("key") or "")
+        label = str(n.get("label") or key)
+        p = _payload(n)
+        S(heading or label)
+        M(f"key  {key}    type  {ntype}")
+        flags: list[str] = []
+        if n.get("inferred"):
+            flags.append("inferred")
+        if n.get("dirty"):
+            flags.append("dirty")
+        if n.get("agent_role"):
+            flags.append(f"agent={n.get('agent_role')}")
+        for label_t, field in (
+            ("in_api", "input_tokens_api"),
+            ("out_api", "output_tokens_api"),
+            ("in_est", "input_tokens_est"),
+            ("out_est", "output_tokens_est"),
+        ):
+            if n.get(field) is not None:
+                flags.append(f"{label_t}={n.get(field)}")
+        if flags:
+            M("  " + " · ".join(flags))
+        R()
+        if not p:
+            B("(empty payload)")
+            N()
+            return
+        for k in _ordered_keys(ntype, p):
+            emit_lines(flatten_value(p[k], indent=0, key=str(k)))
+        N()
+
+    def sort_nodes(arr: list[dict], *keys: str) -> list[dict]:
+        def sk(n: dict) -> tuple:
+            p = _payload(n)
+            parts: list[Any] = []
+            for k in keys:
+                if k == "key":
+                    parts.append(str(n.get("key") or ""))
+                elif k in ("number", "order", "timeline_order", "grid_cell"):
+                    raw = _ptext(p, k)
+                    parts.append(int(raw) if raw.lstrip("-").isdigit() else 10**9)
+                else:
+                    parts.append(_ptext(p, k) or str(n.get(k) or ""))
+            return tuple(parts)
+
+        return sorted(arr, key=sk)
+
+    # ── COVER + SYNOPSIS (spine entry) ────────────────────────────────
+    T("BUILD MECHANICA REPORT")
+    S(f"Story Atom — {name}")
+    M(f"Generated  {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
+    M("US Letter  8.5 x 11 in (612 x 792 pt)  ·  0.75 in margins  ·  ALL nodes + payloads")
+    R()
+    B(f"Job ID     {job_id}")
+    B(f"Status     {st}")
+    B(f"Nodes      {len(nodes)}")
+    B(f"Edges      {len(edges)}")
+    B(f"Source     {graph.get('source_line_count', 'n/a')} lines")
+    N()
+    S("Reading order")
+    B("  1  Synopsis")
+    B("  2  World · Cast · Locations · Props")
+    B("  3  Story → Scenes → Beats → Frames")
+    B("  +  Appendix (package, showcase, usage, edges)")
+    N()
+    S("Graph census")
+    for t, c in sorted(by_type.items()):
+        B(f"  {t:<14} {c:>5}")
+    N()
+
+    # ══════════════════════════════════════════════════════════════════
+    # 1  SYNOPSIS
+    # ══════════════════════════════════════════════════════════════════
+    T("1  SYNOPSIS")
+    R()
+    if synopsis:
+        emit_lines(wrap_text(synopsis))
+    else:
+        B("(no synopsis on story_main; showcase one-liner also empty)")
+    N()
+    if isinstance(showcase, dict) and showcase.get("one_liner"):
+        one = str(showcase.get("one_liner") or "")
+        if one and one.strip() != synopsis.strip():
+            S("Showcase one-liner")
+            emit_lines(wrap_text(one))
+            N()
+    if isinstance(showcase, dict) and showcase.get("title"):
+        M(f"Showcase title  {showcase.get('title')}")
+        M(f"Entry  {showcase.get('recommended_entry') or 'n/a'}")
+        heroes = showcase.get("hero_nodes") or []
+        if isinstance(heroes, list) and heroes:
+            M("Heroes  " + ", ".join(str(h) for h in heroes))
+        N()
+
+    # ══════════════════════════════════════════════════════════════════
+    # 2  WORLD · CAST · LOCATIONS · PROPS
+    # ══════════════════════════════════════════════════════════════════
+    T("2  WORLD · CAST · LOCATIONS · PROPS")
+    R()
+    B("Entity layer — full node payloads before the story cascade.")
+    N()
+
+    # World
+    S(f"World  ({len(typed.get('world') or [])} nodes)")
+    R()
+    for n in sort_nodes(typed.get("world") or [], "key"):
+        emit_node(n, heading=f"World — {n.get('label') or n.get('key')}")
+    for n in sort_nodes(typed.get("principle") or [], "key"):
+        emit_node(n, heading=f"Principle — {n.get('label') or n.get('key')}")
+    if not typed.get("world") and not typed.get("principle"):
+        B("(no world / principles)")
+        N()
+
+    # Cast
+    S(f"Cast  ({len(typed.get('cast') or [])} nodes)")
+    R()
+    for n in sort_nodes(typed.get("cast") or [], "key"):
+        p = _payload(n)
+        emit_node(n, heading=f"Cast — {_ptext(p, 'name') or n.get('label') or n.get('key')}")
+    if not typed.get("cast"):
+        B("(no cast)")
+        N()
+
+    # Locations (before props — matches user order: world cast locations props)
+    S(f"Locations  ({len(typed.get('location') or [])} nodes)")
+    R()
+    for n in sort_nodes(typed.get("location") or [], "key"):
+        p = _payload(n)
+        emit_node(
+            n, heading=f"Location — {_ptext(p, 'name') or n.get('label') or n.get('key')}"
+        )
+    if not typed.get("location"):
+        B("(no locations)")
+        N()
+
+    # Props
+    S(f"Props  ({len(typed.get('prop') or [])} nodes)")
+    R()
+    for n in sort_nodes(typed.get("prop") or [], "key"):
+        p = _payload(n)
+        emit_node(n, heading=f"Prop — {_ptext(p, 'name') or n.get('label') or n.get('key')}")
+    if not typed.get("prop"):
+        B("(no props)")
+        N()
+
+    # ══════════════════════════════════════════════════════════════════
+    # 3  STORY → SCENES → BEATS → FRAMES
+    # ══════════════════════════════════════════════════════════════════
+    T("3  STORY → SCENES → BEATS → FRAMES")
+    R()
+    B("Narrative cascade — story spine, then each scene with nested beats and frames.")
+    B("Frames are mechanical (6 camera presets per beat); all fields included.")
+    N()
+
+    # Story + narratives first
+    S(f"Story  ({len(typed.get('story') or [])} nodes)")
+    R()
+    for n in sort_nodes(typed.get("story") or [], "key"):
+        emit_node(n, heading=f"Story — {n.get('label') or n.get('key')}")
+    for n in sort_nodes(typed.get("narrative") or [], "key"):
+        emit_node(n, heading=f"Narrative — {n.get('label') or n.get('key')}")
+    if not typed.get("story") and not typed.get("narrative"):
+        B("(no story / narratives)")
+        N()
+
+    # Scene → Beat → Frame
+    beats_by_scene: dict[str, list[dict]] = {}
+    for b in typed.get("beat") or []:
+        sid = _ptext(_payload(b), "parent_scene_id") or "_orphan"
+        beats_by_scene.setdefault(sid, []).append(b)
+    frames_by_beat: dict[str, list[dict]] = {}
+    frames_by_scene: dict[str, list[dict]] = {}
+    for f in typed.get("frame") or []:
+        p = _payload(f)
+        bid = _ptext(p, "parent_beat_id") or "_orphan"
+        sid = _ptext(p, "parent_scene_id") or "_orphan"
+        frames_by_beat.setdefault(bid, []).append(f)
+        frames_by_scene.setdefault(sid, []).append(f)
+
+    scenes = sort_nodes(typed.get("scene") or [], "number", "key")
+    seen_beat_keys: set[str] = set()
+    seen_frame_keys: set[str] = set()
+
+    S(
+        f"Scenes → Beats → Frames  "
+        f"({len(scenes)} scenes · "
+        f"{len(typed.get('beat') or [])} beats · "
+        f"{len(typed.get('frame') or [])} frames)"
+    )
+    R()
+    N()
+
+    for scene in scenes:
+        sp = _payload(scene)
+        sid = str(scene.get("key") or "")
+        num = _ptext(sp, "number") or "?"
+        stitle = _ptext(sp, "title") or scene.get("label") or sid
+        scene_beats = sort_nodes(beats_by_scene.get(sid, []), "order", "key")
+        n_frames = len(frames_by_scene.get(sid, []))
+        T(f"SCENE {num}  —  {stitle}")
+        R()
+        M(f"{sid}  ·  {len(scene_beats)} beats  ·  {n_frames} frames")
+        N()
+        emit_node(scene, heading=f"Scene — {stitle}")
+
+        for beat in scene_beats:
+            bkey = str(beat.get("key") or "")
+            seen_beat_keys.add(bkey)
+            order = _ptext(_payload(beat), "order") or "?"
+            emit_node(beat, heading=f"Beat {order}  ·  {bkey}")
+            beat_frames = sort_nodes(
+                frames_by_beat.get(bkey, []), "timeline_order", "grid_cell", "key"
+            )
+            if not beat_frames:
+                M("(no frames on this beat)")
+                N()
+                continue
+            S(f"Frames · beat {order}  ({len(beat_frames)})")
+            R()
+            for fr in beat_frames:
+                seen_frame_keys.add(str(fr.get("key") or ""))
+                fp = _payload(fr)
+                cell = _ptext(fp, "grid_cell") or "?"
+                active = fp.get("active") is True or str(fp.get("active")).lower() == "true"
+                flag = "ACTIVE" if active else "alt"
+                emit_node(
+                    fr,
+                    heading=f"Frame cell {cell} [{flag}]  ·  {fr.get('key')}",
+                )
+
+    if not scenes:
+        B("(no scenes)")
+        N()
+
+    # ══════════════════════════════════════════════════════════════════
+    # APPENDIX — package, meta, orphans, edges, project
+    # ══════════════════════════════════════════════════════════════════
+    T("APPENDIX  PACKAGE · META · EDGES")
+    R()
+    B("Handoff artifacts and graph bookkeeping after the narrative spine.")
+    N()
+
+    S("Package outputs")
+    R()
+    artifacts = [
+        ("graph.json", "Full graph JSON (nodes + edges + stats)"),
+        ("graph_index.json", "Compact index JSON (keys/labels by type)"),
+        ("graph.sqlite", "Queryable nodes / edges tables"),
+        ("graph.pdf", "Graph index PDF"),
+        ("wiki.json", "Structured Build Mechanica wiki"),
+        ("wiki.pdf", "This report — synopsis → entities → story cascade"),
+        ("showcase.json", "Hero entry + outline"),
+        ("usage.json", "Token / agent usage"),
+        ("status.json", "Job phase + embedded showcase/usage"),
+        ("REPORT.md", "Short human summary"),
+        ("job_id.txt", "Pipeline UUID"),
+    ]
+    for fname, role in artifacts:
+        size = ""
+        if out_dir and (out_dir / fname).exists():
+            size = f"  [{(out_dir / fname).stat().st_size:,} bytes]"
+        B(f"  {fname}")
+        M(f"    {role}{size}")
+    N()
+
+    S("Showcase (full)")
+    R()
+    if isinstance(showcase, dict) and showcase:
+        emit_lines(flatten_value(showcase, indent=0))
+    else:
+        B("(no showcase)")
+    N()
+
+    S("Usage report (full)")
+    R()
+    if isinstance(usage, dict) and usage:
+        emit_lines(flatten_value(usage, indent=0))
+    else:
+        B("(no usage report)")
+    N()
+
+    S("Job status")
+    R()
+    if isinstance(status, dict) and status:
+        slim = {k: v for k, v in status.items() if k not in ("showcase", "usage_report")}
+        emit_lines(flatten_value(slim, indent=0))
+    else:
+        B("(no status)")
+    N()
+
+    S("Project node")
+    R()
+    for n in sort_nodes(typed.get("project") or [], "key"):
+        emit_node(n, heading=f"Project — {n.get('label') or n.get('key')}")
+    if not typed.get("project"):
+        B("(no project node)")
+        N()
+
+    orphan_beats = [
+        b for b in (typed.get("beat") or []) if str(b.get("key") or "") not in seen_beat_keys
+    ]
+    orphan_frames = [
+        f for f in (typed.get("frame") or []) if str(f.get("key") or "") not in seen_frame_keys
+    ]
+    if orphan_beats or orphan_frames:
+        S("Orphan beats & frames")
+        R()
+        B("Nodes not linked under the story → scene cascade above.")
+        N()
+        for n in sort_nodes(orphan_beats, "parent_scene_id", "order", "key"):
+            emit_node(n)
+        for n in sort_nodes(orphan_frames, "timeline_order", "key"):
+            emit_node(n)
+
+    S(f"Edge ledger  ({len(edges)} edges)")
+    R()
+    kind_c = Counter(str(e.get("kind") or "?") for e in edges)
+    for k, c in sorted(kind_c.items()):
+        B(f"  {k:<18} {c:>5}")
+    N()
+    for e in sorted(
+        edges,
+        key=lambda e: (
+            str(e.get("kind") or ""),
+            str(e.get("from") or ""),
+            str(e.get("to") or ""),
+        ),
+    ):
+        emit_lines(wrap_text(f"{e.get('from')}  --{e.get('kind')}-->  {e.get('to')}"))
+        meta = e.get("meta")
+        if isinstance(meta, dict) and meta:
+            emit_lines(flatten_value(meta, indent=1, key="meta"))
+    if not edges:
+        B("(no edges)")
+    N()
+
+    known = set(_NODE_TYPE_ORDER)
+    other_types = sorted(t for t in typed if t not in known)
+    if other_types:
+        S("Other node types")
+        R()
+        for t in other_types:
+            for n in sort_nodes(typed[t], "key"):
+                emit_node(n)
+
+    T("END OF REPORT")
+    R()
+    B(f"Rendered {len(nodes)} nodes and {len(edges)} edges into this US Letter PDF.")
+    B("Spine: synopsis → world/cast/locations/props → story → scenes → beats → frames")
+    B("Machine-readable twin: graph.json  ·  structured wiki: wiki.json")
+    B(
+        f"Geometry: MediaBox [0 0 612 792]  margins 54 pt  "
+        f"body {FONT_BODY:g} pt / leading {LEADING_BODY:g}"
+    )
+    return blocks
+
+
+def _layout_pages(blocks: list[tuple[str, str]]) -> list[list[tuple[str, str, float]]]:
+    pages: list[list[tuple[str, str, float]]] = []
+    page: list[tuple[str, str, float]] = []
+    y = BODY_TOP
+
+    def flush() -> None:
+        nonlocal page, y
+        if page:
+            pages.append(page)
+        page = []
+        y = BODY_TOP
+
+    style_metrics = {
+        "title": (FONT_TITLE, LEADING_TITLE, CHARS_TITLE),
+        "sub": (FONT_SUB, LEADING_SUB, CHARS_BODY),
+        "meta": (FONT_META, LEADING_META, CHARS_META),
+        "body": (FONT_BODY, LEADING_BODY, CHARS_BODY),
+    }
+
+    for style, text in blocks:
+        if style == "blank":
+            need = LEADING_BODY * 0.4
+            if y - need < BODY_BOTTOM:
+                flush()
+            y -= need
+            page.append(("blank", "", FONT_BODY))
+            continue
+        if style == "rule":
+            need = 9.0
+            if y - need < BODY_BOTTOM:
+                flush()
+            y -= need
+            page.append(("rule", "", FONT_BODY))
+            continue
+
+        font, lead, width = style_metrics.get(style, style_metrics["body"])
+        lines = wrap_text(text, width)
+        # Prefer new page for section titles when little room remains
+        if style == "title" and y < BODY_TOP - 30 and (y - lead * max(1, len(lines))) < BODY_BOTTOM + 40:
+            flush()
+        if style == "sub" and y < BODY_TOP - 20 and (y - lead * max(1, len(lines))) < BODY_BOTTOM + 28:
+            flush()
+
+        for i, line in enumerate(lines or [""]):
+            use_style = style if i == 0 else ("meta" if style == "meta" else "body")
+            use_font, use_lead, _ = style_metrics.get(use_style, style_metrics["body"])
+            if y - use_lead < BODY_BOTTOM:
+                flush()
+            page.append((use_style, line, use_font))
+            y -= use_lead
+
+    if page:
+        pages.append(page)
+    if not pages:
+        pages.append([("body", "(empty report)", FONT_BODY)])
+    return pages
+
+
+def _pdf_page_stream(
+    items: list[tuple[str, str, float]],
+    doc_title: str,
+    page_no: int,
+    page_count: int,
+) -> str:
+    cmds: list[str] = []
+    # page background
+    cmds.append("0.985 0.986 0.99 rg 0 0 612 792 re f")
+    # header bar
+    cmds.append("0.10 0.14 0.28 rg 0 758 612 34 re f")
+    cmds.append("0.35 0.55 0.92 rg 0 756 612 2 re f")
+    cmds.append("1 1 1 rg")
+    header = _ascii_safe(doc_title)[:CHARS_TITLE]
+    cmds.append("BT")
+    cmds.append(f"/F1 {FONT_SUB:.1f} Tf")
+    cmds.append(f"{MARGIN_L:.1f} 768 Td ({pdf_escape(header)}) Tj")
+    cmds.append("ET")
+
+    y = BODY_TOP
+    for style, text, font in items:
+        if style == "blank":
+            y -= LEADING_BODY * 0.4
+            continue
+        if style == "rule":
+            cmds.append("0.78 0.82 0.90 RG 0.7 w")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} m {PAGE_W - MARGIN_R:.1f} {y:.1f} l S")
+            y -= 9.0
+            continue
+        safe = _ascii_safe(text)
+        if style == "title":
+            # light section band
+            cmds.append("0.93 0.95 0.98 rg")
+            cmds.append(
+                f"{MARGIN_L - 6:.1f} {y - 3:.1f} {CONTENT_W + 12:.1f} {LEADING_TITLE:.1f} re f"
+            )
+            cmds.append("0.08 0.10 0.18 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_TITLE
+        elif style == "sub":
+            cmds.append("0.12 0.20 0.38 rg")
+            cmds.append("BT")
+            cmds.append(f"/F2 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_SUB
+        elif style == "meta":
+            cmds.append("0.40 0.44 0.52 rg")
+            cmds.append("BT")
+            cmds.append(f"/F1 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_META
+        else:
+            cmds.append("0.08 0.10 0.16 rg")
+            cmds.append("BT")
+            cmds.append(f"/F1 {font:.1f} Tf")
+            cmds.append(f"{MARGIN_L:.1f} {y:.1f} Td ({pdf_escape(safe)}) Tj")
+            cmds.append("ET")
+            y -= LEADING_BODY
+        if y < BODY_BOTTOM:
+            break
+
+    # footer rule + text
+    cmds.append("0.80 0.83 0.88 RG 0.6 w")
+    cmds.append(f"{MARGIN_L:.1f} {MARGIN_B - 4:.1f} m {PAGE_W - MARGIN_R:.1f} {MARGIN_B - 4:.1f} l S")
+    cmds.append("0.45 0.48 0.55 rg")
+    cmds.append("BT")
+    cmds.append(f"/F1 {FONT_FOOT:.1f} Tf")
+    footer = f"Build Mechanica  |  full node report  |  US Letter  |  {page_no} / {page_count}"
+    cmds.append(f"{MARGIN_L:.1f} {MARGIN_B - 16:.1f} Td ({pdf_escape(footer)}) Tj")
+    cmds.append("ET")
+    return "\n".join(cmds)
+
+
+def write_pdf_document(path: Path, doc_title: str, blocks: list[tuple[str, str]]) -> None:
+    pages = _layout_pages(blocks)
+    page_count = len(pages)
+    streams = [
+        _pdf_page_stream(items, doc_title, i + 1, page_count) for i, items in enumerate(pages)
+    ]
+
+    objs: list[str] = []
+    font_reg = 3
+    font_bold = 4
+    content_start = 5
+    page_obj_start = content_start + len(streams)
+    kids = " ".join(f"{page_obj_start + i} 0 R" for i in range(len(streams)))
+    objs.append("<< /Type /Catalog /Pages 2 0 R >>")
+    objs.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(streams)} >>")
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objs.append("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>")
+    for stream in streams:
+        data = stream.encode("latin-1", errors="replace")
+        stream_latin = data.decode("latin-1")
+        objs.append(f"<< /Length {len(data)} >>\nstream\n{stream_latin}\nendstream")
+    for i in range(len(streams)):
+        content_ref = content_start + i
+        objs.append(
+            f"<< /Type /Page /Parent 2 0 R "
+            f"/MediaBox [0 0 {PAGE_W:.0f} {PAGE_H:.0f}] "
+            f"/Resources << /Font << /F1 {font_reg} 0 R /F2 {font_bold} 0 R >> >> "
+            f"/Contents {content_ref} 0 R >>"
+        )
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode("latin-1", errors="replace")
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF"
+    ).encode()
+    path.write_bytes(bytes(out))
+
+
+def make_mechanica_pdf(
+    path: Path,
+    name: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    wiki: Any = None,
+    showcase: Any = None,
+    usage: Any = None,
+    out_dir: Path | None = None,
+) -> None:
+    """Write the full single-PDF Build Mechanica report (all nodes + outputs)."""
+    _ = wiki
+    blocks = build_full_report_blocks(
+        name,
+        graph,
+        status=status,
+        showcase=showcase,
+        usage=usage,
+        out_dir=out_dir,
+    )
+    write_pdf_document(path, f"Build Mechanica — {name}"[:70], blocks)
+
+
+def make_graph_index_pdf(
+    path: Path,
+    title: str,
+    graph: dict[str, Any],
+    status: dict[str, Any] | None = None,
+    index: dict[str, Any] | None = None,
+) -> None:
+    """Compact graph index PDF (US Letter) — not the full Mechanica dump."""
+    nodes = list(graph.get("nodes") or [])
+    edges = list(graph.get("edges") or [])
+    by_type = Counter(str(n.get("type") or "?") for n in nodes)
+    job_id = (status or graph).get("job_id", graph.get("job_id", ""))
+    blocks: list[tuple[str, str]] = [
+        ("title", "GRAPH INDEX"),
+        ("sub", title),
+        ("meta", f"job  {job_id}"),
+        ("body", f"nodes={len(nodes)}  edges={len(edges)}"),
+        ("meta", "Companion: graph.json (full) + graph_index.json"),
+        ("rule", ""),
+        ("sub", "Counts by type"),
+    ]
+    for t, c in sorted(by_type.items()):
+        blocks.append(("body", f"  {t}: {c}"))
+
+    if index and isinstance(index.get("nodes_by_type"), dict):
+        nodes_by_type = index["nodes_by_type"]
+    else:
+        nodes_by_type = {}
+        for n in nodes:
+            t = str(n.get("type") or "node").lower()
+            nodes_by_type.setdefault(t, []).append(
+                {
+                    "key": n.get("key"),
+                    "label": n.get("label") or n.get("key"),
+                }
+            )
+
+    order = list(_NODE_TYPE_ORDER) + sorted(k for k in nodes_by_type if k not in _NODE_TYPE_ORDER)
+    for t in order:
+        group = nodes_by_type.get(t) or []
+        if not group:
+            continue
+        blocks.append(("blank", ""))
+        blocks.append(("sub", f"Type: {t} ({len(group)})"))
+        for n in group:
+            key = n.get("key") if isinstance(n, dict) else getattr(n, "key", "")
+            label = n.get("label") if isinstance(n, dict) else ""
+            blocks.append(("body", f"- {key}: {label}"))
+    write_pdf_document(path, f"Graph Index — {title}"[:70], blocks)

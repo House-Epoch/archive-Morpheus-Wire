@@ -1,0 +1,79 @@
+package com.storyatom.ingest
+
+import java.nio.file.Paths
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class IngestionPolicyTest {
+    private val policy = IngestionPolicy(
+        IngestionLimits(
+            maxUploadBytes = 10,
+            maxCombinedSourceChars = 12,
+            maxFileCount = 2,
+        ),
+    )
+
+    @Test
+    fun `untrusted paths become safe basenames under the upload root`() {
+        assertEquals("chapter.txt", policy.validateFilename("../../drafts/chapter.txt"))
+        assertEquals("notes.PDF", policy.validateFilename("C:\\Users\\writer\\notes.PDF"))
+        assertEquals("_CON.md", policy.validateFilename("CON.md"))
+        assertEquals("_CON.backup.md", policy.validateFilename("CON.backup.md"))
+        assertEquals("draft_.txt", policy.validateFilename("draft\u0661.txt"))
+
+        val root = Paths.get("build", "policy-test-uploads")
+        val destination = policy.resolveUploadPath(root, "..\\..\\outside.markdown")
+
+        assertEquals(root.toAbsolutePath().normalize(), destination.parent)
+        assertEquals("outside.markdown", destination.fileName.toString())
+        assertTrue(destination.startsWith(root.toAbsolutePath().normalize()))
+    }
+
+    @Test
+    fun `filenames without a safe basename are rejected`() {
+        val error = assertFailsWith<IngestionPolicyViolation> {
+            policy.validateFilename("../../")
+        }
+
+        assertEquals(IngestionFailure.INVALID_FILENAME, error.failure)
+    }
+
+    @Test
+    fun `only extractor-supported suffixes are accepted case-insensitively`() {
+        listOf("txt", "md", "markdown", "json", "pdf", "docx").forEach { suffix ->
+            assertEquals("source.$suffix", policy.validateFilename("source.$suffix"))
+            assertEquals("source.${suffix.uppercase()}", policy.validateFilename("source.${suffix.uppercase()}"))
+        }
+
+        listOf("source", "source.doc", "source.exe", "source.pdf.exe").forEach { filename ->
+            val error = assertFailsWith<IngestionPolicyViolation> {
+                policy.validateFilename(filename)
+            }
+            assertEquals(IngestionFailure.UNSUPPORTED_FILE_TYPE, error.failure)
+        }
+    }
+
+    @Test
+    fun `limits accept exact boundaries and reject the next unit`() {
+        policy.requireUploadBytes(10)
+        policy.requireCombinedSourceChars(12)
+        policy.requireFileCount(2)
+        assertEquals(11, policy.nextBoundedReadLimit(consumedBytes = 0))
+        assertEquals(1, policy.nextBoundedReadLimit(consumedBytes = 10))
+
+        assertEquals(
+            IngestionFailure.UPLOAD_TOO_LARGE,
+            assertFailsWith<IngestionPolicyViolation> { policy.requireUploadBytes(11) }.failure,
+        )
+        assertEquals(
+            IngestionFailure.SOURCE_TOO_LARGE,
+            assertFailsWith<IngestionPolicyViolation> { policy.requireCombinedSourceChars(13) }.failure,
+        )
+        assertEquals(
+            IngestionFailure.TOO_MANY_FILES,
+            assertFailsWith<IngestionPolicyViolation> { policy.requireFileCount(3) }.failure,
+        )
+    }
+}

@@ -1,0 +1,332 @@
+// CallMesh session host: the runtime's real work path into CallMesh (CM-08, CM-23).
+//
+// Two transports, one behaviour:
+//   - 'sdk': CallMesh's PUBLIC package root in this process (`ExternalCliOperator` over a `CallmeshRouter`), with the
+//            runtime's `morpheus-seat` provider driver registered directly.
+//   - 'cli': CallMesh's own command line (`callmesh conversation open|send|history --json`) in a child process with
+//            an isolated home/state, loading the very same `morpheus-seat` driver through CALLMESH_EXTENSIONS_DIR.
+// Both persist conversations in the same CallMesh session store under `stateDir`, so a conversation opened by one
+// transport can be continued by the other. CallMesh owns the seat's OS process (supervisor, stop contract, tree cleanup).
+//
+// The runtime keeps its own durable turn ledger (`<stateDir>/morpheus-turns.json`) keyed by operationKey: a repeated
+// startTurn returns the first outcome instead of launching again, and reconcile never relaunches an uncertain turn.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { loadCallMeshPublicSdk, verifyPinnedCallMeshVendor } from './callmesh-adapter.mjs';
+import { redactSecretString } from '../observability/trace-and-report.mjs';
+
+export const SEAT_EXTENSION_ROOT = fileURLToPath(new URL('./callmesh-seat', import.meta.url));
+const LOOPBACK_GUARD = fileURLToPath(new URL('./callmesh-loopback-only.cjs', import.meta.url));
+const SEAT_PROVIDER = 'morpheus-seat';
+const TRANSPORTS = Object.freeze(['sdk', 'cli']);
+// The seat is opened with the narrowest access CallMesh will honour for an extension driver (read-only needs a
+// tools-off switch an extension cannot declare), the same on both transports.
+const SEAT_ACCESS_SDK = Object.freeze({ sandboxPolicy: 'workspace-write', confinement: 'folder-only', autoGrantPermissions: false });
+const SEAT_ACCESS_CLI = Object.freeze(['--sandbox', 'workspace-write', '--confinement', 'folder-only', '--auto-grant', 'false']);
+
+function hostError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
+function atomicWriteJson(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmp, file);
+}
+
+/** The comparable part of one turn, identical in shape for both transports. */
+export function normalizeTurn(out) {
+  const result = out?.result ?? {};
+  return {
+    conversationId: out?.conversationId ?? out?.sessionId ?? null,
+    provider: out?.provider ?? result.provider ?? null,
+    turnNumber: out?.turnNumber ?? result.turnNumber ?? null,
+    providerSessionId: out?.providerSessionId ?? result.providerSessionId ?? null,
+    text: typeof result.text === 'string' ? result.text : null,
+    exitCode: result.exitCode ?? null,
+    status: result.status ?? (result.exitCode === 0 ? 'ok' : 'error'),
+  };
+}
+
+function killTree(pid) {
+  if (!pid) return;
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+  } else {
+    try { process.kill(-pid, 'SIGKILL'); } catch { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
+  }
+}
+
+function createSdkTransport({ vendor, stateDir, seat }) {
+  const sdk = loadCallMeshPublicSdk(vendor);
+  const { createSeatDriver } = createRequire(import.meta.url)(path.join(SEAT_EXTENSION_ROOT, SEAT_PROVIDER, 'index.js'));
+  // Every CallMesh state folder is explicit: nothing may fall back to ~/.callmesh.
+  const router = new sdk.CallmeshRouter({
+    extensions: false,
+    hubDir: path.join(stateDir, 'hub'),
+    mediaStagingDir: path.join(stateDir, 'media-staging'),
+  });
+  router.registerProvider(createSeatDriver(sdk, seat), { source: 'direct' });
+  // CallReceiptStore is not a public export; its default folder is <CALLMESH_STATE_DIR>/calls, resolved once at
+  // construction, so the state root is pinned to `stateDir` for exactly that moment.
+  const priorState = process.env.CALLMESH_STATE_DIR;
+  let operator;
+  try {
+    process.env.CALLMESH_STATE_DIR = stateDir;
+    operator = new sdk.ExternalCliOperator(router, new sdk.PersistentSessionStore(path.join(stateDir, 'sessions')));
+  } finally {
+    if (priorState === undefined) delete process.env.CALLMESH_STATE_DIR;
+    else process.env.CALLMESH_STATE_DIR = priorState;
+  }
+  return {
+    name: 'sdk',
+    async open({ cwd }) {
+      const opened = await operator.openSession({ provider: SEAT_PROVIDER, cd: cwd, ...SEAT_ACCESS_SDK });
+      return { conversationId: opened.sessionId, provider: opened.provider, access: opened.access ?? null };
+    },
+    async send({ conversationId, prompt }) {
+      const out = await operator.sendSessionTurn({ sessionId: conversationId, userInput: prompt });
+      return normalizeTurn(out);
+    },
+    async steer({ conversationId, text }) {
+      return operator.steerSession({ sessionId: conversationId, text });
+    },
+    async stop({ conversationId, graceMs }) {
+      const res = await operator.stopSessionTurn(conversationId, { reason: 'cancel', graceMs });
+      const event = res.events?.[0] ?? null;
+      return { stopped: Boolean(res.stopped), exited: Boolean(event?.exited ?? res.stopped), event };
+    },
+    async history({ conversationId }) {
+      const data = operator.getSessionData(conversationId);
+      return { turnCount: data?.turnCount ?? data?.history?.length ?? 0, history: data?.history ?? [] };
+    },
+    isRunning(conversationId) {
+      return router.isSessionTurnRunning(conversationId);
+    },
+  };
+}
+
+function createCliTransport({ vendor, stateDir, seat, execPath = process.execPath, inheritedEnv = process.env }) {
+  const home = path.join(stateDir, 'home');
+  const tmp = path.join(stateDir, 'tmp');
+  for (const dir of [stateDir, home, tmp]) fs.mkdirSync(dir, { recursive: true });
+  const env = {
+    PATH: path.dirname(execPath),
+    HOME: home, USERPROFILE: home,
+    APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'), XDG_CACHE_HOME: path.join(home, 'cache'),
+    TEMP: tmp, TMP: tmp, NODE_ENV: 'production',
+    NODE_PATH: path.join(vendor.vendorDir, 'node_modules'),
+    CALLMESH_STATE_DIR: stateDir, CALLMESH_FORBID_DEFAULT_STATE: '1',
+    CALLMESH_EXTENSIONS_DIR: SEAT_EXTENSION_ROOT,
+    MORPHEUS_CALLMESH_SEAT: JSON.stringify(seat),
+  };
+  for (const key of ['SystemRoot', 'WINDIR']) if (typeof inheritedEnv[key] === 'string') env[key] = inheritedEnv[key];
+  const cliEntry = path.join(vendor.vendorDir, 'dist', 'cli', 'index.js');
+  const running = new Map();
+
+  function runCli(args, { conversationId = null } = {}) {
+    return new Promise((resolve, reject) => {
+      const child = spawn(execPath, ['--require', LOOPBACK_GUARD, cliEntry, ...args], {
+        cwd: stateDir, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+        detached: process.platform !== 'win32',
+      });
+      if (conversationId) running.set(conversationId, child);
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (c) => { stdout += c; });
+      child.stderr.on('data', (c) => { stderr += c; });
+      child.on('error', reject);
+      child.on('close', (code, signal) => {
+        if (conversationId && running.get(conversationId) === child) running.delete(conversationId);
+        if (child.stopRequested) {
+          resolve({ stopped: true, code, signal });
+          return;
+        }
+        if (code !== 0) {
+          reject(hostError('callmesh_cli_failed', redactSecretString(stderr.trim() || `callmesh exited ${code}`)));
+          return;
+        }
+        try {
+          resolve(JSON.parse(stdout));
+        } catch {
+          reject(hostError('callmesh_cli_output_invalid', 'callmesh --json printed no JSON object'));
+        }
+      });
+    });
+  }
+
+  return {
+    name: 'cli',
+    async open({ cwd }) {
+      const out = await runCli(['conversation', 'open', '--provider', SEAT_PROVIDER, ...(cwd ? ['--cd', cwd] : []), ...SEAT_ACCESS_CLI, '--json']);
+      return { conversationId: out.conversationId ?? out.sessionId, provider: out.provider, access: out.access ?? null };
+    },
+    async send({ conversationId, prompt }) {
+      const out = await runCli(['conversation', 'send', '--id', conversationId, '--prompt', prompt, '--json'], { conversationId });
+      if (out?.stopped) throw Object.assign(hostError('cli_aborted', 'CallMesh CLI turn stopped'), { stoppedEvent: { exited: true } });
+      return normalizeTurn(out);
+    },
+    async steer() {
+      // Never silently replayed. The pinned CallMesh CLI cannot write into a running turn: its `conversation` verbs are
+      // open|send|list|history|close (send starts a new turn) and hub/dispatch/call are not session input, and
+      // CallMesh's live input (router.steerSession -> the driver's stdin) reaches only turns running in the router's own
+      // process, while a CLI turn runs inside the `callmesh conversation send` child. Asserted in
+      // tests/callmesh-session-host.test.mjs ('cli: a turn held for direction cannot be steered ...').
+      return { mode: 'unsupported', reason: 'The CallMesh CLI transport runs each turn in a separate process; live steering needs the SDK transport.' };
+    },
+    async stop({ conversationId }) {
+      const child = running.get(conversationId);
+      if (!child) return { stopped: false, exited: false, event: null };
+      child.stopRequested = true;
+      const closed = new Promise((resolve) => child.once('close', resolve));
+      killTree(child.pid);
+      await closed;
+      return { stopped: true, exited: true, event: { reason: 'cancel', exited: true } };
+    },
+    async history({ conversationId }) {
+      const out = await runCli(['conversation', 'history', '--id', conversationId, '--json']);
+      const history = out?.history ?? [];
+      return { turnCount: out?.turnCount ?? history.length, history };
+    },
+    isRunning(conversationId) {
+      return running.has(conversationId);
+    },
+  };
+}
+
+/**
+ * @param {object} options
+ * @param {'sdk'|'cli'} options.transport
+ * @param {string} options.stateDir absolute private folder for CallMesh state and the runtime turn ledger
+ * @param {{executable:string,args:string[]}} options.seat the seat command (see callmesh-seat/morpheus-seat)
+ */
+export function createCallMeshSessionHost({
+  transport = 'sdk',
+  stateDir,
+  seat,
+  vendorDir = undefined,
+  lockPath = undefined,
+  execPath = process.execPath,
+  inheritedEnv = process.env,
+} = {}) {
+  if (!TRANSPORTS.includes(transport)) throw hostError('invalid_callmesh_transport', `Unknown CallMesh transport "${transport}"`);
+  if (typeof stateDir !== 'string' || !path.isAbsolute(stateDir) || path.resolve(stateDir) === path.parse(stateDir).root) {
+    throw hostError('invalid_callmesh_state_dir', 'An explicit absolute non-root CallMesh state directory is required');
+  }
+  if (!seat || typeof seat.executable !== 'string' || !Array.isArray(seat.args)) {
+    throw hostError('invalid_callmesh_seat', 'A seat command {executable, args[]} is required');
+  }
+  const root = path.resolve(stateDir);
+  fs.mkdirSync(root, { recursive: true });
+  const vendor = verifyPinnedCallMeshVendor({ ...(vendorDir ? { vendorDir } : {}), ...(lockPath ? { lockPath } : {}) });
+  const impl = transport === 'sdk'
+    ? createSdkTransport({ vendor, stateDir: root, seat })
+    : createCliTransport({ vendor, stateDir: root, seat, execPath, inheritedEnv });
+  const ledgerPath = path.join(root, 'morpheus-turns.json');
+
+  function readLedger() {
+    if (!fs.existsSync(ledgerPath)) return { schema: 1, operations: {} };
+    return JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+  }
+  // Operation keys are namespaced by conversation (and a conversation is bound to one project and owner), so a key
+  // can never reach another conversation's turn.
+  const opKey = (conversationId, operationKey) => `${conversationId}|${operationKey}`;
+  function readOperation(conversationId, operationKey) {
+    const op = readLedger().operations[opKey(conversationId, operationKey)] ?? null;
+    return op && op.conversationId === conversationId ? op : null;
+  }
+  function writeOperation(op) {
+    const ledger = readLedger();
+    ledger.operations[opKey(op.conversationId, op.operationKey)] = op;
+    atomicWriteJson(ledgerPath, ledger);
+    return op;
+  }
+
+  return {
+    transport,
+    vendor: { revision: vendor.sourceRevision, artifactSha256: vendor.artifactSha256 },
+
+    async openSession({ cwd = root, owner = null } = {}) {
+      const opened = await impl.open({ cwd });
+      if (owner) {
+        // Who launched the conversation; every later operation on it must come from the same project and owner.
+        const ledger = readLedger();
+        ledger.conversations = { ...(ledger.conversations ?? {}), [opened.conversationId]: { projectId: owner.projectId, ownerAuthId: owner.ownerAuthId } };
+        atomicWriteJson(ledgerPath, ledger);
+      }
+      return opened;
+    },
+
+    ownerOf(conversationId) {
+      return readLedger().conversations?.[conversationId] ?? null;
+    },
+
+    async startTurn({ conversationId, operationKey, prompt }) {
+      if (!conversationId || !operationKey) throw hostError('invalid_turn_request', 'conversationId and operationKey are required');
+      const prior = readOperation(conversationId, operationKey);
+      if (prior) {
+        if (prior.promptSha256 !== sha256(prompt)) {
+          return { status: 'conflict', operationKey, deduplicated: false, code: 'operation_key_reused_with_different_turn' };
+        }
+        return { ...prior, deduplicated: true, duplicateLaunchPrevented: true };
+      }
+      const op = writeOperation({
+        operationKey, conversationId, transport, status: 'in_flight', promptSha256: sha256(prompt),
+        startedAt: new Date().toISOString(), completedAt: null, turn: null, error: null,
+      });
+      try {
+        const turn = await impl.send({ conversationId, prompt });
+        return { ...writeOperation({ ...op, status: turn.status === 'ok' ? 'completed' : 'failed', turn, completedAt: new Date().toISOString() }), deduplicated: false };
+      } catch (err) {
+        const stopped = err?.code === 'cli_aborted' || err?.name === 'StopRequested' || /stop|abort|cancel/i.test(String(err?.message ?? ''));
+        return {
+          ...writeOperation({ ...op, status: stopped ? 'stopped' : 'dispatch_uncertain', completedAt: new Date().toISOString(), error: redactSecretString(err?.message ?? 'turn failed') }),
+          deduplicated: false,
+          reconcileRequired: !stopped,
+        };
+      }
+    },
+
+    async steer({ conversationId, text }) {
+      return impl.steer({ conversationId, text: String(text ?? '') });
+    },
+
+    async requestStop({ conversationId, graceMs = 500 }) {
+      const running = impl.isRunning(conversationId);
+      if (!running) return { acknowledged: true, stopped: false, exited: false, outcome: 'idle' };
+      const res = await impl.stop({ conversationId, graceMs });
+      return { acknowledged: true, stopped: res.stopped, exited: res.exited, outcome: res.stopped ? 'stopped' : 'unreported' };
+    },
+
+    async reconcile({ conversationId, operationKey }) {
+      if (!conversationId) throw hostError('invalid_turn_request', 'conversationId is required');
+      const op = readOperation(conversationId, operationKey);
+      if (!op) return { found: false, operationKey, relaunched: false };
+      if (op.status !== 'in_flight' && op.status !== 'dispatch_uncertain') {
+        return { found: true, operationKey, status: op.status, relaunched: false, turn: op.turn };
+      }
+      // Ask CallMesh what it actually holds; never send again to find out.
+      const observed = await impl.history({ conversationId });
+      const landed = observed.history.find((h) => sha256(h.userInput ?? '') === op.promptSha256 && (h.result?.status ?? 'ok') === 'ok');
+      const next = landed
+        ? writeOperation({ ...op, status: 'completed', reconciledAt: new Date().toISOString(),
+          turn: normalizeTurn({ conversationId: op.conversationId, turnNumber: landed.turnNumber, result: landed.result }) })
+        : writeOperation({ ...op, status: 'dispatch_uncertain', reconciledAt: new Date().toISOString() });
+      return { found: true, operationKey, status: next.status, relaunched: false, turn: next.turn, observedTurnCount: observed.turnCount };
+    },
+
+    history({ conversationId }) {
+      return impl.history({ conversationId });
+    },
+  };
+}
+
+function sha256(text) {
+  return crypto.createHash('sha256').update(String(text ?? '')).digest('hex');
+}

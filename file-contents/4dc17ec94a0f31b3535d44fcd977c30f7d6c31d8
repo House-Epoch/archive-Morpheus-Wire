@@ -1,0 +1,110 @@
+/**
+ * TimePoint helpers for `tp_0001..tp_NNNN` with fluid, mutable `duration_seconds`
+ * and Dual Time Anchors (plan T-02):
+ *   - duration source: `model_estimate` (Opus context) | `measured_audio`
+ *   - audio anchor:    `supplied_audio` | Generate Audio First (`audio_first_tts` on the wire)
+ */
+import {
+  TIME_ANCHOR_MODES,
+  DURATION_SOURCES,
+  AUDIO_ANCHOR_MODES,
+  AUDIO_ANCHORED_DURATION_SOURCE_SET,
+  OPUS_ANCHORED_DURATION_SOURCE_SET,
+} from './namespaces.mjs';
+import { validateContiguousHalfOpenIntervals } from '../validators/structural.mjs';
+
+export { TIME_ANCHOR_MODES, DURATION_SOURCES, AUDIO_ANCHOR_MODES };
+
+/** UI / plan vocabulary -> wire `timeAnchorMode`. */
+export const TIME_ANCHOR_MODE_ALIASES = Object.freeze({
+  generate_audio_first: 'audio_first_tts',
+  model_estimate: 'opus_context',
+  context_estimated: 'opus_context',
+  measured_audio_supplied: 'supplied_audio',
+});
+
+export const TP_ID_RE = /^tp_(\d{4,})$/;
+
+/**
+ * @param {string} mode
+ * @returns {'opus_context' | 'audio_first_tts' | 'supplied_audio'}
+ */
+export function normalizeTimeAnchorMode(mode) {
+  if (TIME_ANCHOR_MODES.includes(mode)) return mode;
+  if (Object.hasOwn(TIME_ANCHOR_MODE_ALIASES, mode)) return TIME_ANCHOR_MODE_ALIASES[mode];
+  throw new RangeError(`Unknown time anchor mode "${mode}"; expected ${TIME_ANCHOR_MODES.join(' | ')} or generate_audio_first`);
+}
+
+function validDuration(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0;
+}
+
+/**
+ * Checks an ordered TimePoint list: ids `tp_` + at least 4 zero-padded digits,
+ * contiguous from tp_0001, `ordinal` equal to the id number, and finite positive durations.
+ * @param {Array<{ tp_id: string, ordinal: number, duration_seconds: number }>} timePoints
+ */
+export function validateTimePointSequence(timePoints) {
+  const errors = [];
+  (timePoints || []).forEach((tp, i) => {
+    const expected = i + 1;
+    const m = TP_ID_RE.exec(String(tp?.tp_id));
+    if (!m) {
+      errors.push({ code: 'tp_id_format', index: i, detail: `tp_id "${tp?.tp_id}" must match tp_NNNN (>= 4 zero-padded digits)` });
+      return;
+    }
+    const n = Number(m[1]);
+    if (n !== expected) {
+      errors.push({ code: 'tp_sequence_gap', index: i, detail: `Expected tp_${String(expected).padStart(4, '0')}, got ${tp.tp_id}` });
+    } else if (tp.ordinal !== n) {
+      errors.push({ code: 'tp_ordinal_mismatch', index: i, detail: `${tp.tp_id} has ordinal ${tp.ordinal}` });
+    }
+    if (!validDuration(tp.duration_seconds)) {
+      errors.push({ code: 'invalid_duration', index: i, detail: `${tp.tp_id} duration_seconds must be a finite number > 0` });
+    }
+  });
+  return { valid: errors.length === 0, errors };
+}
+
+/**
+ * Maps the current (mutable) durations onto contiguous half-open `[start, end)` intervals.
+ * @param {Array<{ tp_id: string, duration_seconds: number }>} timePoints
+ */
+export function deriveTimePointIntervals(timePoints) {
+  let cursor = 0;
+  const out = timePoints.map((tp) => {
+    const start = cursor;
+    cursor = Number((cursor + tp.duration_seconds).toFixed(9));
+    return { tp_id: tp.tp_id, start, end: cursor };
+  });
+  const check = validateContiguousHalfOpenIntervals(out, cursor);
+  if (!check.valid) {
+    throw new RangeError(`TimePoint intervals are not contiguous: ${check.errors.map((e) => e.code).join(', ')}`);
+  }
+  return out;
+}
+
+/**
+ * Returns a new TimePoint with an edited `duration_seconds` (identity `tp_id` unchanged).
+ * Audio-anchored TimePoints keep the measured duration: only a re-measure
+ * (`measured_audio`/`media_observed`) or an explicit `workspace_override` may change it.
+ * @param {Record<string, unknown>} tp
+ * @param {number} seconds
+ * @param {string} source one of DURATION_SOURCES
+ */
+export function applyDurationEdit(tp, seconds, source) {
+  if (!validDuration(seconds)) {
+    throw new RangeError(`duration_seconds must be a finite number > 0, got ${seconds}`);
+  }
+  if (!DURATION_SOURCES.includes(source)) {
+    throw new RangeError(`Unknown duration_source "${source}"`);
+  }
+  const audio = AUDIO_ANCHOR_MODES.includes(tp.timeAnchorMode);
+  if (audio && !AUDIO_ANCHORED_DURATION_SOURCE_SET.includes(source)) {
+    throw new RangeError(`audio_anchor_locks_duration: ${tp.tp_id} is anchored to audio; "${source}" cannot change a measured duration`);
+  }
+  if (!audio && !OPUS_ANCHORED_DURATION_SOURCE_SET.includes(source)) {
+    throw new RangeError(`${tp.tp_id} has no audio anchor; measured_audio requires supplied_audio or Generate Audio First`);
+  }
+  return { ...structuredClone(tp), duration_seconds: seconds, duration_source: source };
+}

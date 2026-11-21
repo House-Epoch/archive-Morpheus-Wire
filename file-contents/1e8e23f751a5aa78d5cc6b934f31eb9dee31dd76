@@ -1,0 +1,137 @@
+package com.storyatom.ingest
+
+import java.nio.file.Path
+
+data class IngestionLimits(
+    val maxUploadBytes: Long,
+    val maxCombinedSourceChars: Int,
+    val maxFileCount: Int,
+) {
+    init {
+        require(maxUploadBytes in 1 until Int.MAX_VALUE.toLong()) {
+            "maxUploadBytes must be between 1 and ${Int.MAX_VALUE - 1}"
+        }
+        require(maxCombinedSourceChars > 0) { "maxCombinedSourceChars must be positive" }
+        require(maxFileCount > 0) { "maxFileCount must be positive" }
+    }
+}
+
+enum class IngestionFailure(val code: String) {
+    INVALID_FILENAME("invalid_filename"),
+    UNSUPPORTED_FILE_TYPE("unsupported_file_type"),
+    TOO_MANY_FILES("too_many_files"),
+    UPLOAD_TOO_LARGE("upload_too_large"),
+    SOURCE_TOO_LARGE("source_too_large"),
+}
+
+class IngestionPolicyViolation(
+    val failure: IngestionFailure,
+    message: String,
+) : IllegalArgumentException(message)
+
+class IngestionPolicy(val limits: IngestionLimits) {
+    val supportedSuffixes: Set<String> = SUPPORTED_SUFFIXES
+
+    /** Reduce an untrusted browser filename to one portable basename. */
+    fun sanitizeOriginalFilename(original: String?): String {
+        val basename = original.orEmpty()
+            .replace('\\', '/')
+            .substringAfterLast('/')
+            .trim()
+        if (basename.isEmpty()) reject(IngestionFailure.INVALID_FILENAME, "Uploaded file must have a filename")
+
+        val cleaned = buildString(basename.length) {
+            for (char in basename) {
+                append(
+                    when {
+                        char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' -> char
+                        char == '.' || char == '-' || char == '_' -> char
+                        else -> '_'
+                    },
+                )
+            }
+        }
+            .replace(repeatedUnderscores, "_")
+            .trimStart('.')
+            .take(MAX_FILENAME_CHARS)
+        if (cleaned.isBlank() || cleaned == "." || cleaned == "..") {
+            reject(IngestionFailure.INVALID_FILENAME, "Uploaded filename has no safe basename")
+        }
+
+        val stem = cleaned.substringBefore('.').uppercase()
+        return if (stem in WINDOWS_RESERVED_NAMES) "_$cleaned" else cleaned
+    }
+
+    /** Sanitize the name and require one of the extractor-supported suffixes. */
+    fun validateFilename(original: String?): String {
+        val safe = sanitizeOriginalFilename(original)
+        val suffix = safe.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+        if (suffix !in supportedSuffixes) {
+            reject(
+                IngestionFailure.UNSUPPORTED_FILE_TYPE,
+                "Unsupported file '$safe'; allowed suffixes: ${supportedSuffixes.sorted().joinToString()}",
+            )
+        }
+        return safe
+    }
+
+    /** Resolve through a normalized root after validation, never through the supplied path. */
+    fun resolveUploadPath(root: Path, original: String?): Path {
+        val safe = validateFilename(original)
+        val normalizedRoot = root.toAbsolutePath().normalize()
+        val destination = normalizedRoot.resolve(safe).normalize()
+        if (destination.parent != normalizedRoot || !destination.startsWith(normalizedRoot)) {
+            reject(IngestionFailure.INVALID_FILENAME, "Uploaded filename escapes its destination")
+        }
+        return destination
+    }
+
+    fun requireFileCount(count: Int) {
+        if (count > limits.maxFileCount) {
+            reject(
+                IngestionFailure.TOO_MANY_FILES,
+                "Too many uploaded files: $count; maximum is ${limits.maxFileCount}",
+            )
+        }
+    }
+
+    fun requireUploadBytes(totalBytes: Long) {
+        if (totalBytes > limits.maxUploadBytes) {
+            reject(
+                IngestionFailure.UPLOAD_TOO_LARGE,
+                "Uploaded content exceeds ${limits.maxUploadBytes} bytes",
+            )
+        }
+    }
+
+    fun requireCombinedSourceChars(totalChars: Long) {
+        if (totalChars > limits.maxCombinedSourceChars.toLong()) {
+            reject(
+                IngestionFailure.SOURCE_TOO_LARGE,
+                "Combined source exceeds ${limits.maxCombinedSourceChars} characters",
+            )
+        }
+    }
+
+    /** One extra byte lets callers prove an upload crossed the boundary without reading the rest. */
+    fun nextBoundedReadLimit(consumedBytes: Long): Long {
+        requireUploadBytes(consumedBytes)
+        return limits.maxUploadBytes - consumedBytes + 1L
+    }
+
+    private fun reject(failure: IngestionFailure, detail: String): Nothing =
+        throw IngestionPolicyViolation(failure, detail)
+
+    companion object {
+        private const val MAX_FILENAME_CHARS = 180
+        private val repeatedUnderscores = Regex("_+")
+        private val SUPPORTED_SUFFIXES = setOf("txt", "md", "markdown", "json", "pdf", "docx")
+        private val WINDOWS_RESERVED_NAMES = buildSet {
+            addAll(listOf("CON", "PRN", "AUX", "NUL"))
+            (1..9).forEach { number ->
+                add("COM$number")
+                add("LPT$number")
+            }
+        }
+    }
+}

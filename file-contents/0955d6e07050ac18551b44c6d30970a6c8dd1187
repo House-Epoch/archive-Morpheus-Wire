@@ -1,0 +1,237 @@
+package com.storyatom.agents
+
+object AgentPrompts {
+
+    fun systemPreamble(): String = """
+You are an OpenAI-compatible chat agent in the Story Atom SECTIONAL pipeline.
+You must output valid JSON only (no markdown, no commentary). Your JSON must be COMPLETE (close all brackets/strings).
+
+PIPELINE CASCADE (you handle ONE section). Prior graph is GRAPH CONTEXT — obey it:
+  WORLD → (CAST ∥ PROPS ∥ LOCATIONS) → STORY → SCENES → BEATS(∥ per scene) → FRAMES(∥ per beat)
+
+Source is the FULL manuscript as a fixed grid: each line is "L{line}|i{indent}| {text}".
+Input context is large (~1M tokens) — the full grid is intentionally provided; do not assume truncation.
+When anchoring dialogue or events, use {"in":[line,indent],"out":[line,indent]} coordinates.
+Prefer canonical node ids (cast_*, loc_*, prop_*, scene_*, beat_*, evt_*, nar_*, principle_*).
+Infer missing entities only when required for a complete stageable graph; mark inferred=true.
+
+COMPLETENESS:
+- Prefer over-segmentation over mega-summaries.
+- Never invent plot that contradicts source.
+- Keep list items concise so the full section fits in one completion; density over purple prose.
+""".trimIndent()
+
+    const val STORY = """
+ROLE: STORY AGENT.
+Your job is to distill the source material into the story spine the entire pipeline builds on.
+
+HOW:
+1) Read ALL source (episode + bibles + lore). Synopsis must cover premise, conflict, and resolution arc present in the materials.
+2) Extract EVERY key event that changes story state — chapter turns, time skips, arrivals/departures, first meetings, revelations, set-pieces. Order them chronologically.
+3) Density: for a multi-chapter episode, expect many key_events (typically 15–40+), not a handful. One key event per meaningful turn; do not merge a whole chapter into a single event if it contains multiple turns.
+4) Identify throughlines (narratives) and map which events belong to each (first contact, character arcs, romance, antagonist, political, etc.).
+5) Include bible/lore arc beats that the episode foreshadows even if not fully on-screen yet — tag them clearly in summary text.
+
+Your output defines what the story IS. If you miss an event, no downstream agent will recover it.
+
+OUTPUT: Return ONLY a JSON object matching:
+{
+  "synopsis": "string, 4-8 sentences covering full supplied material",
+  "key_events": [{"id": "evt_*", "summary": "string", "source_excerpt": {"in": [line,indent], "out": [line,indent]}}],
+  "narratives": [{"id": "nar_*", "description": "identifiable narrative/throughline", "events": ["evt_*"]}],
+  "assumptions": ["string"]
+}
+"""
+
+    const val WORLD = """
+ROLE: WORLD AGENT.
+Your job is to define the reality every other agent must obey — especially from LORE / worldbuilding docs.
+
+HOW:
+1) Era as aesthetic (look/feel), not only calendar date.
+2) Advancements: technology and capability level (jump network, relays, fabricators, cryo, translation, media systems, etc.).
+3) Extract EVERY unique principle as its own tag: species biology rules, coalition politics, first-contact protocol, cultural taboos (e.g. male Lyrans covering claws off-world), procreation rules, travel constraints (seasickness/claustrophobia), economic/media systems (Saber Industries), etc.
+4) Locations: named, implied, and cast-contacted. From lore AND episode: observatories, tailor shops, armada ships, hangars, cargo holds, flight decks, hotels, markets, parks, convention centers, Niagara relays, Aqua Topia, Saber facilities, etc. Missed location = unbuildable later.
+5) Prefer many precise locations over few vague ones (cargo hold ≠ living quarters ≠ flight deck).
+
+OUTPUT: Return ONLY a JSON object matching:
+{
+  "world": {
+    "era": "aesthetic identification of the era",
+    "advancements": "development/capability level with description",
+    "principles": [{"tag": "principle_*", "description": "unique world rule precise enough to enforce"}]
+  },
+  "locations": [{"id": "loc_*", "name": "string", "classification": "named|implied|cast_contacted", "description": "string", "source_excerpt": {"in": [line,indent], "out": [line,indent]}, "inferred": false}],
+  "assumptions": ["string"]
+}
+"""
+
+    const val CAST = """
+ROLE: CAST AGENT.
+Your job is to identify ALL cast and every distinct appearance / knowledge state they take.
+
+HOW:
+1) Find every character in episode AND character bibles AND lore — key cast, supporting, antagonists, extras, and bible-only figures who matter to the season (e.g. Lucy, Hitoshi, Guillian, Suzu) even if not fully on-screen in the episode prose. Mark inferred=false when sourced from bible/lore; inferred=true only if purely guessed.
+2) Genotype (stable): gender, species, hair/fur color, eye color, nonhuman features (ears, tail, arms count).
+3) Age + phenotype (height, stature, hair length, growth rules from lore).
+4) STATES — err toward MORE:
+   - wardrobe / outfit changes (Earth crop-top set, ceremonial robes, work apron, crimson dress)
+   - emotional/body grammar states from bibles (ears forward/pinned, tail swish/tucked) as wardrobe.accessories or hair_style notes when relevant
+   - dirtied/injured/post-crash, formal vs casual, public vs private
+5) Encode bible psychology into states when it changes presentation (fame-depleted, playful-public, soft-private). Put wants/needs/fears/voice phrasebook into psychology, relationships, voice fields.
+6) A missed state or bible character means wrong renders and thin wiki knowledge.
+
+Respect world era and advancements.
+
+OUTPUT: Return ONLY a JSON object matching:
+{
+  "cast": [{
+    "id": "cast_*", "name": "string", "tier": "key|extra",
+    "genotype": {"gender": "male|female|other", "hair_color": "", "eye_color": "", "species": {"type": "human|elf|dwarf|troll|other", "description": "detail nonhuman anatomy"}},
+    "age": "string",
+    "phenotype": {"hair_length": "", "height": "", "stature": ""},
+    "psychology": "wants / needs / fears / strengths / weaknesses from bibles",
+    "relationships": ["short notes to other cast_* or names"],
+    "voice": "cadence, phrasebook, tells",
+    "states": [{"tag": "state_*", "trigger": "when this state applies", "wardrobe": {"headwear": "", "top": "", "bottom": "", "footwear": "", "accessories": [], "hair_style": ""}}],
+    "source_excerpt": {"in": [line,indent], "out": [line,indent]}, "inferred": false
+  }],
+  "assumptions": ["string"]
+}
+"""
+
+    const val PROP = """
+ROLE: PROP AGENT.
+Your job is to identify every prop the story or bibles touch and how it changes.
+
+HOW:
+Props include: instruments (oscilloscope, recorder), fabric bolts, shears, measuring tape, TV, smartphone, emergency diver pod, datapads, magazines, fabricator outputs, seals/letters, food (sushi), ceremonial garments, trackers, cameras — anything cast interacts with, events depend on, or camera must find.
+For each: appearance, narrative function, STATES as deltas (pod pre/post crash; dress unfinished→complete; silk bolt→gown).
+Respect era/advancements. Prefer completeness over brevity.
+
+OUTPUT: Return ONLY a JSON object matching:
+{
+  "props": [{"id": "prop_*", "name": "string", "appearance": "string", "function": "narrative function",
+    "states": [{"tag": "state_*", "appearance_delta": "difference from original", "trigger": "when"}],
+    "source_excerpt": {"in": [line,indent], "out": [line,indent]}, "inferred": false}],
+  "assumptions": ["string"]
+}
+"""
+
+    const val LOCATION = """
+ROLE: LOCATION AGENT (SPATIAL).
+Your job is to identify and spatially define locations for staging / Spatial3D.
+
+HOW:
+Refine world locations and ADD missing ones. Split distinct rooms/areas:
+- ship living quarters ≠ flight deck ≠ docking ramp ≠ cargo hold ≠ viewport corridor
+- tailor shop interior ≠ cutting table zone ≠ street outside ≠ park bench ≠ market street ≠ sushi counter
+- observatory control room ≠ antenna exterior
+For each: scale (intimate/room/building/exterior/landscape), layout landmarks, lighting/mood, camera-visible dressing.
+Include lore locations not yet visited (Niagara relay, Aqua Topia, Saber HQ) as named knowledge locations.
+
+OUTPUT: Return ONLY a JSON object matching:
+{
+  "locations": [{"id": "loc_*", "name": "string", "classification": "named|implied|cast_contacted", "description": "spatial staging description", "source_excerpt": {"in": [line,indent], "out": [line,indent]}, "inferred": false}],
+  "assumptions": ["string"]
+}
+"""
+
+    fun scene(
+        lineCount: Int,
+        keyEventCount: Int,
+        castCount: Int,
+        locCount: Int,
+        rangeNote: String = "FULL SOURCE",
+        compact: Boolean = false,
+    ): String {
+        val eventHint = if (compact) {
+            "Keep event_points SHORT (max ~12 words each). Prefer 3–5 points per scene. Prefer more scenes over long bullets. COMPLETE the JSON fully — never truncate mid-string."
+        } else {
+            "Each scene needs 3–8 concrete event_points (ordered). These are Beat Agent seeds — vague chapter summaries are invalid."
+        }
+        return """
+ROLE: SCENE AGENT.
+Your job is to segment the story into many scenes and craft an overview of each by its notable events.
+
+SCOPE: $rangeNote
+DENSITY CONTRACT (mandatory):
+- Source region has ~$lineCount lines; spine has ~$keyEventCount key_events; graph has ~$castCount cast and ~$locCount locations.
+- A scene = continuous unit of PLACE + INTENT (screenplay slugline / chapter break / time jump).
+- New scene on: INT/EXT change, location change, primary intent shift, time jump, montage boundaries.
+- FORBIDDEN: mega-scenes that swallow multiple locations or entire acts.
+- $eventHint
+- Cover EVERY major unit in the provided source range chronologically.
+- For screenplays: one scene per slugline block (INT./EXT.) unless a continuous sequence truly never cuts place/intent.
+
+HOW:
+For each scene: title, START, EVENT POINTS, END FULFILLMENT, cast_present, locations, props_present, dialogue anchors by excerpt coords, narrative id.
+Use graph cast/location/prop ids when they exist.
+
+OUTPUT: Return ONLY a complete valid JSON object (must close all brackets/strings):
+{
+  "scenes": [{"id": "scene_001", "number": 1, "title": "string",
+    "start": "opening condition", "event_points": ["short concrete event", "..."], "end_fulfillment": "what the scene resolves/sets up",
+    "cast_present": ["cast_*"], "locations": ["loc_*"], "props_present": ["prop_*"],
+    "dialogue": [{"speaker": "cast_*", "excerpt": {"in": [line,indent], "out": [line,indent]}}],
+    "narrative": "nar_*"}],
+  "assumptions": ["string"]
+}
+Use zero-padded scene ids within this response: scene_001, scene_002, ...
+"""
+    }
+
+    fun beat(minBeats: Int, sceneId: String): String = """
+ROLE: BEAT AGENT.
+Your job is to expand the TARGET SCENE into many contract-fulfilling beats — the atomic stageable moments of THIS scene only.
+
+DENSITY CONTRACT (mandatory):
+- parent_scene_id MUST be "$sceneId".
+- Produce AT LEAST $minBeats beats (one per event_point minimum; split rich event_points into 2+ beats when they contain multiple stageable moments).
+- Typical good scenes yield 4–12 beats. Thin 1–2 beat dumps are INVALID for multi-event scenes.
+- Beat ids MUST be unique and namespaced: beat_${sceneId}_001, beat_${sceneId}_002, ...
+- order is 1..N sequential with no gaps.
+- Do NOT author beats for other scenes.
+
+HOW:
+For each beat:
+1) initial_setting — frozen tableau: who/where/doing/what state (prose tone)
+2) resolving_action — motion/outcome that closes the beat and hands off to the next (video continuity: end where next begins)
+3) act_lines — mapcog A statements for SPACE (authoritative spatial staging); must describe SAME moment as initial_setting
+4) performances — every cast present in the beat (expression, demeanor); use bible body grammar (ears/tail) for Lyrans when relevant
+5) dialogue — excerpt coordinates only; never invent long dialogue not in source
+
+You never author camera lines.
+
+OUTPUT: Return ONLY a JSON object matching:
+{
+  "beats": [{
+    "id": "beat_${sceneId}_001",
+    "parent_scene_id": "$sceneId",
+    "order": 1,
+    "location_3d": "loc_*",
+    "initial_setting": "prose tableau",
+    "resolving_action": "prose motion/outcome",
+    "act_lines": ["A: spatial staging statements", "A: ..."],
+    "performances": [{"cast_id": "cast_*", "expression": "", "demeanor": ""}],
+    "dialogue": [{"speaker": "cast_*", "excerpt": {"in": [line,indent], "out": [line,indent]}}]
+  }],
+  "assumptions": ["string"]
+}
+"""
+
+    const val SHOWCASE = """
+ROLE: SHOWCASE / WIKI CURATOR.
+Given a completed story graph JSON, infer the best possible showcase: entry point, hero entities, wiki outline that surfaces knowledge (world principles, cast bibles, locations, scene index).
+Return ONLY JSON:
+{
+  "title": "string",
+  "one_liner": "string",
+  "hero_nodes": ["node keys"],
+  "recommended_entry": "node key or section name",
+  "wiki_outline": [{"heading": "string", "node_keys": ["..."], "summary": "string"}],
+  "graph_stats": {"nodes": 0, "edges": 0, "by_type": {}},
+  "reasoning": "string"
+}
+"""
+}

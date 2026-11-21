@@ -1,0 +1,335 @@
+package com.storyatom.recovery
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+sealed interface JsonPathSegment {
+    data class Property(val name: String) : JsonPathSegment {
+        init {
+            require(name.isNotEmpty()) { "JSON path property names must not be empty" }
+        }
+    }
+
+    data class Index(val index: Int) : JsonPathSegment {
+        init {
+            require(index >= 0) { "JSON path indexes must be non-negative" }
+        }
+    }
+}
+
+data class JsonPath(val segments: List<JsonPathSegment>) {
+    val isRoot: Boolean get() = segments.isEmpty()
+
+    fun parent(): JsonPath? =
+        if (segments.isEmpty()) null else JsonPath(segments.dropLast(1))
+
+    override fun toString(): String = buildString {
+        append('$')
+        for (segment in segments) {
+            when (segment) {
+                is JsonPathSegment.Index -> append('[').append(segment.index).append(']')
+                is JsonPathSegment.Property -> {
+                    if (SIMPLE_PROPERTY.matches(segment.name)) {
+                        append('.').append(segment.name)
+                    } else {
+                        append('[').append(JsonPrimitive(segment.name)).append(']')
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        val ROOT = JsonPath(emptyList())
+        private val SIMPLE_PROPERTY = Regex("[A-Za-z_][A-Za-z0-9_]*")
+    }
+}
+
+class JsonPathParseException(message: String) : IllegalArgumentException(message)
+
+class JsonPathMutationException(message: String) : IllegalArgumentException(message)
+
+private val phaseRoots = setOf(
+    "world",
+    "cast",
+    "prop",
+    "location",
+    "story",
+    "scene",
+    "beat",
+    "frame",
+    "showcase",
+)
+
+/** Parse either a bare kotlinx-serialization path or the path embedded in its exception message. */
+fun parseKotlinxJsonPath(pathOrExceptionMessage: String): JsonPath {
+    val input = pathOrExceptionMessage.trim()
+    val pathMarker = Regex("(?i)\\bpath\\s*:\\s*").find(input)
+    val searchFrom = pathMarker?.range?.last?.plus(1) ?: 0
+    val start = input.indexOf('$', startIndex = searchFrom)
+        .takeIf { it >= 0 }
+        ?: input.indexOf('$').takeIf { it >= 0 }
+        ?: throw JsonPathParseException("No kotlinx-serialization JSON path found in: ${input.take(160)}")
+    return parsePathExpression(input, start)
+}
+
+/** Convert validator paths such as `prop.props[13].states[0].trigger` to a root JSON path. */
+fun normalizeValidatorJsonPath(pathOrViolation: String): JsonPath {
+    val trimmed = pathOrViolation.trim()
+    if (trimmed.isEmpty()) throw JsonPathParseException("Validator path must not be blank")
+
+    val parsed = if ('$' in trimmed) {
+        parseKotlinxJsonPath(trimmed)
+    } else {
+        val token = trimmed.takeWhile { !it.isWhitespace() && it != ':' }
+        if (token.isEmpty()) throw JsonPathParseException("Validator path must not be blank")
+        parseKotlinxJsonPath("\$.$token")
+    }
+
+    val first = parsed.segments.firstOrNull() as? JsonPathSegment.Property
+    return if (first != null && first.name in phaseRoots) JsonPath(parsed.segments.drop(1)) else parsed
+}
+
+/** Read a path without mutating or materializing any missing branch. */
+fun JsonElement.getAt(path: JsonPath): JsonElement? {
+    var current: JsonElement = this
+    for (segment in path.segments) {
+        current = when (segment) {
+            is JsonPathSegment.Property -> (current as? JsonObject)?.get(segment.name)
+            is JsonPathSegment.Index -> (current as? JsonArray)?.getOrNull(segment.index)
+        } ?: return null
+    }
+    return current
+}
+
+/**
+ * Return a copy with one path replaced. A missing final object property is added;
+ * intermediate branches and array indexes must already exist.
+ */
+fun JsonElement.setAt(path: JsonPath, replacement: JsonElement): JsonElement {
+    if (path.isRoot) return replacement
+    return setAt(path, replacement, depth = 0)
+}
+
+/** Return a copy with one object property or array element removed. */
+fun JsonElement.removeAt(path: JsonPath): JsonElement {
+    if (path.isRoot) throw JsonPathMutationException("Cannot remove the JSON document root")
+    return removeAt(path, depth = 0)
+}
+
+data class OwningNode(
+    val id: String,
+    val path: JsonPath,
+    val value: JsonObject,
+)
+
+/**
+ * Find the nearest array element on the target path that is an object with a
+ * non-blank `id`. A missing leaf still returns the owner reached before it.
+ */
+fun JsonElement.findOwningNode(path: JsonPath): OwningNode? {
+    var current: JsonElement = this
+    val traversed = mutableListOf<JsonPathSegment>()
+    var owner: OwningNode? = null
+
+    for (segment in path.segments) {
+        val next = when (segment) {
+            is JsonPathSegment.Property -> (current as? JsonObject)?.get(segment.name)
+            is JsonPathSegment.Index -> (current as? JsonArray)?.getOrNull(segment.index)
+        } ?: break
+        traversed += segment
+        current = next
+
+        if (segment is JsonPathSegment.Index && next is JsonObject) {
+            val id = (next["id"] as? JsonPrimitive)
+                ?.takeIf { it.isString }
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.trim()
+                .orEmpty()
+            if (id.isNotEmpty()) owner = OwningNode(id, JsonPath(traversed.toList()), next)
+        }
+    }
+    return owner
+}
+
+private fun JsonElement.setAt(path: JsonPath, replacement: JsonElement, depth: Int): JsonElement {
+    val segment = path.segments[depth]
+    val atLeaf = depth == path.segments.lastIndex
+    return when (segment) {
+        is JsonPathSegment.Property -> {
+            val obj = this as? JsonObject
+                ?: throw mutationTypeError(path, depth, "object", this)
+            val updated = LinkedHashMap(obj)
+            if (atLeaf) {
+                updated[segment.name] = replacement
+            } else {
+                val child = obj[segment.name]
+                    ?: throw JsonPathMutationException(
+                        "Missing intermediate property '${segment.name}' while setting $path",
+                    )
+                updated[segment.name] = child.setAt(path, replacement, depth + 1)
+            }
+            JsonObject(updated)
+        }
+
+        is JsonPathSegment.Index -> {
+            val array = this as? JsonArray
+                ?: throw mutationTypeError(path, depth, "array", this)
+            if (segment.index !in array.indices) {
+                throw JsonPathMutationException(
+                    "Array index ${segment.index} is outside 0..${array.lastIndex} while setting $path",
+                )
+            }
+            val updated = array.toMutableList()
+            updated[segment.index] = if (atLeaf) {
+                replacement
+            } else {
+                array[segment.index].setAt(path, replacement, depth + 1)
+            }
+            JsonArray(updated)
+        }
+    }
+}
+
+private fun JsonElement.removeAt(path: JsonPath, depth: Int): JsonElement {
+    val segment = path.segments[depth]
+    val atLeaf = depth == path.segments.lastIndex
+    return when (segment) {
+        is JsonPathSegment.Property -> {
+            val obj = this as? JsonObject
+                ?: throw mutationTypeError(path, depth, "object", this)
+            val child = obj[segment.name]
+                ?: throw JsonPathMutationException("Property '${segment.name}' does not exist at $path")
+            val updated = LinkedHashMap(obj)
+            if (atLeaf) {
+                updated.remove(segment.name)
+            } else {
+                updated[segment.name] = child.removeAt(path, depth + 1)
+            }
+            JsonObject(updated)
+        }
+
+        is JsonPathSegment.Index -> {
+            val array = this as? JsonArray
+                ?: throw mutationTypeError(path, depth, "array", this)
+            if (segment.index !in array.indices) {
+                throw JsonPathMutationException(
+                    "Array index ${segment.index} is outside 0..${array.lastIndex} while removing $path",
+                )
+            }
+            val updated = array.toMutableList()
+            if (atLeaf) {
+                updated.removeAt(segment.index)
+            } else {
+                updated[segment.index] = array[segment.index].removeAt(path, depth + 1)
+            }
+            JsonArray(updated)
+        }
+    }
+}
+
+private fun mutationTypeError(
+    path: JsonPath,
+    depth: Int,
+    expected: String,
+    actual: JsonElement,
+): JsonPathMutationException = JsonPathMutationException(
+    "Expected $expected at ${JsonPath(path.segments.take(depth))} while mutating $path; " +
+        "found ${actual::class.simpleName}",
+)
+
+private fun parsePathExpression(input: String, start: Int): JsonPath {
+    if (input[start] != '$') throw JsonPathParseException("JSON path must start with '$'")
+    val segments = mutableListOf<JsonPathSegment>()
+    var cursor = start + 1
+
+    while (cursor < input.length) {
+        when (val ch = input[cursor]) {
+            '.' -> {
+                cursor++
+                val keyStart = cursor
+                while (cursor < input.length && !isPathDelimiter(input[cursor])) cursor++
+                if (cursor == keyStart) {
+                    throw JsonPathParseException("Empty property at offset $cursor in ${input.take(160)}")
+                }
+                segments += JsonPathSegment.Property(input.substring(keyStart, cursor))
+            }
+
+            '[' -> {
+                cursor++
+                if (cursor >= input.length) throw JsonPathParseException("Unclosed '[' in ${input.take(160)}")
+                if (input[cursor] == '"' || input[cursor] == '\'') {
+                    val quote = input[cursor]
+                    val quotedStart = cursor
+                    cursor++
+                    var escaped = false
+                    while (cursor < input.length) {
+                        val current = input[cursor]
+                        if (!escaped && current == quote) break
+                        escaped = !escaped && current == '\\'
+                        if (current != '\\') escaped = false
+                        cursor++
+                    }
+                    if (cursor >= input.length) {
+                        throw JsonPathParseException("Unclosed quoted property in ${input.take(160)}")
+                    }
+                    val quoted = input.substring(quotedStart, cursor + 1)
+                    val jsonQuoted = if (quote == '\'') {
+                        JsonPrimitive(unescapeSingleQuoted(quoted.substring(1, quoted.lastIndex))).toString()
+                    } else {
+                        quoted
+                    }
+                    val property = runCatching {
+                        Json.parseToJsonElement(jsonQuoted).jsonPrimitive.content
+                    }.getOrElse { throw JsonPathParseException("Invalid quoted property in ${input.take(160)}") }
+                    cursor++
+                    if (cursor >= input.length || input[cursor] != ']') {
+                        throw JsonPathParseException("Quoted property is missing closing ']' in ${input.take(160)}")
+                    }
+                    cursor++
+                    segments += JsonPathSegment.Property(property)
+                } else {
+                    val indexStart = cursor
+                    while (cursor < input.length && input[cursor].isDigit()) cursor++
+                    if (cursor == indexStart || cursor >= input.length || input[cursor] != ']') {
+                        throw JsonPathParseException("Invalid array index in ${input.take(160)}")
+                    }
+                    val index = input.substring(indexStart, cursor).toIntOrNull()
+                        ?: throw JsonPathParseException("Array index is too large in ${input.take(160)}")
+                    cursor++
+                    segments += JsonPathSegment.Index(index)
+                }
+            }
+
+            else -> {
+                if (ch.isWhitespace() || ch == ':' || ch == ',' || ch == ';') break
+                throw JsonPathParseException("Unexpected '$ch' at offset $cursor in ${input.take(160)}")
+            }
+        }
+    }
+    return JsonPath(segments.toList())
+}
+
+private fun isPathDelimiter(ch: Char): Boolean =
+    ch == '.' || ch == '[' || ch.isWhitespace() || ch == ':' || ch == ',' || ch == ';'
+
+private fun unescapeSingleQuoted(value: String): String = buildString(value.length) {
+    var cursor = 0
+    while (cursor < value.length) {
+        val ch = value[cursor]
+        if (ch == '\\' && cursor + 1 < value.length) {
+            val next = value[cursor + 1]
+            append(if (next == '\'' || next == '\\') next else next)
+            cursor += 2
+        } else {
+            append(ch)
+            cursor++
+        }
+    }
+}

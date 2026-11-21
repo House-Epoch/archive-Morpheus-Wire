@@ -1,0 +1,16 @@
+import {readFile} from 'node:fs/promises';
+import {parseEnv} from 'node:util';
+import postgres from 'postgres';
+const env=parseEnv(await readFile('.env','utf8'));
+if(!env.DATABASE_URL)throw new Error('DATABASE_URL missing');
+const sql=postgres(env.DATABASE_URL,{max:1,ssl:'require',prepare:false});
+try{
+ const [row]=await sql`
+  select
+   exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='mw2_private' and p.proname='hold_provider_circuit_breaker') as hold_provider_circuit_breaker,
+   exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='mw2_private' and p.proname='circuit_breaker_allows') as circuit_breaker_allows,
+   exists(select 1 from information_schema.columns where table_schema='mw2_private' and table_name='provider_budgets' and column_name='authorized_usd' and is_nullable='YES') as authorized_usd_nullable,
+   exists(select 1 from supabase_migrations.schema_migrations where version='20260921021500') as migration_recorded`;
+ console.log(JSON.stringify({event:'spend_gate_live_check',ok:!!(row.hold_provider_circuit_breaker&&row.circuit_breaker_allows&&row.authorized_usd_nullable&&row.migration_recorded),...row}));
+ if(!(row.hold_provider_circuit_breaker&&row.circuit_breaker_allows&&row.authorized_usd_nullable&&row.migration_recorded))process.exitCode=1;
+}finally{await sql.end();}

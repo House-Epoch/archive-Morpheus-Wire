@@ -1,0 +1,180 @@
+// PLAN-022 A-08 typed GroundingPolicy and A-06 story.presentation_plan/1 consumed as structure.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { validateContract } from '@morpheus/contracts';
+
+import { compileShotPacket } from '../src/application/shot-packet/compiler.mjs';
+import { sha256Hex } from '../src/application/references/exif-and-stapling.mjs';
+import { normalizeGroundingPolicy, GROUNDING_PRESETS } from '../src/domain/grounding-policy.mjs';
+
+const ENT = 'ent_worker_01';
+function ref(role, assetId, displayLabel, extra = {}) {
+  return {
+    role, assetId, displayLabel,
+    cleanOriginalSha256: sha256Hex(`${assetId}:clean`), derivativeSha256: sha256Hex(`${assetId}:deriv`),
+    exifOrientation: 1, url: `https://assets.local/${assetId}.bin`, ...extra,
+  };
+}
+const report = {
+  ok: true, passed: true, static: { passed: true }, sampled_state: { passed: true },
+  rendered: { passed: true, hasEvidence: true, frameCount: 48, subjectInFramePct: 90, deadFrames: 0,
+    subjectTracks: [{ subject: 'Worker', samples: [{ t: 0, x: 0.2 }, { t: 4, x: 0.8 }] }] },
+  subjectInFramePct: 90, deadFrames: 0,
+};
+const tps = [
+  { tp_id: 'tp_0001', ordinal: 1, duration_seconds: 2, action_summary: 'The worker enters the bay.', dialogue: [] },
+  { tp_id: 'tp_0002', ordinal: 2, duration_seconds: 3, action_summary: 'The worker hands the key over.', dialogue: [] },
+];
+function input(overrides = {}) {
+  return {
+    projectId: 'proj_gate', outputWorkspaceId: 'ws_gate', shotId: 'shot_b',
+    medium: 'film_cut', method: 'previs_video_guided',
+    timePoints: tps,
+    entityBindings: [{ entityId: ENT, displayLabel: 'Worker', kind: 'character', referenceRoleUsed: 'character_sheet' }],
+    references: [
+      ref('location_reference', 'loc_bay', 'Floodgate Bay', { actorFree: true }),
+      ref('character_sheet', 'sheet_worker', 'Worker'),
+      ref('previs_video', 'previs_gate', 'Previs Pass'),
+      ref('style_sheet', 'style_gate', 'Style'),
+    ],
+    movements: [{ subject: 'Worker', manner: 'walks', screen_direction: 'left_to_right' }],
+    spatialCheckReport: report,
+    actionProse: 'The worker crosses the bay and hands over the key.',
+    ...overrides,
+  };
+}
+const plan = (items, extra = {}) => ({
+  contract: 'story.presentation_plan/1', projectId: 'proj_gate', outputWorkspaceId: 'ws_gate',
+  medium: 'film_cut', planRevision: 7, timeAnchorMode: 'opus_context', items, ...extra,
+});
+const ITEMS = [
+  { shotOrPageId: 'shot_a', orderIndex: 0, tpSpan: ['tp_0000', 'tp_0000'], duration_seconds: 3 },
+  { shotOrPageId: 'shot_b', orderIndex: 1, tpSpan: ['tp_0001', 'tp_0002'], duration_seconds: 5 },
+  { shotOrPageId: 'shot_c', orderIndex: 2, tpSpan: ['tp_0003', 'tp_0004'], duration_seconds: 4 },
+];
+const codeIs = (c) => (e) => e.code === c;
+
+describe('typed GroundingPolicy (preserve / reinterpret / ignore per element)', () => {
+  it('a previs-guided shot defaults to blocking-only and states all three groups against the guide ordinal', async () => {
+    const out = await compileShotPacket(input());
+    assert.equal(out.groundingPolicy.preset, 'blocking_only');
+    assert.equal(out.groundingPolicy.elements.camera_path, 'preserve');
+    assert.equal(out.groundingPolicy.elements.body_performance, 'reinterpret');
+    assert.equal(out.groundingPolicy.elements.debug_colors, 'ignore');
+    const p = out.shotPacket.compiledPromptText;
+    assert.match(p, /Grounding \(preserve exactly from @video1\): room layout, camera side, shot scale, camera path/);
+    assert.match(p, /Grounding \(reinterpret through the look and performance references, not the guide\): exact body performance, mannequin body shapes/);
+    assert.match(p, /Grounding \(ignore entirely, never show\): guide callout text and labels, flat guide colors\./);
+    assert.deepEqual(out.shotPacket.groundingPolicy, out.groundingPolicy);
+    assert.deepEqual(validateContract('media.shot_packet/1', out.shotPacket).errors, []);
+  });
+
+  it('strict-transfer and blocking-only variants keep identities and time ranges but differ in influence (Openjutsu closure)', async () => {
+    const blocking = await compileShotPacket(input({ groundingPolicy: 'blocking_only' }));
+    const strict = await compileShotPacket(input({ groundingPolicy: { preset: 'strict_transfer' } }));
+    assert.deepEqual(strict.intervals, blocking.intervals);
+    assert.deepEqual(strict.shotPacket.orderedSlots, blocking.shotPacket.orderedSlots);
+    assert.deepEqual(strict.screenDirections, blocking.screenDirections);
+    assert.equal(strict.groundingPolicy.elements.body_performance, 'preserve');
+    assert.equal(strict.groundingPolicy.elements.gait, 'preserve');
+    assert.match(strict.shotPacket.compiledPromptText, /preserve exactly from @video1\):[^\n]*exact body performance/);
+    assert.doesNotMatch(blocking.shotPacket.compiledPromptText, /preserve exactly from @video1\):[^\n]*exact body performance/);
+    assert.notEqual(strict.shotPacket.dependencyDigest, blocking.shotPacket.dependencyDigest, 'grounding is part of the cache key');
+  });
+
+  it('a reference video alone never selects strict transfer', async () => {
+    const out = await compileShotPacket(input());
+    assert.notEqual(out.groundingPolicy.preset, 'strict_transfer');
+  });
+
+  it('timed constraints compile into exact spans; constraints outside the shot are refused', async () => {
+    const out = await compileShotPacket(input({ groundingPolicy: { preset: 'blocking_only', constraints: [
+      { element: 'contact_and_props', kind: 'timed', startSeconds: 2, endSeconds: 4.5, source: 'spatial_beat' },
+      { element: 'camera_scale', kind: 'measured', measuredValue: 0.42, unit: 'frame height' },
+    ] } }));
+    assert.match(out.shotPacket.compiledPromptText, /Hold contact and prop possession from 2s to 4\.5s exactly as the guide shows\./);
+    assert.match(out.shotPacket.compiledPromptText, /Hold shot scale \(measured 0\.42 frame height\) exactly as the guide shows\./);
+    await assert.rejects(compileShotPacket(input({ groundingPolicy: { constraints: [{ element: 'beat_timing', kind: 'timed', startSeconds: 4, endSeconds: 9 }] } })),
+      codeIs('grounding_constraint_outside_shot'));
+    await assert.rejects(compileShotPacket(input({ groundingPolicy: { constraints: [{ element: 'lighting', kind: 'measured', measuredValue: 3 }] } })),
+      codeIs('grounding_constraint_not_preserved'));
+  });
+
+  it('unsupported mixed inputs fail before submit', async () => {
+    const stillOnly = [ref('location_reference', 'loc_bay', 'Bay', { actorFree: true }), ref('character_sheet', 'sheet_worker', 'Worker'), ref('blocking_still', 'still_1', 'Blocking'), ref('style_sheet', 'style', 'Style')];
+    await assert.rejects(
+      compileShotPacket(input({ medium: 'storyboard', method: 'storyboard_guided', references: stillOnly, groundingPolicy: 'strict_transfer', requireSpatialGrounding: false })),
+      codeIs('strict_transfer_requires_previs_video'));
+    const noGuide = [ref('character_sheet', 'sheet_worker', 'Worker'), ref('style_sheet', 'style', 'Style')];
+    await assert.rejects(
+      compileShotPacket(input({ method: 'reference_guided', references: noGuide, groundingPolicy: 'blocking_only', requireSpatialGrounding: false, spatialCheckReport: null, movements: [] })),
+      codeIs('grounding_guide_missing'));
+    await assert.rejects(compileShotPacket(input({ groundingPolicy: { elements: { callout_text: 'preserve' } } })), codeIs('grounding_guide_marks_cannot_be_preserved'));
+    await assert.rejects(compileShotPacket(input({ groundingPolicy: { elements: { lens_flare: 'preserve' } } })), codeIs('invalid_grounding_policy'));
+    await assert.rejects(compileShotPacket(input({ groundingPolicy: { elements: { lighting: 'keep' } } })), codeIs('invalid_grounding_policy'));
+  });
+
+  it('a reference-guided shot without spatial guides carries no grounding policy or grounding text', async () => {
+    const out = await compileShotPacket(input({
+      method: 'reference_guided', requireSpatialGrounding: false, spatialCheckReport: null, movements: [],
+      references: [ref('character_sheet', 'sheet_worker', 'Worker'), ref('style_sheet', 'style', 'Style')],
+    }));
+    assert.equal(out.groundingPolicy, null);
+    assert.equal(out.shotPacket.groundingPolicy, undefined);
+    assert.doesNotMatch(out.shotPacket.compiledPromptText, /Grounding/);
+  });
+
+  it('a custom override becomes preset "custom" and stays a complete element map', () => {
+    const p = normalizeGroundingPolicy({ preset: 'blocking_only', elements: { lighting: 'preserve' } });
+    assert.equal(p.preset, 'custom');
+    assert.equal(Object.keys(p.elements).length, Object.keys(GROUNDING_PRESETS.blocking_only).length);
+    assert.equal(normalizeGroundingPolicy({ preset: 'blocking_only', elements: { lighting: 'reinterpret' } }).preset, 'blocking_only');
+  });
+});
+
+describe('story.presentation_plan/1 drives the ShotPacket', () => {
+  it('takes revision, anchor mode, order and item binding from the plan structure', async () => {
+    const out = await compileShotPacket(input({ presentationPlan: plan(ITEMS) }));
+    assert.equal(out.shotPacket.presentationPlanRevision, 7);
+    assert.equal(out.shotPacket.timeAnchorMode, 'opus_context');
+    assert.equal(out.shotPacket.presentationOrderIndex, 1);
+    assert.match(out.shotPacket.presentationPlanDigest, /^[a-f0-9]{64}$/);
+    assert.equal(out.presentationPlanBinding.predecessorId, 'shot_a');
+    assert.equal(out.presentationPlanBinding.successorId, 'shot_c');
+    assert.deepEqual(validateContract('media.shot_packet/1', out.shotPacket).errors, []);
+  });
+
+  it('a continuing shot continues from the plan predecessor; a different link or a first item is refused', async () => {
+    const refs = [...input().references.slice(0, 2), ref('previous_output', 'prev_out', 'Previous'), ...input().references.slice(2)];
+    const out = await compileShotPacket(input({ presentationPlan: plan(ITEMS), continuityMode: 'continues', references: refs }));
+    assert.equal(out.continuesFrom, 'shot_a');
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(ITEMS), continuityMode: 'continues', continuesFrom: 'shot_c', references: refs })),
+      codeIs('continuity_link_not_plan_predecessor'));
+    const first = ITEMS.map((it) => (it.shotOrPageId === 'shot_b' ? { ...it, orderIndex: 0 } : it.shotOrPageId === 'shot_a' ? { ...it, orderIndex: 5 } : it));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(first), continuityMode: 'continues', references: refs })),
+      codeIs('continuity_without_plan_predecessor'));
+  });
+
+  it('a stale plan (Story durations changed), wrong span, missing shot, wrong scope or medium are refused', async () => {
+    const longer = tps.map((tp) => (tp.tp_id === 'tp_0002' ? { ...tp, duration_seconds: 3.5 } : tp));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(ITEMS), timePoints: longer })), codeIs('stale_presentation_plan'));
+    const shifted = ITEMS.map((it) => (it.shotOrPageId === 'shot_b' ? { ...it, tpSpan: ['tp_0002', 'tp_0003'] } : it));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(shifted) })), codeIs('presentation_plan_tp_span_mismatch'));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(ITEMS.filter((i) => i.shotOrPageId !== 'shot_b')) })), codeIs('shot_not_in_presentation_plan'));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(ITEMS, { outputWorkspaceId: 'ws_other' }) })), codeIs('presentation_plan_scope_mismatch'));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(ITEMS, { medium: 'trailer' }) })), codeIs('presentation_plan_medium_mismatch'));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(ITEMS), presentationPlanRevision: 6 })), codeIs('presentation_plan_revision_mismatch'));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: plan(ITEMS), timeAnchorMode: 'supplied_audio' })), codeIs('presentation_plan_anchor_mode_mismatch'));
+    await assert.rejects(compileShotPacket(input({ presentationPlan: { ...plan(ITEMS), items: 'nope' } })), codeIs('invalid_presentation_plan'));
+  });
+
+  it('only this shot\'s item and predecessor enter its cache key', async () => {
+    const base = await compileShotPacket(input({ presentationPlan: plan(ITEMS) }));
+    const laterChanged = ITEMS.map((it) => (it.shotOrPageId === 'shot_c' ? { ...it, duration_seconds: 6 } : it));
+    const same = await compileShotPacket(input({ presentationPlan: plan(laterChanged) }));
+    assert.equal(same.shotPacket.dependencyDigest, base.shotPacket.dependencyDigest, 'an unrelated later shot does not invalidate this one');
+    const reordered = [{ ...ITEMS[2], orderIndex: 0 }, ITEMS[1], { ...ITEMS[0], orderIndex: 2 }];
+    const moved = await compileShotPacket(input({ presentationPlan: plan(reordered) }));
+    assert.notEqual(moved.shotPacket.dependencyDigest, base.shotPacket.dependencyDigest, 'a new predecessor invalidates it');
+  });
+});

@@ -1,0 +1,77 @@
+// story.presentation_plan/1 consumed as structure (PLAN-022 A-06), not just a revision number.
+//
+// The plan is Story's ordered list of shots/pages for one output workspace. A ShotPacket is compiled
+// from exactly one plan item: the item fixes the shot's TimePoint span, its order (and so its continuity
+// predecessor), the medium, the anchor mode and the audio anchor; Story's current TimePoint durations must
+// still agree with the item, otherwise the plan is stale and nothing is compiled.
+import crypto from 'node:crypto';
+import { canonicalizeJcs, validateContract } from '@morpheus/contracts';
+
+function planError(code, message, status = 422, detail) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  if (detail !== undefined) err.detail = detail;
+  return err;
+}
+
+export function presentationPlanDigest(plan) {
+  return crypto.createHash('sha256').update(canonicalizeJcs(plan)).digest('hex');
+}
+
+/**
+ * Resolve the plan item for a shot. Returns the binding the compiler applies, or null without a plan.
+ * @returns {null | { planRevision, planDigest, item, orderIndex, predecessorId, successorId, medium, timeAnchorMode }}
+ */
+export function bindPresentationPlan({ presentationPlan, projectId, outputWorkspaceId, shotId, medium }) {
+  if (presentationPlan === null || presentationPlan === undefined) return null;
+  const plan = presentationPlan.contract ? presentationPlan : { contract: 'story.presentation_plan/1', ...presentationPlan };
+  const checked = validateContract('story.presentation_plan/1', plan);
+  if (!checked.valid) {
+    throw planError('invalid_presentation_plan', checked.errors.map((e) => `${e.jsonPath} ${e.message}`).join('; '), 400, checked.errors);
+  }
+  if (plan.projectId !== projectId || plan.outputWorkspaceId !== outputWorkspaceId) {
+    throw planError('presentation_plan_scope_mismatch', 'The presentation plan belongs to another project or output workspace', 409);
+  }
+  if (medium !== undefined && medium !== null && plan.medium !== medium) {
+    throw planError('presentation_plan_medium_mismatch', `The plan is for ${plan.medium}, the shot asks for ${medium}`, 409, { planMedium: plan.medium, medium });
+  }
+  const ordered = [...plan.items].sort((a, b) => a.orderIndex - b.orderIndex);
+  for (let i = 1; i < ordered.length; i += 1) {
+    if (ordered[i].orderIndex === ordered[i - 1].orderIndex) {
+      throw planError('invalid_presentation_plan', `Two plan items share orderIndex ${ordered[i].orderIndex}`, 400);
+    }
+  }
+  const at = ordered.findIndex((it) => it.shotOrPageId === shotId);
+  if (at < 0) throw planError('shot_not_in_presentation_plan', `Shot ${shotId} is not an item of plan revision ${plan.planRevision}`, 409);
+  const item = ordered[at];
+  return {
+    planRevision: plan.planRevision,
+    planDigest: presentationPlanDigest(plan),
+    item,
+    orderIndex: item.orderIndex,
+    predecessorId: at > 0 ? ordered[at - 1].shotOrPageId : null,
+    successorId: at < ordered.length - 1 ? ordered[at + 1].shotOrPageId : null,
+    medium: plan.medium,
+    timeAnchorMode: plan.timeAnchorMode,
+  };
+}
+
+/** After timing is resolved: the plan item must still describe this shot's TimePoints and duration. */
+export function assertPlanMatchesTiming(binding, timing) {
+  if (!binding) return;
+  const [first, last] = binding.item.tpSpan;
+  if (timing.tpSpan[0] !== first || timing.tpSpan[1] !== last) {
+    throw planError('presentation_plan_tp_span_mismatch', `Plan item spans ${first}..${last}, the shot compiles ${timing.tpSpan[0]}..${timing.tpSpan[1]}`, 409,
+      { planSpan: binding.item.tpSpan, shotSpan: timing.tpSpan });
+  }
+  if (Math.abs(binding.item.duration_seconds - timing.totalDurationSeconds) > 0.001) {
+    throw planError('stale_presentation_plan', `Plan item says ${binding.item.duration_seconds}s, Story's TimePoints now total ${timing.totalDurationSeconds}s; refresh the plan`, 409,
+      { planDuration: binding.item.duration_seconds, storyDuration: timing.totalDurationSeconds });
+  }
+  const anchor = binding.item.audio_anchor_asset_id ?? null;
+  if (anchor && anchor !== timing.primaryAudioAnchorAssetId) {
+    throw planError('presentation_plan_audio_anchor_mismatch', 'The plan item names a different audio anchor than the shot', 409,
+      { planAnchor: anchor, shotAnchor: timing.primaryAudioAnchorAssetId });
+  }
+}

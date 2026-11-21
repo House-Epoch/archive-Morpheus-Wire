@@ -1,0 +1,190 @@
+package com.storyatom.recovery
+
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class PartialJsonSalvagerTest {
+    @Test
+    fun `scene salvage accepts only fully closed scenes before a truncated string`() {
+        val raw = """
+            {
+              "scenes": [
+                {
+                  "id": "scene_001",
+                  "title": "Arrival",
+                  "event_points": ["The courier enters."],
+                  "metadata": {"camera": "wide"}
+                },
+                {
+                  "id": "scene_002",
+                  "title": "The courier begins an unfinished sentence
+        """.trimIndent()
+
+        val salvage = assertNotNull(PartialJsonSalvager.salvage("SCENE", raw))
+        val scenes = salvage.envelope.getValue("scenes").jsonArray
+
+        assertEquals(1, scenes.size)
+        assertEquals("scene_001", scenes.single().jsonObject.id())
+        assertEquals(listOf("scene_001"), salvage.acceptedNodeKeys)
+        assertEquals(listOf("scenes"), salvage.collectionKeys)
+        assertEquals(0, salvage.envelope.getValue("assumptions").jsonArray.size)
+    }
+
+    @Test
+    fun `nested braces arrays and escaped quotes remain inside a complete node`() {
+        val raw = """
+            {
+              "scenes": [
+                {
+                  "id": "scene_nested",
+                  "description": "She said \"hold { this } [position]\" before moving.",
+                  "blocking": {
+                    "groups": [
+                      {"cast": ["cast_one"], "note": "Face the } painted door"}
+                    ]
+                  }
+                },
+                {
+                  "id": "scene_followup",
+                  "description": "A second fully closed scene."
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val salvage = assertNotNull(PartialJsonSalvager.salvage("scene", raw))
+        val scenes = salvage.envelope.getValue("scenes").jsonArray
+
+        assertEquals(listOf("scene_nested", "scene_followup"), salvage.acceptedNodeKeys)
+        assertEquals(2, scenes.size)
+        assertEquals(
+            "She said \"hold { this } [position]\" before moving.",
+            scenes.first().jsonObject.getValue("description").jsonPrimitive.content,
+        )
+        assertEquals(
+            "Face the } painted door",
+            scenes.first().jsonObject
+                .getValue("blocking").jsonObject
+                .getValue("groups").jsonArray
+                .single().jsonObject
+                .getValue("note").jsonPrimitive.content,
+        )
+    }
+
+    @Test
+    fun `prop salvage rebuilds the prop envelope from complete props`() {
+        val raw = """
+            {
+              "props": [
+                {
+                  "id": "prop_compass",
+                  "name": "Compass",
+                  "states": [{"tag": "state_closed", "appearance_delta": "Brass lid shut"}]
+                },
+                {
+                  "id": "prop_lantern",
+                  "name": "Lantern",
+                  "appearance": "Its glass is
+        """.trimIndent()
+
+        val salvage = assertNotNull(PartialJsonSalvager.salvage("PROP", raw))
+        val props = salvage.envelope.getValue("props").jsonArray
+
+        assertEquals(1, props.size)
+        assertEquals("prop_compass", props.single().jsonObject.id())
+        assertEquals(listOf("prop_compass"), salvage.acceptedNodeKeys)
+        assertEquals(listOf("props"), salvage.collectionKeys)
+        assertEquals(0, salvage.envelope.getValue("assumptions").jsonArray.size)
+    }
+
+    @Test
+    fun `world salvage preserves the complete world root and closed locations`() {
+        val raw = """
+            {
+              "world": {
+                "era": "Late orbital age",
+                "advancements": "Civilian stations surround the planet.",
+                "principles": [
+                  {"tag": "principle_drift", "description": "Gravity changes by district."}
+                ]
+              },
+              "locations": [
+                {
+                  "id": "loc_ring_port",
+                  "name": "Ring Port",
+                  "description": "A nested hub with {painted} deck markings."
+                },
+                {
+                  "id": "loc_unfinished",
+                  "description": "The unfinished location
+        """.trimIndent()
+
+        val salvage = assertNotNull(PartialJsonSalvager.salvage("WORLD", raw))
+        val world = salvage.envelope.getValue("world").jsonObject
+        val locations = salvage.envelope.getValue("locations").jsonArray
+
+        assertEquals("Late orbital age", world.getValue("era").jsonPrimitive.content)
+        assertEquals(1, world.getValue("principles").jsonArray.size)
+        assertEquals(1, locations.size)
+        assertEquals("loc_ring_port", locations.single().jsonObject.id())
+        assertEquals(listOf("loc_ring_port"), salvage.acceptedNodeKeys)
+        assertEquals(listOf("locations"), salvage.collectionKeys)
+    }
+
+    @Test
+    fun `story salvage preserves synopsis complete events and complete narratives`() {
+        val raw = """
+            {
+              "synopsis": "A courier follows a signal through the orbital ring.",
+              "key_events": [
+                {"id": "evt_signal", "summary": "The signal appears."},
+                {"id": "evt_crossing", "summary": "The courier crosses the ring."}
+              ],
+              "narratives": [
+                {
+                  "id": "nar_signal",
+                  "description": "The mystery of the signal.",
+                  "events": ["evt_signal", "evt_crossing"]
+                },
+                {
+                  "id": "nar_unfinished",
+                  "description": "This narrative is cut
+        """.trimIndent()
+
+        val salvage = assertNotNull(PartialJsonSalvager.salvage("STORY", raw))
+        val events = salvage.envelope.getValue("key_events").jsonArray
+        val narratives = salvage.envelope.getValue("narratives").jsonArray
+
+        assertEquals(
+            "A courier follows a signal through the orbital ring.",
+            salvage.envelope.getValue("synopsis").jsonPrimitive.content,
+        )
+        assertEquals(listOf("evt_signal", "evt_crossing"), events.map { it.jsonObject.id() })
+        assertEquals(listOf("nar_signal"), narratives.map { it.jsonObject.id() })
+        assertEquals(
+            listOf("evt_signal", "evt_crossing", "nar_signal"),
+            salvage.acceptedNodeKeys,
+        )
+        assertEquals(listOf("key_events", "narratives"), salvage.collectionKeys)
+        assertEquals(0, salvage.envelope.getValue("assumptions").jsonArray.size)
+    }
+
+    @Test
+    fun `no fully closed node returns null`() {
+        val raw = """
+            {
+              "scenes": [
+                {"id": "scene_unfinished", "description": "Never closes
+        """.trimIndent()
+
+        assertNull(PartialJsonSalvager.salvage("SCENE", raw))
+    }
+
+    private fun kotlinx.serialization.json.JsonObject.id(): String =
+        getValue("id").jsonPrimitive.content
+}

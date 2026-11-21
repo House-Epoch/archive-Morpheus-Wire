@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// Measures a collected video clip against its compiled speech cue and screen
+// direction, locally and offline, and prints a 9-dimension review receipt.
+//
+//   node scripts/qualify-clip.mjs --clip out.mp4 --anchor line.wav --line "The gate is open." \
+//     --subject-color ff7a00 --subject Worker --expect left_to_right [--tolerance 0.3]
+//
+// Uses local ffmpeg + faster-whisper (offline model cache). Makes no provider
+// call. Exit code 0 = every measured dimension passed, 2 = flagged.
+import fs from 'node:fs/promises';
+import crypto from 'node:crypto';
+import { parseArgs } from 'node:util';
+
+import { createLocalWhisperAsr, measureSpeechSegments } from '../src/adapters/asr/asr.mjs';
+import {
+  buildNineDimReviewReceipt,
+  checkScreenDirection,
+  checkSpeechOnset,
+  measureColorSubjectTrackWithFfmpeg,
+  reviewDimensionsFromChecks,
+} from '../src/application/review/perceivable.mjs';
+
+const { values } = parseArgs({
+  options: {
+    clip: { type: 'string' },
+    anchor: { type: 'string' },
+    line: { type: 'string', multiple: true },
+    'anchor-offset': { type: 'string', default: '0' },
+    'subject-color': { type: 'string' },
+    subject: { type: 'string', default: 'Subject' },
+    expect: { type: 'string' },
+    tolerance: { type: 'string', default: '0.3' },
+    samples: { type: 'string', default: '8' },
+  },
+});
+if (!values.clip) {
+  console.error('usage: qualify-clip --clip <mp4> [--anchor <wav> --line "<text>"] [--subject-color rrggbb --expect left_to_right|right_to_left]');
+  process.exit(64);
+}
+
+const asr = createLocalWhisperAsr();
+const sha = async (p) => crypto.createHash('sha256').update(await fs.readFile(p)).digest('hex');
+
+let speechOnset = null;
+let cues = [];
+if (values.anchor && values.line?.length) {
+  const anchor = await asr.transcribe(values.anchor);
+  const { segments, unmatched } = measureSpeechSegments(anchor.words, values.line);
+  const offset = Number(values['anchor-offset']);
+  cues = segments.map((s) => ({ text: s.text, start: Math.round((s.start + offset) * 1000) / 1000, end: Math.round((s.end + offset) * 1000) / 1000 }));
+  const heard = await asr.transcribe(values.clip);
+  speechOnset = { ...checkSpeechOnset({ cues, words: heard.words, toleranceSeconds: Number(values.tolerance) }), heard: heard.text, anchorUnmatched: unmatched };
+}
+
+let screenDirection = null;
+if (values['subject-color'] && values.expect) {
+  const hex = values['subject-color'].replace('#', '');
+  const color = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const track = await measureColorSubjectTrackWithFfmpeg(values.clip, { color, samples: Number(values.samples) });
+  screenDirection = { ...checkScreenDirection({ expected: { subject: values.subject, direction: values.expect }, track }), track };
+}
+
+const outputSha256 = await sha(values.clip);
+const inputFingerprintSha256 = crypto.createHash('sha256').update(JSON.stringify({ cues, expect: values.expect ?? null, subject: values.subject })).digest('hex');
+const receipt = buildNineDimReviewReceipt({
+  reviewId: `qualify_${outputSha256.slice(0, 12)}`,
+  targetId: values.clip,
+  inputFingerprintSha256,
+  outputSha256,
+  evidenceScope: 'local_render',
+  dimensions: reviewDimensionsFromChecks({ targetId: values.clip, speechOnset, screenDirection }),
+});
+console.log(JSON.stringify({ speechOnset, screenDirection, receipt }, null, 2));
+const measured = [speechOnset, screenDirection].filter(Boolean);
+process.exit(measured.length > 0 && measured.every((m) => m.status === 'pass') ? 0 : 2);

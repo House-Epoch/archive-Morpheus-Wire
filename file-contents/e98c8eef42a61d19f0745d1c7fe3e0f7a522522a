@@ -1,0 +1,365 @@
+// CM-04/05/06/08/23: the runtime's real path into CallMesh.
+//  - the vendored CallMesh is the maintained fork's committed revision, with provenance and a retained rollback artifact;
+//  - the runtime reaches CallMesh only through its public package root (SDK) or its command line (CLI), never dist/<module>;
+//  - SDK and CLI transports give the same turns, the same access receipt, the same stop and reconcile behaviour, driving
+//    a synthetic child-process seat (no model, no key, no network);
+//  - public runtime operations (agent.launchSession/startTurn/steer/requestStop/reconcileTurn) drive those calls.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import postgres from 'postgres';
+
+import { RUNTIME_ROOT } from './support/portal.mjs';
+import {
+  verifyPinnedCallMeshVendor,
+  verifyRollbackCallMeshVendor,
+} from '../src/agent-host/callmesh-adapter.mjs';
+import { createCallMeshSessionHost } from '../src/agent-host/callmesh-session-host.mjs';
+import { createRuntimeDispatcher } from '../src/hosts/index.mjs';
+import { runCli } from '../src/hosts/cli.mjs';
+import { insertPolicySnapshot } from '../src/policy/index.mjs';
+
+const FORK_SHA = 'f0837e64efe7b79e8252abb113d01fabd4e30501';
+const UPSTREAM_SHA = 'd4c0027a09a5d41623d7646aa6160fb560089f16';
+const SEAT_SOURCE = path.join(RUNTIME_ROOT, 'tests', 'fixtures', 'synthetic-seat.mjs');
+const LIVE_FLAGS = {
+  CANDIDATE_ENGINE_ENABLED: true, DARK_LAUNCH: false, STORY_ATOM_TWO_STEP_ENABLED: false,
+  CALLMESH_ENGINE_ENABLED: true, AGENT_SESSION_EXECUTION_ENABLED: true, CANDIDATE_PREVIEW_ENABLED: false,
+  SHADOW_REPLAY_ENABLED: false, CANDIDATE_EMERGENCY_STOP: false,
+};
+
+const tempRoots = [];
+function stateDir(label) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), `cm-${label}-`));
+  tempRoots.push(dir);
+  // The CLI refuses (CALLMESH_FORBID_DEFAULT_STATE) to start an executable outside its private temp folder, so the
+  // seat lives there on both transports.
+  fs.mkdirSync(path.join(dir, 'tmp'), { recursive: true });
+  fs.copyFileSync(SEAT_SOURCE, path.join(dir, 'tmp', 'seat.mjs'));
+  fs.mkdirSync(path.join(dir, 'control'), { recursive: true });
+  return dir;
+}
+function seatFor(dir, { pause = false } = {}) {
+  return { executable: process.execPath, args: [path.join(dir, 'tmp', 'seat.mjs'), '--control-dir', path.join(dir, 'control'), ...(pause ? ['--pause'] : [])] };
+}
+async function waitForFile(file, ms = 15000) {
+  const until = Date.now() + ms;
+  while (!fs.existsSync(file)) {
+    if (Date.now() > until) throw new Error(`timed out waiting for ${file}`);
+    await new Promise((r) => setTimeout(r, 25));
+  }
+}
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+async function gone(pid, ms = 5000) {
+  const until = Date.now() + ms;
+  while (alive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+  return !alive(pid);
+}
+const comparable = ({ conversationId, ...rest }) => rest;
+
+after(() => {
+  for (const dir of tempRoots) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('CallMesh vendor: maintained fork, provenance, rollback, public entry only', () => {
+  it('pins the fork commit with upstream/fork origin and the full patch inventory in the digested manifest', () => {
+    const v = verifyPinnedCallMeshVendor();
+    assert.equal(v.sourceRevision, FORK_SHA);
+    assert.equal(v.upstream.revision, UPSTREAM_SHA);
+    assert.match(v.upstream.origin, /House-Epoch\/callmesh/);
+    assert.match(v.fork.origin, /NK-house\/cli-route/);
+    assert.equal(v.fork.branch, 'opstead-full-access-rooms');
+    assert.equal(v.patchCount, 41);
+    assert.equal(v.rollback.source_revision, UPSTREAM_SHA);
+    const manifest = JSON.parse(fs.readFileSync(path.join(v.vendorDir, 'vendor-manifest.json'), 'utf8'));
+    assert.equal(manifest.patch_inventory.at(-1).sha, FORK_SHA, 'the last patch is the pinned commit');
+    assert.match(manifest.build.method, /^git archive f0837e6/);
+    // Only committed bytes: the fork checkout's untracked helper files never reach the artifact.
+    assert.ok(!Object.keys(manifest.files).some((f) => /parallel-post|dist\.stale|rfc-evidence|_stage1/.test(f)));
+    assert.ok(!Object.keys(manifest.files).some((f) => f.endsWith('.map') || f.startsWith('dist/tests/')));
+  });
+
+  it('refuses a manifest whose provenance was edited, even with the file hashes intact', () => {
+    const v = verifyPinnedCallMeshVendor();
+    const copy = stateDir('tamper');
+    const dest = path.join(copy, 'vendor');
+    fs.cpSync(v.vendorDir, dest, { recursive: true });
+    const mf = path.join(dest, 'vendor-manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(mf, 'utf8'));
+    manifest.upstream.revision = '0'.repeat(40);
+    fs.writeFileSync(mf, JSON.stringify(manifest, null, 2));
+    assert.throws(() => verifyPinnedCallMeshVendor({ vendorDir: dest }), (e) => e.code === 'ERR_CALLMESH_ARTIFACT_MISMATCH');
+  });
+
+  it('keeps the prior artifact (d4c0027) verifiable for rollback, pinned separately in the release lock', () => {
+    const prior = verifyRollbackCallMeshVendor();
+    assert.equal(prior.sourceRevision, UPSTREAM_SHA);
+    assert.equal(prior.role, 'rollback');
+    assert.ok(prior.fileCount > 50);
+    // The rollback artifact is not accepted as the live pin, and the live pin is not accepted as rollback.
+    assert.throws(() => verifyPinnedCallMeshVendor({ vendorDir: prior.vendorDir }), (e) => e.code === 'ERR_CALLMESH_ARTIFACT_MISMATCH');
+    assert.throws(() => verifyPinnedCallMeshVendor({ role: 'rollback' }), (e) => e.code === 'ERR_CALLMESH_ARTIFACT_MISMATCH');
+  });
+
+  it('no runtime source reaches into a CallMesh dist/<module> path', () => {
+    const offenders = [];
+    (function walk(dir) {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.(mjs|cjs|js)$/.test(e.name)) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (/['"]\.\/dist\/(?!cli\/index\.js)[^'"]+['"]/.test(text) || /dist[\\/]+(core|process|operators|router)[\\/]/.test(text)) offenders.push(path.relative(RUNTIME_ROOT, full));
+        }
+      }
+    })(path.join(RUNTIME_ROOT, 'src'));
+    assert.deepEqual(offenders, []);
+  });
+});
+
+describe('CallMesh SDK and CLI transports are equivalent on a synthetic child-process seat', () => {
+  it('the same turns, resume identity, access receipt and dedupe through both transports', async () => {
+    const results = {};
+    for (const transport of ['sdk', 'cli']) {
+      const dir = stateDir(transport);
+      const host = createCallMeshSessionHost({ transport, stateDir: dir, seat: seatFor(dir) });
+      const opened = await host.openSession({ cwd: dir });
+      const t1 = await host.startTurn({ conversationId: opened.conversationId, operationKey: 'k1', prompt: 'Outline scene 4 beats' });
+      const t2 = await host.startTurn({ conversationId: opened.conversationId, operationKey: 'k2', prompt: 'Tighten beat 2' });
+      const again = await host.startTurn({ conversationId: opened.conversationId, operationKey: 'k1', prompt: 'Outline scene 4 beats' });
+      const clash = await host.startTurn({ conversationId: opened.conversationId, operationKey: 'k1', prompt: 'something else' });
+      const launches = fs.readdirSync(path.join(dir, 'control')).filter((f) => f.startsWith('pid-'));
+      results[transport] = { access: opened.access, t1: comparable(t1.turn), t2: comparable(t2.turn), again, clash, launches, statuses: [t1.status, t2.status] };
+    }
+    assert.deepEqual(results.sdk.statuses, ['completed', 'completed']);
+    assert.deepEqual(results.cli.statuses, ['completed', 'completed']);
+    assert.deepEqual(results.sdk.t1, results.cli.t1);
+    assert.deepEqual(results.sdk.t2, results.cli.t2);
+    assert.deepEqual(results.sdk.access, results.cli.access);
+    assert.equal(results.sdk.access.inForce, 'workspace-write');
+    assert.equal(results.sdk.access.permissionsBypassed, false);
+    assert.equal(results.sdk.t2.turnNumber, 2);
+    assert.equal(results.sdk.t2.providerSessionId, results.sdk.t1.providerSessionId, 'turn 2 resumed the seat session');
+    for (const t of ['sdk', 'cli']) {
+      assert.equal(results[t].again.deduplicated, true);
+      assert.equal(results[t].again.status, 'completed');
+      assert.equal(results[t].clash.status, 'conflict');
+      assert.equal(results[t].launches.length, 2, `${t}: exactly two seat launches for three startTurn calls`);
+    }
+  });
+
+  it('a conversation opened through the SDK continues through the CLI (one CallMesh session store)', async () => {
+    const dir = stateDir('cross');
+    const sdk = createCallMeshSessionHost({ transport: 'sdk', stateDir: dir, seat: seatFor(dir) });
+    const opened = await sdk.openSession({ cwd: dir });
+    const first = await sdk.startTurn({ conversationId: opened.conversationId, operationKey: 'x1', prompt: 'first' });
+    const cli = createCallMeshSessionHost({ transport: 'cli', stateDir: dir, seat: seatFor(dir) });
+    const second = await cli.startTurn({ conversationId: opened.conversationId, operationKey: 'x2', prompt: 'second' });
+    assert.equal(second.status, 'completed');
+    assert.equal(second.turn.turnNumber, 2);
+    assert.equal(second.turn.providerSessionId, first.turn.providerSessionId);
+    assert.equal((await cli.history({ conversationId: opened.conversationId })).turnCount, 2);
+  });
+
+  for (const transport of ['sdk', 'cli']) {
+    it(`${transport}: requestStop stops a running turn and its seat process exits; steer is never replayed`, async () => {
+      const dir = stateDir(`stop-${transport}`);
+      const host = createCallMeshSessionHost({ transport, stateDir: dir, seat: seatFor(dir, { pause: true }) });
+      const opened = await host.openSession({ cwd: dir });
+      const pending = host.startTurn({ conversationId: opened.conversationId, operationKey: 's1', prompt: 'long work' });
+      await waitForFile(path.join(dir, 'control', 'reached-1'));
+      const seatPid = Number(fs.readFileSync(path.join(dir, 'control', 'pid-1'), 'utf8'));
+      assert.ok(alive(seatPid));
+
+      const steer = await host.steer({ conversationId: opened.conversationId, text: 'also add a title' });
+      assert.equal(steer.mode, 'unsupported', 'a one-shot seat cannot take live input; it is refused, not restarted');
+      assert.ok(steer.reason);
+
+      const stop = await host.requestStop({ conversationId: opened.conversationId });
+      assert.equal(stop.acknowledged, true);
+      assert.equal(stop.stopped, true);
+      const turn = await pending;
+      assert.equal(turn.status, 'stopped');
+      assert.ok(await gone(seatPid), 'the seat process is gone after the stop');
+      assert.equal(fs.readdirSync(path.join(dir, 'control')).filter((f) => f.startsWith('pid-')).length, 1, 'no relaunch');
+      assert.deepEqual(await host.requestStop({ conversationId: opened.conversationId }), { acknowledged: true, stopped: false, exited: false, outcome: 'idle' });
+    });
+  }
+
+  it('reconcile after a crash: a turn CallMesh recorded becomes completed, an unrecorded one stays uncertain; nothing relaunches', async () => {
+    for (const transport of ['sdk', 'cli']) {
+      const dir = stateDir(`rec-${transport}`);
+      const host = createCallMeshSessionHost({ transport, stateDir: dir, seat: seatFor(dir) });
+      const opened = await host.openSession({ cwd: dir });
+      await host.startTurn({ conversationId: opened.conversationId, operationKey: 'r1', prompt: 'landed turn' });
+      // The process died after CallMesh saved the turn but before the runtime ledger said so.
+      const ledgerFile = path.join(dir, 'morpheus-turns.json');
+      const ledger = JSON.parse(fs.readFileSync(ledgerFile, 'utf8'));
+      const k1 = `${opened.conversationId}|r1`;
+      ledger.operations[k1] = { ...ledger.operations[k1], status: 'in_flight', turn: null, completedAt: null };
+      // ...and a second turn was claimed but never reached CallMesh.
+      ledger.operations[`${opened.conversationId}|r2`] = { ...ledger.operations[k1], operationKey: 'r2', promptSha256: crypto.createHash('sha256').update('never sent').digest('hex') };
+      fs.writeFileSync(ledgerFile, JSON.stringify(ledger));
+
+      const restarted = createCallMeshSessionHost({ transport, stateDir: dir, seat: seatFor(dir) });
+      const r1 = await restarted.reconcile({ conversationId: opened.conversationId, operationKey: 'r1' });
+      assert.equal(r1.status, 'completed', transport);
+      assert.equal(r1.relaunched, false);
+      assert.equal(r1.turn.turnNumber, 1);
+      const r2 = await restarted.reconcile({ conversationId: opened.conversationId, operationKey: 'r2' });
+      assert.equal(r2.status, 'dispatch_uncertain', transport);
+      assert.equal(r2.relaunched, false);
+      const replay = await restarted.startTurn({ conversationId: opened.conversationId, operationKey: 'r2', prompt: 'never sent' });
+      assert.equal(replay.duplicateLaunchPrevented, true, 'an uncertain turn is not sent again under the same key');
+      assert.equal(fs.readdirSync(path.join(dir, 'control')).filter((f) => f.startsWith('pid-')).length, 1, `${transport}: one launch only`);
+    }
+  });
+});
+
+describe('public runtime operations drive CallMesh sessions', () => {
+  const OWNER = crypto.randomUUID();
+  const command = (operation, payload, projectId = 'proj_cm23', requestId = crypto.randomUUID()) => ({
+    contract: 'runtime.command/1', contractVersion: '1.0.0', projectId, requestId, operation, payload,
+  });
+  const auth = { ownerAuthId: OWNER, principalId: OWNER, projectId: 'proj_cm23' };
+
+  it('launch/turn/stop/reconcile through the dispatcher and the morpheus CLI verbs; fail closed when the flags are off', async () => {
+    for (const transport of ['sdk', 'cli']) {
+      const dir = stateDir(`ops-${transport}`);
+      const sessions = createCallMeshSessionHost({ transport, stateDir: dir, seat: seatFor(dir) });
+      const closed = createRuntimeDispatcher({ v2Ports: { agentSessions: { ...sessions, policyFlags: { ...LIVE_FLAGS, CALLMESH_ENGINE_ENABLED: false } } } });
+      const denied = await closed.dispatch(command('agent.launchSession', {}), auth);
+      assert.equal(denied.outcome, 'blocked');
+      assert.equal(denied.error.code, 'callmesh_engine_disabled');
+
+      const dispatcher = createRuntimeDispatcher({ v2Ports: { agentSessions: { ...sessions, policyFlags: LIVE_FLAGS } } });
+      const launched = await dispatcher.dispatch(command('agent.launchSession', {}), auth);
+      assert.equal(launched.outcome, 'applied', JSON.stringify(launched));
+      assert.equal(launched.data.transport, transport);
+      assert.equal(launched.data.vendor.revision, FORK_SHA);
+      const conversationId = launched.data.conversationId;
+
+      const req = crypto.randomUUID();
+      const turn = await dispatcher.dispatch(command('agent.startTurn', { conversationId, prompt: 'Draft the logline' }, 'proj_cm23', req), auth);
+      assert.equal(turn.outcome, 'applied', JSON.stringify(turn));
+      assert.match(turn.data.turn.text, /^seat turn=1 /);
+      const replay = await dispatcher.dispatch(command('agent.startTurn', { conversationId, prompt: 'Draft the logline' }, 'proj_cm23', req), auth);
+      assert.equal(replay.outcome, 'unchanged');
+
+      // The morpheus CLI verbs reach the same operations.
+      const lines = [];
+      const code = await runCli(['agent', 'turn', '--conversation', conversationId, '--prompt', 'Second pass', '--project', 'proj_cm23', '--owner', OWNER, '--json'],
+        { dispatcher, stdout: (l) => lines.push(l), stderr: () => {} });
+      assert.equal(code, 0);
+      const viaCli = JSON.parse(lines[0]);
+      assert.equal(viaCli.outcome, 'applied');
+      assert.match(viaCli.data.turn.text, /^seat turn=2 /);
+
+      const stop = await dispatcher.dispatch(command('agent.requestStop', { conversationId }), auth);
+      assert.equal(stop.outcome, 'applied');
+      assert.equal(stop.data.outcome, 'idle');
+      const rec = await dispatcher.dispatch(command('agent.reconcileTurn', { conversationId, operationKey: `proj_cm23:${req}` }), auth);
+      assert.equal(rec.outcome, 'applied');
+      assert.equal(rec.data.status, 'completed');
+      const steer = await dispatcher.dispatch(command('agent.steer', { conversationId, text: 'x' }), auth);
+      assert.equal(steer.outcome, 'blocked');
+      // SDK: nothing is running, so 'idle'. CLI: never live-steerable, so 'unsupported' (refused, not queued for replay).
+      assert.equal(steer.error.code, transport === 'sdk' ? 'steer_idle' : 'steer_unsupported');
+      assert.equal(fs.readdirSync(path.join(dir, 'control')).filter((f) => f.startsWith('pid-')).length, 2);
+    }
+  });
+
+  it('under emergency stop: steer and reconcile are refused, requestStop works for the owner only and stops the running seat', async () => {
+    const dir = stateDir('estop');
+    const sessions = createCallMeshSessionHost({ transport: 'sdk', stateDir: dir, seat: seatFor(dir, { pause: true }) });
+    const live = createRuntimeDispatcher({ v2Ports: { agentSessions: { ...sessions, policyFlags: LIVE_FLAGS } } });
+    const stopped = createRuntimeDispatcher({ v2Ports: { agentSessions: { ...sessions, policyFlags: { ...LIVE_FLAGS, CANDIDATE_EMERGENCY_STOP: true } } } });
+    const launched = await live.dispatch(command('agent.launchSession', {}), auth);
+    const conversationId = launched.data.conversationId;
+    const req = crypto.randomUUID();
+    const pending = live.dispatch(command('agent.startTurn', { conversationId, prompt: 'long work' }, 'proj_cm23', req), auth);
+    await waitForFile(path.join(dir, 'control', 'reached-1'));
+    const seatPid = Number(fs.readFileSync(path.join(dir, 'control', 'pid-1'), 'utf8'));
+
+    const steer = await stopped.dispatch(command('agent.steer', { conversationId, text: 'more' }), auth);
+    assert.equal(steer.outcome, 'blocked');
+    assert.equal(steer.error.code, 'emergency_stop');
+    const rec = await stopped.dispatch(command('agent.reconcileTurn', { conversationId, operationKey: `proj_cm23:${req}` }), auth);
+    assert.equal(rec.outcome, 'blocked');
+    assert.equal(rec.error.code, 'emergency_stop');
+    const turnUnderStop = await stopped.dispatch(command('agent.startTurn', { conversationId, prompt: 'x' }), auth);
+    assert.equal(turnUnderStop.error.code, 'emergency_stop');
+
+    const OTHER = crypto.randomUUID();
+    const foreign = await stopped.dispatch(command('agent.requestStop', { conversationId }), { ownerAuthId: OTHER, principalId: OTHER, projectId: 'proj_cm23' });
+    assert.equal(foreign.outcome, 'blocked');
+    assert.equal(foreign.error.code, 'conversation_not_found');
+    const otherProject = await stopped.dispatch(command('agent.requestStop', { conversationId }, 'proj_other'), { ...auth, projectId: 'proj_other' });
+    assert.equal(otherProject.error.code, 'conversation_not_found');
+    assert.ok(alive(seatPid), 'a refused stop touched nothing');
+
+    const own = await stopped.dispatch(command('agent.requestStop', { conversationId }), auth);
+    assert.equal(own.outcome, 'applied', JSON.stringify(own));
+    assert.equal(own.data.stopped, true);
+    const turn = await pending;
+    assert.equal(turn.data.status, 'stopped');
+    assert.ok(await gone(seatPid));
+  });
+
+  it('reconcile cannot reach another owner’s operation by pairing an owned conversation with a foreign operation key', async () => {
+    const dir = stateDir('xowner');
+    const sessions = createCallMeshSessionHost({ transport: 'sdk', stateDir: dir, seat: seatFor(dir) });
+    const dispatcher = createRuntimeDispatcher({ v2Ports: { agentSessions: { ...sessions, policyFlags: LIVE_FLAGS } } });
+    const OTHER = crypto.randomUUID();
+    const otherAuth = { ownerAuthId: OTHER, principalId: OTHER, projectId: 'proj_cm23' };
+    const victim = (await dispatcher.dispatch(command('agent.launchSession', {}), auth)).data.conversationId;
+    const req = crypto.randomUUID();
+    const victimTurn = await dispatcher.dispatch(command('agent.startTurn', { conversationId: victim, prompt: 'private work', operationKey: 'shared-key' }, 'proj_cm23', req), auth);
+    assert.equal(victimTurn.outcome, 'applied');
+    const attacker = (await dispatcher.dispatch(command('agent.launchSession', {}), otherAuth)).data.conversationId;
+
+    const probe = await dispatcher.dispatch(command('agent.reconcileTurn', { conversationId: attacker, operationKey: 'shared-key' }), otherAuth);
+    assert.equal(probe.outcome, 'blocked');
+    assert.equal(probe.error.code, 'operation_not_found');
+    assert.equal(probe.data, null, 'nothing of the victim turn is returned');
+    const absent = await dispatcher.dispatch(command('agent.reconcileTurn', { conversationId: attacker, operationKey: 'no-such-key' }), otherAuth);
+    assert.deepEqual({ o: absent.outcome, c: absent.error.code, d: absent.data }, { o: probe.outcome, c: probe.error.code, d: probe.data }, 'foreign and missing look the same');
+    const direct = await dispatcher.dispatch(command('agent.reconcileTurn', { conversationId: victim, operationKey: 'shared-key' }), otherAuth);
+    assert.equal(direct.error.code, 'conversation_not_found');
+
+    // The same key in the attacker's own conversation is a separate operation, not a conflict with the victim's.
+    const own = await dispatcher.dispatch(command('agent.startTurn', { conversationId: attacker, prompt: 'different', operationKey: 'shared-key' }), otherAuth);
+    assert.equal(own.outcome, 'applied', JSON.stringify(own));
+    const mine = await dispatcher.dispatch(command('agent.reconcileTurn', { conversationId: victim, operationKey: 'shared-key' }), auth);
+    assert.equal(mine.outcome, 'applied');
+    assert.equal(mine.data.turn.text, victimTurn.data.turn.text, 'the owner still reconciles their own turn');
+  });
+
+  it('with a database, the gate reads the project policy snapshot, never the caller payload', { skip: !process.env.MORPHEUS_PG_PORT && 'needs a private local Postgres (MORPHEUS_PG_PORT)' }, async () => {
+    const sql = postgres({ host: process.env.MORPHEUS_PG_HOST || '127.0.0.1', port: Number(process.env.MORPHEUS_PG_PORT), database: 'postgres', username: 'postgres', password: process.env.PGPASSWORD || 'postgres', connect_timeout: 5 });
+    const projectId = `cm23_${crypto.randomUUID().slice(0, 8)}`;
+    const a = { ownerAuthId: OWNER, principalId: OWNER, projectId };
+    try {
+      const dir = stateDir('db');
+      const sessions = createCallMeshSessionHost({ transport: 'sdk', stateDir: dir, seat: seatFor(dir) });
+      const dispatcher = createRuntimeDispatcher({ sql, v2Ports: { agentSessions: { ...sessions, policyFlags: LIVE_FLAGS } } });
+      const none = await dispatcher.dispatch(command('agent.launchSession', { policyFlags: LIVE_FLAGS }, projectId), a);
+      assert.equal(none.error.code, 'agent_session_not_enrolled');
+      await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 1, flags: { ...LIVE_FLAGS, CANDIDATE_EMERGENCY_STOP: true }, executionMode: 'authoritative' });
+      const stopped = await dispatcher.dispatch(command('agent.launchSession', { policyFlags: LIVE_FLAGS }, projectId), a);
+      assert.equal(stopped.error.code, 'emergency_stop');
+      await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 2, flags: LIVE_FLAGS, executionMode: 'authoritative' });
+      const ok = await dispatcher.dispatch(command('agent.launchSession', {}, projectId), a);
+      assert.equal(ok.outcome, 'applied', JSON.stringify(ok));
+      assert.equal(fs.readdirSync(path.join(dir, 'control')).length, 0, 'opening a session launches no seat');
+    } finally {
+      for (const t of ['outbox_delivery_cursors', 'hook_receipts', 'policy_snapshots']) await sql.unsafe(`DELETE FROM runtime_private.${t} WHERE project_id = $1`, [projectId]).catch(() => {});
+      await sql.end();
+    }
+  });
+});

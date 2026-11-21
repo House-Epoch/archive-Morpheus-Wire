@@ -1,0 +1,60 @@
+package com.storyatom.domain
+
+enum class JobStatus {
+    QUEUED,
+    INGESTING,
+    OUTLINE_WAVE1,
+    OUTLINE_WAVE2,
+    OUTLINE_WAVE3,
+    AWAITING_ENTITY_APPROVAL,
+    BEATS,
+    FRAMES,
+    COMPLETED,
+    FAILED,
+    CANCELLED;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): JobStatus = valueOf(value.uppercase())
+    }
+}
+
+enum class NodeType {
+    PROJECT, WORLD, STORY, LOCATION, CAST, PROP, SCENE, BEAT, FRAME, NARRATIVE, PRINCIPLE, SPATIAL3D;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): NodeType = valueOf(value.uppercase())
+    }
+}
+
+enum class EdgeKind {
+    CONTAINS, PRESENT_IN, LOCATED_IN, USES, PARENT_OF, DERIVED_FROM, NARRATIVE_OF, DIRTY_DEPENDS;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): EdgeKind = valueOf(value.uppercase())
+    }
+}
+
+/**
+ * Dirty propagation DAG (edit → descendants).
+ * world → cast, props, locations, scenes
+ * story → cast, props, locations, scenes, world (derived)
+ * scene → beats → frames
+ * cast/prop/location → frames containing them
+ */
+object DirtyPropagation {
+    val children: Map<NodeType, Set<NodeType>> = mapOf(
+        NodeType.WORLD to setOf(NodeType.CAST, NodeType.PROP, NodeType.LOCATION, NodeType.SCENE),
+        NodeType.STORY to setOf(NodeType.CAST, NodeType.PROP, NodeType.LOCATION, NodeType.SCENE, NodeType.WORLD),
+        NodeType.SCENE to setOf(NodeType.BEAT),
+        NodeType.BEAT to setOf(NodeType.FRAME),
+        NodeType.CAST to setOf(NodeType.FRAME),
+        NodeType.PROP to setOf(NodeType.FRAME),
+        NodeType.LOCATION to setOf(NodeType.FRAME),
+    )
+}

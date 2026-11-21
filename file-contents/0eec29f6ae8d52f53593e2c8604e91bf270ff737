@@ -1,0 +1,77 @@
+// ReviewReceipt and Correction as registered contracts, with an explicit evidence_scope.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluatePerceivableAcceptance, validateContract } from '@morpheus/contracts';
+import {
+  buildNineDimReviewReceipt,
+  buildImmediateDelivery,
+  evidenceScopeForOrigin,
+  mergeCorrectionCards,
+  REVIEW_DIMENSIONS,
+  toReviewReceiptWire,
+} from '../src/application/review/perceivable.mjs';
+
+const FP = 'f'.repeat(64);
+const OUT = 'e'.repeat(64);
+const all = (result) => Object.fromEntries(REVIEW_DIMENSIONS.map((d) => [d, { result }]));
+
+test('a review must name its evidence scope; there is no default', () => {
+  for (const evidenceScope of [undefined, null, 'vibes']) {
+    assert.throws(() => buildNineDimReviewReceipt({ reviewId: 'r', targetId: 't', inputFingerprintSha256: FP, outputSha256: OUT, evidenceScope, dimensions: all('passed') }),
+      (e) => e.code === 'evidence_scope_required');
+  }
+});
+
+test('the wire form is a valid media.review_receipt/1; not_run and failed dimensions are flags with the result in notes', () => {
+  const r = buildNineDimReviewReceipt({
+    reviewId: 'rev_1', targetId: 'clip_gate', projectId: 'proj_gate', inputFingerprintSha256: FP, outputSha256: OUT, evidenceScope: 'provider_sample',
+    dimensions: { ...all('passed'), speech: { result: 'failed', notes: 'onset +1.76s', issue_type: 'speech_onset_drift', subject: 'Worker', time_range: [0, 0.84] }, acting: undefined },
+  });
+  assert.deepEqual(validateContract('media.review_receipt/1', r.wire).errors, []);
+  assert.equal(r.wire.evidenceScope, 'provider_sample');
+  const byDim = Object.fromEntries(r.wire.dimensions.map((d) => [d.dimension, d]));
+  assert.equal(byDim.structure.verdict, 'pass');
+  assert.equal(byDim.speech.verdict, 'flag');
+  assert.match(byDim.speech.notes, /^failed: onset/);
+  assert.equal(byDim.acting.verdict, 'flag');
+  assert.match(byDim.acting.notes, /^not_run/);
+  assert.deepEqual(r.wire.correctionCardKeys, r.corrections.map((c) => c.correctionKey));
+  for (const card of r.corrections) {
+    assert.deepEqual(validateContract('media.correction/1', card).errors, []);
+    assert.equal(card.evidenceScope, 'provider_sample');
+  }
+  assert.equal(r.perceivableReceipt.evidenceScope, 'provider_sample');
+});
+
+test('fixture-scope evidence never becomes acceptance, even when every dimension passed', () => {
+  const r = buildNineDimReviewReceipt({ reviewId: 'r', targetId: 't', inputFingerprintSha256: FP, outputSha256: OUT, evidenceScope: 'fixture', dimensions: all('passed') });
+  assert.equal(r.outcome, 'pass');
+  const verdict = evaluatePerceivableAcceptance(r.perceivableReceipt);
+  assert.equal(verdict.accepted, false);
+  assert.ok(verdict.reasons.includes('fixture_evidence_not_acceptance'));
+  const real = buildNineDimReviewReceipt({ reviewId: 'r2', targetId: 't', inputFingerprintSha256: FP, outputSha256: OUT, evidenceScope: 'human_review', dimensions: all('passed') });
+  assert.equal(evaluatePerceivableAcceptance(real.perceivableReceipt, { currentOutputSha256: OUT }).accepted, true);
+});
+
+test('the scope follows where the bytes came from; over-claiming is refused', () => {
+  assert.equal(evidenceScopeForOrigin('provider_output'), 'provider_sample');
+  assert.equal(evidenceScopeForOrigin('local_render', 'local_render'), 'local_render');
+  assert.throws(() => evidenceScopeForOrigin('local_render', 'provider_sample'), (e) => e.code === 'evidence_scope_overclaim');
+  assert.throws(() => evidenceScopeForOrigin('fixture', 'human_review'), (e) => e.code === 'evidence_scope_overclaim');
+  assert.throws(() => evidenceScopeForOrigin('rumour'), (e) => e.code === 'unknown_evidence_origin');
+});
+
+test('Correction cards stay deduplicated, keep their scope and refuse anything the contract forbids', () => {
+  const finding = { target: 'clip_gate', time_range: [1, 2], issue_type: 'screen_direction_reversed', subject: 'Worker', severity: 'error' };
+  const first = mergeCorrectionCards([], [finding], { evidenceScope: 'local_render' });
+  const again = mergeCorrectionCards(first, [{ ...finding, severity: 'warning' }], { evidenceScope: 'local_render' });
+  assert.equal(again.length, 1);
+  assert.equal(again[0].revisionCount, 2);
+  assert.equal(again[0].contract, 'media.correction/1');
+  assert.throws(() => mergeCorrectionCards([], [finding]), (e) => e.code === 'invalid_correction_card', 'no scope, no card');
+  assert.throws(() => mergeCorrectionCards([], [{ ...finding, blast_radius: 'everything' }], { evidenceScope: 'fixture' }), (e) => e.code === 'invalid_correction_card');
+  assert.throws(() => toReviewReceiptWire({ reviewId: 'x' }, {}), (e) => e.code === 'review_project_required');
+  const { correctionCards } = buildImmediateDelivery({ deliveryId: 'd1', projectId: 'p', outputWorkspaceId: 'w', assetIds: ['a'],
+    dialogueResults: [{ shotId: 's1', action: 'emit_dialogue_gap', issueType: 'dialogue_gap' }] });
+  assert.equal(correctionCards[0].evidenceScope, 'local_render');
+});

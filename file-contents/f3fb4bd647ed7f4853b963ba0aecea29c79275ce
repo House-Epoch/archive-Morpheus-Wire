@@ -1,0 +1,150 @@
+// Migration 0015: every media_private, story_private and spatial_private key is owner- and project-scoped.
+//
+// Before 0015 media_private.assets.asset_id, shot_packets.shot_packet_id, jobs.job_id, the spatial world and scene ids,
+// story_private.projects.project_id, cards.card_id, class_lexicon.entity_id (and the rest) were global keys. Under RLS
+// another owner's row is invisible but still occupies the key, so the first owner to choose an id squatted it for
+// everyone. Two owners here use the SAME project id and the SAME ids, each through its own domain role and session.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+  onnotice: () => {},
+};
+const PROJECT = `ownkeys15_${crypto.randomUUID().slice(0, 8)}`;
+const A = crypto.randomUUID();
+const B = crypto.randomUUID();
+const SCHEMAS = ['media_private', 'story_private', 'spatial_private'];
+
+async function as(sql, role, owner, fn) {
+  return sql.begin(async (tx) => {
+    await tx.unsafe(`SET LOCAL ROLE ${role}`);
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+    return fn(tx);
+  });
+}
+
+describe('media, story and spatial keys are owner-scoped (0015)', () => {
+  let sql;
+  before(() => { sql = postgres(DB); });
+  after(async () => {
+    const del = (t) => sql.unsafe(`DELETE FROM ${t} WHERE project_id = $1`, [PROJECT]).catch(() => {});
+    for (const t of ['media_private.job_attempts', 'media_private.retry_episodes', 'media_private.jobs', 'media_private.references',
+      'media_private.shot_packets', 'media_private.assets', 'spatial_private.capture_receipts', 'spatial_private.check_reports',
+      'spatial_private.staged_scenes', 'spatial_private.world_bundles', 'spatial_private.worlds', 'story_private.known_facts',
+      'story_private.cards', 'story_private.class_lexicon', 'story_private.time_points', 'story_private.sources',
+      'story_private.projects']) await del(t);
+    await sql.end();
+  });
+
+  it('every primary, unique and foreign key in the three domains begins with (owner_auth_id, project_id)', async () => {
+    const rows = await sql`
+      SELECT n.nspname AS schema, c.relname AS table, k.contype AS type, pg_get_constraintdef(k.oid) AS def
+      FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = ANY(${SCHEMAS}) AND k.contype IN ('p', 'u', 'f')`;
+    assert.ok(rows.length >= 70, `keys found: ${rows.length}`);
+    // Every primary and foreign key is (owner, project, ...). A unique key is owner-first; the only ones that are not also
+    // project-scoped are Story's per-owner card, entity and fact ids (one owner's projects may not share them).
+    const notOwnerProject = rows.filter((r) => !/^(PRIMARY KEY|UNIQUE|FOREIGN KEY) \(owner_auth_id, project_id[,)]/.test(r.def));
+    assert.deepEqual(notOwnerProject.map((r) => `${r.schema}.${r.table}: ${r.def}`).sort(), [
+      'story_private.cards: UNIQUE (owner_auth_id, card_id)',
+      'story_private.class_lexicon: UNIQUE (owner_auth_id, entity_id)',
+      'story_private.known_facts: UNIQUE (owner_auth_id, fact_id)',
+    ], 'no global key remains');
+    for (const fk of rows.filter((r) => r.type === 'f')) {
+      assert.match(fk.def, /REFERENCES [a-z_]+\.[a-z_]+\(owner_auth_id, project_id[,)]/, `${fk.table}: ${fk.def}`);
+      assert.doesNotMatch(fk.def, /SET NULL$/, `${fk.table}: SET NULL must clear only the id column`);
+    }
+    const idx = await sql`
+      SELECT schemaname, indexname, indexdef FROM pg_indexes
+      WHERE schemaname = ANY(${SCHEMAS}) AND indexdef LIKE 'CREATE UNIQUE INDEX%'`;
+    for (const i of idx) assert.match(i.indexdef, /USING btree \(owner_auth_id, (project_id|card_id\)|entity_id\)|fact_id\))/, `${i.schemaname}.${i.indexname}`);
+    const pk = Object.fromEntries(rows.filter((r) => r.type === 'p').map((r) => [`${r.schema}.${r.table}`, r.def]));
+    assert.equal(pk['media_private.assets'], 'PRIMARY KEY (owner_auth_id, project_id, asset_id)');
+    assert.equal(pk['media_private.shot_packets'], 'PRIMARY KEY (owner_auth_id, project_id, shot_packet_id)');
+    assert.equal(pk['story_private.projects'], 'PRIMARY KEY (owner_auth_id, project_id)');
+    assert.equal(pk['story_private.cards'], 'PRIMARY KEY (owner_auth_id, project_id, card_id)');
+    assert.equal(pk['spatial_private.staged_scenes'], 'PRIMARY KEY (owner_auth_id, project_id, staged_scene_id)');
+  });
+
+  it('two owners with the same project id hold the same media ids, and each upsert touches only its own row', async () => {
+    for (const [owner, label] of [[A, 'a'], [B, 'b']]) {
+      await as(sql, 'role_media_app', owner, async (tx) => {
+        await tx`INSERT INTO media_private.assets (asset_id, project_id, owner_auth_id, asset_role, bucket_id, object_path, sha256, mime_type, byte_size)
+          VALUES ('asset_shared', ${PROJECT}, ${owner}::uuid, 'SourceUpload', 'morpheus-assets', ${`${label}/x.png`}, ${label.repeat(64)}, 'image/png', 1)`;
+        await tx`INSERT INTO media_private.references (reference_id, project_id, owner_auth_id, reference_kind, asset_id)
+          VALUES ('ref_shared', ${PROJECT}, ${owner}::uuid, 'identity', 'asset_shared')`;
+        for (const prompt of [`first ${label}`, `second ${label}`]) {
+          await tx`INSERT INTO media_private.shot_packets (shot_packet_id, project_id, owner_auth_id, output_workspace_id, shot_id,
+              presentation_plan_revision, method, tp_span, derived_duration_seconds, timing_mode, style_digest, compiled_prompt_text, dependency_digest)
+            VALUES ('sp_shared', ${PROJECT}, ${owner}::uuid, 'ws', 'shot', 1, 'storyboard_guided', ${['tp_0001']}, 4, 'native_audio', 'sd', ${prompt}, 'dd')
+            ON CONFLICT (owner_auth_id, project_id, shot_packet_id) DO UPDATE SET compiled_prompt_text = EXCLUDED.compiled_prompt_text`;
+        }
+        await tx`INSERT INTO media_private.jobs (job_id, project_id, owner_auth_id, model_id, medium, shot_packet_id, input_fingerprint, status)
+          VALUES ('job_shared', ${PROJECT}, ${owner}::uuid, 'm', 'video', 'sp_shared', 'fp', 'queued')`;
+      });
+    }
+    const packets = await sql`SELECT owner_auth_id::text AS owner, compiled_prompt_text FROM media_private.shot_packets
+      WHERE project_id = ${PROJECT} ORDER BY compiled_prompt_text`;
+    assert.deepEqual(packets.map((r) => [r.owner, r.compiled_prompt_text]), [[A, 'second a'], [B, 'second b']]);
+    for (const owner of [A, B]) {
+      const seen = await as(sql, 'role_media_app', owner, (tx) => tx`SELECT owner_auth_id::text AS o FROM media_private.assets WHERE asset_id = 'asset_shared'`);
+      assert.deepEqual(seen.map((r) => r.o), [owner]);
+    }
+    // A child row cannot point at another owner's parent: B's reference to an asset only A holds is refused.
+    await as(sql, 'role_media_app', A, (tx) => tx`INSERT INTO media_private.assets (asset_id, project_id, owner_auth_id, asset_role, bucket_id, object_path, sha256, mime_type, byte_size)
+      VALUES ('asset_only_a', ${PROJECT}, ${A}::uuid, 'SourceUpload', 'morpheus-assets', 'a/only.png', ${'c'.repeat(64)}, 'image/png', 1)`);
+    await assert.rejects(
+      sql`INSERT INTO media_private.references (reference_id, project_id, owner_auth_id, reference_kind, asset_id)
+        VALUES ('ref_cross', ${PROJECT}, ${B}::uuid, 'identity', 'asset_only_a')`,
+      (e) => e.code === '23503');
+  });
+
+  it('two owners with the same project id hold the same spatial world and scene ids', async () => {
+    for (const owner of [A, B]) {
+      await as(sql, 'role_spatial_app', owner, async (tx) => {
+        await tx`INSERT INTO spatial_private.worlds (world_id, project_id, owner_auth_id, title) VALUES ('world_shared', ${PROJECT}, ${owner}::uuid, 'w')`;
+        await tx`INSERT INTO spatial_private.world_bundles (bundle_id, world_id, project_id, owner_auth_id, bundle_sha256, is_current)
+          VALUES ('bundle_shared', 'world_shared', ${PROJECT}, ${owner}::uuid, 'sha', true)`;
+        await tx`INSERT INTO spatial_private.staged_scenes (staged_scene_id, project_id, owner_auth_id, world_id, bundle_id)
+          VALUES ('scene_shared', ${PROJECT}, ${owner}::uuid, 'world_shared', 'bundle_shared')`;
+      });
+    }
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM spatial_private.staged_scenes WHERE project_id = ${PROJECT} AND staged_scene_id = 'scene_shared'`;
+    assert.equal(n, 2);
+  });
+
+  it('two owners with the same project id hold the same story project, source, entity and card ids', async () => {
+    for (const [owner, label] of [[A, 'a'], [B, 'b']]) {
+      await as(sql, 'role_story_app', owner, async (tx) => {
+        await tx`INSERT INTO story_private.projects (project_id, owner_auth_id, title) VALUES (${PROJECT}, ${owner}::uuid, ${label})
+          ON CONFLICT (owner_auth_id, project_id) DO NOTHING`;
+        // Story child rows that do not name the owner take the session owner.
+        await tx`INSERT INTO story_private.sources (source_id, project_id, source_sha256, asset_id, tokenizer_ver)
+          VALUES ('src_shared', ${PROJECT}, 'sha', 'asset', 'v1')`;
+        await tx`INSERT INTO story_private.class_lexicon (entity_id, project_id, canonical_name, display_label, entity_class)
+          VALUES ('ent_shared', ${PROJECT}, 'Ren', 'Ren', 'character')`;
+        await tx`INSERT INTO story_private.cards (card_id, project_id, card_type, natural_key, facets)
+          VALUES ('card_shared', ${PROJECT}, 'scene', 'k', ${tx.json({ who: label })})
+          ON CONFLICT (owner_auth_id, project_id, card_id) DO UPDATE SET facets = EXCLUDED.facets`;
+      });
+    }
+    for (const [owner, label] of [[A, 'a'], [B, 'b']]) {
+      const cards = await as(sql, 'role_story_app', owner, (tx) => tx`SELECT owner_auth_id::text AS o, facets FROM story_private.cards WHERE card_id = 'card_shared'`);
+      assert.deepEqual(cards.map((r) => [r.o, r.facets.who]), [[owner, label]]);
+      const access = await as(sql, 'role_story_app', owner, (tx) => tx`SELECT owner_auth_id::text AS o, access_role FROM story_private.resolve_project_access(${PROJECT})`);
+      assert.deepEqual(access.map((r) => [r.o, r.access_role]), [[owner, 'owner']]);
+    }
+    // A maintenance connection (no session owner) cannot guess which of the two projects a child row belongs to.
+    await assert.rejects(
+      sql`INSERT INTO story_private.cards (card_id, project_id, card_type, natural_key) VALUES ('card_maint', ${PROJECT}, 'scene', 'm')`,
+      /project_owner_ambiguous/);
+  });
+});

@@ -1,0 +1,192 @@
+import { CONTRACT_DEFINITIONS, CONTRACT_BY_ID, USER_CONNECTION_WRITE_SCHEMA, GROUNDING_ELEMENT_ENUM, GROUNDING_MODE_ENUM } from './registry/namespaces.mjs';
+import {
+  ModelRegistry,
+  ALLOWED_MODEL_IDS,
+  RETIRED_PROVIDERS,
+  resolveModelForKind,
+  validateModelSelection,
+  UNSUPPORTED_MODEL_ROUTE,
+} from './registry/model-registry.mjs';
+import {
+  STRIPPED_WORKER_OPERATIONAL_FIELDS,
+  ENGINE_OWNED_STORED_PROPERTIES,
+  DEPENDENCY_TABLE,
+  buildDualSchemas,
+  computeOutOfDate,
+  evaluateDependencies,
+} from './registry/dual-schema.mjs';
+import {
+  canonicalizeJcs,
+  extractDigestEnvelope,
+  computeRequestDigest,
+  buildDedupeKey,
+  evaluateIdempotency,
+  computeInputFingerprint,
+  computeOutputHash,
+} from './crypto/jcs.mjs';
+import {
+  TIME_ANCHOR_MODES,
+  DURATION_SOURCES,
+  AUDIO_ANCHOR_MODES,
+  TIME_ANCHOR_MODE_ALIASES,
+  normalizeTimeAnchorMode,
+  validateTimePointSequence,
+  deriveTimePointIntervals,
+  applyDurationEdit,
+} from './registry/time-anchor.mjs';
+import { validateJsonSchema } from './validators/json-schema.mjs';
+import {
+  ENTITY_ID_PATTERN,
+  CARD_PREFIX_PATTERN,
+  ENTITY_LINK_PATTERN,
+  isEntityUlid,
+  validateDualLinkIndex,
+} from './validators/dual-index.mjs';
+import {
+  BYO_PROVIDERS,
+  FORBIDDEN_WALLET_OR_SECRET_FIELDS,
+  scanForForbiddenByoOrWalletFields,
+  projectMaskedUserConnection,
+  toMaskedConnectionSummary,
+  deriveKeyHintLast4,
+  requireByoConnection,
+} from './validators/byo-connection.mjs';
+import { synthesize, deriveMutations } from './conformance/synthesize.mjs';
+import {
+  BANNED_RENDER_TOKEN_RE,
+  RAW_ENTITY_ID_RE,
+  RAW_INTERNAL_ID_RE,
+  RAW_UUID_RE,
+  FIVE_GROUP_SLOT_ORDER,
+  validatePromptTextClean,
+  validateContiguousHalfOpenIntervals,
+  validateFiveGroupSlotOrder,
+  validateImageOverTextBaseline,
+  validateStructural,
+} from './validators/structural.mjs';
+import {
+  PERCEIVABLE_EVIDENCE_SCOPES,
+  PERCEIVABLE_DIMENSIONS,
+  buildPerceivableReceipt,
+  evaluatePerceivableAcceptance,
+} from './validators/perceivable.mjs';
+import {
+  PROMPT_ECONOMY_BLOCKS,
+  DEFAULT_MAX_CONTEXT_CHARS,
+  LOOK_DESCRIPTOR_RE,
+  validatePromptEconomy,
+} from './validators/prompt-economy.mjs';
+import { validateFlipbookCueTiming } from './validators/flipbook.mjs';
+import {
+  buildConflictAlert,
+  detectWardrobeStateConflict,
+  detectInclusionExclusionConflict,
+} from './validators/conflict-alert.mjs';
+
+/**
+ * Validates any payload against a named contract namespace and optional dual variant.
+ * @param {string} contractId
+ * @param {unknown} data
+ * @param {'base' | 'worker_input' | 'stored' | 'write'} [variant='base']
+ */
+export function validateContract(contractId, data, variant = 'base') {
+  const def = CONTRACT_BY_ID[contractId];
+  if (!def) {
+    return {
+      valid: false,
+      errors: [{ code: 'unknown_contract', jsonPath: '$', message: `Unknown contract "${contractId}"` }],
+    };
+  }
+  let schema = def.schema;
+  if (variant === 'write') {
+    if (!def.writeSchema) {
+      return {
+        valid: false,
+        errors: [{ code: 'unsupported_variant', jsonPath: '$', message: `Contract "${contractId}" has no write-only input schema` }],
+      };
+    }
+    return validateJsonSchema(def.writeSchema, data);
+  }
+  if (variant !== 'base') {
+    if (!def.supportsDualSchema) {
+      return {
+        valid: false,
+        errors: [{ code: 'unsupported_variant', jsonPath: '$', message: `Contract "${contractId}" has no dual ${variant} schema` }],
+      };
+    }
+    schema = buildDualSchemas(def.schema)[variant];
+  }
+  return validateJsonSchema(schema, data);
+}
+
+export {
+  CONTRACT_DEFINITIONS,
+  USER_CONNECTION_WRITE_SCHEMA,
+  GROUNDING_ELEMENT_ENUM,
+  GROUNDING_MODE_ENUM,
+  toMaskedConnectionSummary,
+  deriveKeyHintLast4,
+  requireByoConnection,
+  synthesize,
+  deriveMutations,
+  CONTRACT_BY_ID,
+  ModelRegistry,
+  ALLOWED_MODEL_IDS,
+  RETIRED_PROVIDERS,
+  resolveModelForKind,
+  validateModelSelection,
+  STRIPPED_WORKER_OPERATIONAL_FIELDS,
+  ENGINE_OWNED_STORED_PROPERTIES,
+  DEPENDENCY_TABLE,
+  buildDualSchemas,
+  computeOutOfDate,
+  evaluateDependencies,
+  canonicalizeJcs,
+  extractDigestEnvelope,
+  computeRequestDigest,
+  buildDedupeKey,
+  evaluateIdempotency,
+  validateJsonSchema,
+  ENTITY_ID_PATTERN,
+  CARD_PREFIX_PATTERN,
+  ENTITY_LINK_PATTERN,
+  isEntityUlid,
+  validateDualLinkIndex,
+  BYO_PROVIDERS,
+  FORBIDDEN_WALLET_OR_SECRET_FIELDS,
+  scanForForbiddenByoOrWalletFields,
+  projectMaskedUserConnection,
+  BANNED_RENDER_TOKEN_RE,
+  RAW_ENTITY_ID_RE,
+  RAW_INTERNAL_ID_RE,
+  RAW_UUID_RE,
+  FIVE_GROUP_SLOT_ORDER,
+  validatePromptTextClean,
+  validateContiguousHalfOpenIntervals,
+  validateFiveGroupSlotOrder,
+  validateImageOverTextBaseline,
+  validateStructural,
+  PERCEIVABLE_EVIDENCE_SCOPES,
+  PERCEIVABLE_DIMENSIONS,
+  buildPerceivableReceipt,
+  buildConflictAlert,
+  detectWardrobeStateConflict,
+  validateFlipbookCueTiming,
+  evaluatePerceivableAcceptance,
+  PROMPT_ECONOMY_BLOCKS,
+  DEFAULT_MAX_CONTEXT_CHARS,
+  LOOK_DESCRIPTOR_RE,
+  validatePromptEconomy,
+  detectInclusionExclusionConflict,
+  UNSUPPORTED_MODEL_ROUTE,
+  computeInputFingerprint,
+  computeOutputHash,
+  TIME_ANCHOR_MODES,
+  DURATION_SOURCES,
+  AUDIO_ANCHOR_MODES,
+  TIME_ANCHOR_MODE_ALIASES,
+  normalizeTimeAnchorMode,
+  validateTimePointSequence,
+  deriveTimePointIntervals,
+  applyDurationEdit,
+};

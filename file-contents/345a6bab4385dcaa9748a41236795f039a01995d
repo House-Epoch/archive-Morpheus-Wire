@@ -1,0 +1,178 @@
+// Step 2 pool recovery, proven offline through the real HTTPS transport with a recording fetch:
+// recorded 429 (rate limit) and 529 (overloaded) refusals are waited out and re-sent byte-identical,
+// and a paid reply that cannot be decoded is re-asked once. No network, no key.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createAnthropicStoryInvoker, runTwoStepComprehension, sliceSourceToTimePoints, TWO_STEP_WIRE_FORMAT,
+  refusalWaitMs, isRefusedReply,
+} from '../src/v2-comprehension/index.mjs';
+import { readRateLimitHint, parseModelJson } from '../src/v2-comprehension/anthropic-invoker.mjs';
+
+const SOURCE = 'Bea held the brass lantern in the hall. She heard the bell and looked toward the outer gate. '
+  + 'Tom crossed the courtyard and called to her. Bea waited beside the gate while Tom fetched a key.\n\n'
+  + 'The bell rang again across the empty square. Bea lifted the lantern and stepped through the gate. '
+  + 'Tom followed her into the cold street with the key in his hand. They walked toward the river without a word.\n\n'
+  + 'At the bridge Bea stopped and listened to the water. Tom set the key on the stone rail and waited for her to speak.';
+const CLOCK0 = Date.parse('2026-11-19T12:00:00Z');
+const USAGE = { input_tokens: 10, output_tokens: 40, cache_creation_input_tokens: 0, cache_read_input_tokens: 900 };
+
+// Recorded provider reply shapes (Messages API error and success envelopes).
+const RECORDED_429 = { type: 'error', error: { type: 'rate_limit_error', message: 'This request would exceed your organization\'s rate limit of 80,000 output tokens per minute.' } };
+const RECORDED_529 = { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } };
+
+function httpReply(status, payload, headers = {}) {
+  const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
+  return { ok: status === 200, status, headers: { get: (name) => lower[name.toLowerCase()] ?? (name === 'request-id' ? 'req_recorded' : null) },
+    text: async () => JSON.stringify(payload) };
+}
+const success = (text) => httpReply(200, { model: 'claude-opus-5-5', id: 'msg_recorded', stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: USAGE });
+const tpsReply = (pool, overrides = {}) => JSON.stringify({ phase: 'time_graph', wire_format: TWO_STEP_WIRE_FORMAT,
+  tps: pool.coreTpIds.map((id) => ({ tp: Number(id.slice(3)), d: 2, p: ['e1'] })), ...overrides });
+
+/**
+ * Builds a sequential recording harness. `script[label]` lists what the provider returns for that
+ * pool, in order; each item is (pool) => fetch reply. Calls past the script return a valid reply.
+ */
+function harness(script = {}) {
+  let clock = CLOCK0;
+  const sleeps = [];
+  const sent = [];
+  let current = null;
+  const fetchImpl = async (_url, options) => {
+    const { stage, label, pool } = current;
+    const body = options.body;
+    sent.push({ stage, label, body });
+    if (stage === 'lexicon') return success(JSON.stringify({ phase: 'lexicon', entities: [{ name: 'Bea', slug: 'bea', cls: 'character' }] }));
+    if (stage === 'cache_ready') return success(JSON.stringify({ phase: 'cache_ready', ready: true }));
+    const queue = script[label] ?? [];
+    const step = queue.shift();
+    return step ? step(pool, clock) : success(tpsReply(pool));
+  };
+  const transport = createAnthropicStoryInvoker({
+    authorizeRequest: async () => ({ allowed: true, receiptId: 'offline' }),
+    getApiKey: async () => 'synthetic-offline-value',
+    fetchImpl,
+    clock: () => clock,
+  });
+  const invoke = (stage) => async (args) => {
+    current = { stage, label: args.label ?? stage, pool: args.pool };
+    return transport({ ...args, stage, projectId: 'p', sourceId: 'source', ownerAuthId: 'owner', proposalId: 'offline' });
+  };
+  const timing = {
+    sleep: async (ms) => { sleeps.push(ms); clock += ms; },
+    now: () => clock,
+    random: () => 0.5,
+  };
+  return { invoke, timing, sleeps, sent };
+}
+
+async function run(h, extra = {}) {
+  const slicesResult = sliceSourceToTimePoints(SOURCE, { sourceId: 'source' });
+  const result = await runTwoStepComprehension({
+    projectId: 'p', sourceId: 'source', slicesResult, poolSize: 1, maxParallel: 1,
+    invokeStep1: h.invoke('lexicon'), invokeWarmup: h.invoke('cache_ready'), invokeStep2: h.invoke('time_graph'),
+    policyFlags: { STORY_ATOM_TWO_STEP_ENABLED: true }, requireVersionedWire: true,
+    refusalRetry: { maxRetries: 6, baseMs: 1000, maxMs: 60000, jitterMs: 1000 },
+    timing: h.timing, ...extra,
+  });
+  return { result, slicesResult };
+}
+
+test('recorded 429 and 529 refusals are waited out and re-sent; no failed pool and no pool paid twice', async () => {
+  const resetAt = new Date(CLOCK0 + 7000).toISOString();
+  const h = harness({
+    b01: [() => httpReply(429, RECORDED_429, { 'retry-after': '3', 'anthropic-ratelimit-output-tokens-reset': resetAt, 'anthropic-ratelimit-output-tokens-remaining': '0' })],
+    b02: [() => httpReply(529, RECORDED_529), () => httpReply(529, RECORDED_529)],
+  });
+  const { result, slicesResult } = await run(h);
+
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(result.failures, []);
+  assert.equal(result.coverage.accepted, slicesResult.tp_count);
+
+  // Every refused request was re-sent byte-identical, so the cached prefix is reused on the retry.
+  const step2 = h.sent.filter((row) => row.stage === 'time_graph');
+  for (const label of ['b01', 'b02']) {
+    const bodies = new Set(step2.filter((row) => row.label === label).map((row) => row.body));
+    assert.equal(bodies.size, 1, `${label} retries must be byte-identical`);
+  }
+  assert.equal(step2.filter((row) => row.label === 'b01').length, 2);
+  assert.equal(step2.filter((row) => row.label === 'b02').length, 3);
+
+  // Each pool has exactly one billed (200) reply: a pool that succeeded is never paid for again.
+  const billed = result.attempts.filter((a) => a.stage === 'time_graph' && a.outcome === 'response_recorded');
+  const perLabel = Object.groupBy(billed, (a) => a.label);
+  assert.ok(Object.values(perLabel).every((rows) => rows.length === 1));
+  assert.equal(result.attempts.filter((a) => a.outcome === 'refused').length, 3);
+  assert.equal(result.usageEvidence.scope, 'observed');
+  assert.equal(result.usageEvidence.refusedAttempts, 3);
+
+  // The 429 wait honors the later of retry-after (3 s) and the output-token reset (7 s), plus jitter.
+  assert.equal(result.refusals[0].http_status, 429);
+  assert.equal(result.refusals[0].waitMs, 7000 + 500);
+  // 529 carries no hint: exponential backoff 1 s then 2 s, plus jitter.
+  assert.deepEqual(result.refusals.slice(1).map((r) => [r.http_status, r.waitMs]), [[529, 1500], [529, 2500]]);
+  assert.deepEqual(h.sleeps, [7500, 1500, 2500]);
+});
+
+test('refusals past the retry budget fail only that pool, with the refusal named as the cause', async () => {
+  const always429 = Array.from({ length: 5 }, () => () => httpReply(429, RECORDED_429, { 'retry-after': '1' }));
+  const h = harness({ b02: always429 });
+  const { result } = await run(h, { refusalRetry: { maxRetries: 2, baseMs: 1000, maxMs: 60000, jitterMs: 0 } });
+  assert.equal(result.status, 'partial');
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0].code, 'pool_unavailable');
+  assert.equal(result.failures[0].cause, 'refused_after_retries');
+  assert.match(result.failures[0].reason, /HTTP 429 rate_limit_error/);
+  assert.equal(h.sent.filter((row) => row.label === 'b02').length, 3);
+});
+
+test('a paid reply that cannot be decoded is re-asked once; fenced JSON is read without a second call', async () => {
+  const h = harness({
+    b01: [(pool) => success(`Here is the batch:\n\`\`\`json\n${tpsReply(pool)}\n\`\`\``)],
+    b02: [() => success('I could not finish this batch.')],
+    b03: [(pool) => success(tpsReply(pool, { wire_format: 'full_keys/1' }))],
+  });
+  const { result } = await run(h);
+  assert.equal(result.status, 'completed');
+  assert.deepEqual(result.failures, []);
+  assert.equal(h.sent.filter((row) => row.label === 'b01').length, 1);
+  assert.equal(h.sent.filter((row) => row.label === 'b02').length, 1);
+  assert.equal(h.sent.filter((row) => row.label === 'b02-r').length, 1);
+  assert.equal(h.sent.filter((row) => row.label === 'b03-r').length, 1);
+  assert.deepEqual(result.decodeRecoveries.map((r) => [r.label, r.code]), [['b02', 'invalid_json'], ['b03', 'wire_mismatch']]);
+  const b01 = result.attempts.find((a) => a.label === 'b01');
+  assert.equal(b01.receipt.parseRecovery, 'fenced');
+  // The re-ask is the identical request, so it reads the same cached prefix.
+  assert.equal(h.sent.find((r) => r.label === 'b02').body, h.sent.find((r) => r.label === 'b02-r').body);
+});
+
+test('a pool that stays undecodable after its one re-ask fails with the decode cause and reason', async () => {
+  const h = harness({ b02: [() => success('nope')], 'b02-r': [() => success('still nope')] });
+  const { result } = await run(h);
+  assert.equal(result.status, 'partial');
+  assert.equal(result.failures.length, 1);
+  assert.equal(result.failures[0].cause, 'invalid_json');
+  assert.match(result.failures[0].reason, /b02-r: reply text is not JSON/);
+  assert.equal(h.sent.filter((row) => row.label.startsWith('b02')).length, 2);
+});
+
+test('rate-limit hint, wait policy and JSON recovery units', () => {
+  const now = CLOCK0;
+  const headers = (map) => ({ get: (n) => map[n] ?? null });
+  assert.equal(readRateLimitHint(headers({ 'retry-after': '12' }), now).retryAfterMs, 12000);
+  assert.equal(readRateLimitHint(headers({ 'anthropic-ratelimit-requests-reset': new Date(now + 2500).toISOString() }), now).retryAfterMs, 2500);
+  assert.equal(readRateLimitHint(headers({}), now).retryAfterMs, null);
+  const policy = { maxRetries: 6, baseMs: 2000, maxMs: 60000, jitterMs: 1000 };
+  const refused = { stop_reason: 'http_error', receipt: { http_status: 429, rateLimit: { retryAfterMs: 90000 } } };
+  assert.equal(isRefusedReply(refused), true);
+  assert.equal(isRefusedReply({ stop_reason: 'http_error', receipt: { http_status: 400 } }), false);
+  assert.equal(refusalWaitMs(refused, 0, policy, () => 0), 60000);
+  assert.equal(refusalWaitMs({ receipt: {} }, 5, policy, () => 0), 60000);
+  assert.equal(refusalWaitMs({ receipt: {} }, 1, policy, () => 1), 5000);
+  assert.deepEqual(parseModelJson('{"a":1}'), { parsed: { a: 1 }, recovery: null });
+  assert.deepEqual(parseModelJson('```json\n{"a":1}\n```'), { parsed: { a: 1 }, recovery: 'fenced' });
+  assert.deepEqual(parseModelJson('Sure: {"a":1} done'), { parsed: { a: 1 }, recovery: 'trimmed' });
+  assert.deepEqual(parseModelJson('no json'), { parsed: null, recovery: null });
+});

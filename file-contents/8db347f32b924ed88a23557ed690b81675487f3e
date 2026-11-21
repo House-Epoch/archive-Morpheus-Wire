@@ -1,0 +1,107 @@
+package com.storyatom.webhooks
+
+import com.storyatom.db.JobRepository
+import com.storyatom.db.WebhookDeliveriesTable
+import com.storyatom.db.nowTz
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.slf4j.LoggerFactory
+import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+class WebhookDispatcher(
+    private val jobs: JobRepository,
+    private val json: Json = Json { encodeDefaults = true },
+    private val defaultSecret: String = "",
+) {
+    private val log = LoggerFactory.getLogger(WebhookDispatcher::class.java)
+    private val client = HttpClient(CIO) {
+        install(HttpTimeout) {
+            requestTimeoutMillis = 15_000
+            connectTimeoutMillis = 5_000
+            socketTimeoutMillis = 15_000
+        }
+    }
+
+    suspend fun emit(jobId: UUID, event: String, fields: Map<String, String>) {
+        val job = jobs.get(jobId) ?: return
+        val url = job.webhookUrl ?: return
+        val payload = buildJsonObject {
+            put("event", event)
+            put("job_id", jobId.toString())
+            put("status", job.status.db())
+            put("phase", job.phase)
+            put("progress_pct", job.progressPct)
+            put("ts", System.currentTimeMillis())
+            for ((k, v) in fields) put(k, v)
+        }
+        deliver(jobId, event, url, payload, job.webhookSecret ?: defaultSecret)
+    }
+
+    private suspend fun deliver(
+        jobId: UUID,
+        event: String,
+        url: String,
+        payload: JsonObject,
+        secret: String,
+    ) {
+        val body = json.encodeToString(JsonObject.serializer(), payload)
+        val signature = if (secret.isNotBlank()) hmacSha256(secret, body) else ""
+        var code: Int? = null
+        var responseBody: String? = null
+        try {
+            val response = client.post(url) {
+                contentType(ContentType.Application.Json)
+                if (signature.isNotBlank()) header("X-StoryAtom-Signature", "sha256=$signature")
+                header("X-StoryAtom-Event", event)
+                header("X-StoryAtom-Job", jobId.toString())
+                setBody(body)
+            }
+            code = response.status.value
+            responseBody = response.bodyAsText().take(2000)
+            log.info("Webhook {} -> {} status={}", event, url, code)
+        } catch (e: Exception) {
+            responseBody = e.message
+            log.warn("Webhook delivery failed event={} url={}: {}", event, url, e.message)
+        }
+        transaction {
+            WebhookDeliveriesTable.insert {
+                it[id] = UUID.randomUUID()
+                it[WebhookDeliveriesTable.jobId] = jobId
+                it[WebhookDeliveriesTable.event] = event
+                it[targetUrl] = url
+                it[WebhookDeliveriesTable.payload] = payload
+                it[responseCode] = code
+                it[WebhookDeliveriesTable.responseBody] = responseBody
+                it[attempt] = 1
+                it[deliveredAt] = if (code != null && code in 200..299) nowTz() else null
+                it[createdAt] = nowTz()
+            }
+        }
+    }
+
+    fun close() = client.close()
+
+    companion object {
+        fun hmacSha256(secret: String, body: String): String {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+            return mac.doFinal(body.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        }
+    }
+}

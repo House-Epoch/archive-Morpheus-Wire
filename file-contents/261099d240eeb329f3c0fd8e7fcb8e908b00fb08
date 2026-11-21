@@ -1,0 +1,61 @@
+package com.storyatom.domain
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ProjectUsageReport(
+    val job_id: String,
+    val model: String,
+    val calculator: String,
+    val totals: UsageTotals,
+    val by_agent: List<UsageByAgent> = emptyList(),
+    val by_wave: List<UsageByWave> = emptyList(),
+    val by_node_type: List<UsageByNodeType> = emptyList(),
+    val agent_calls: Int = 0,
+    val nodes_with_usage: Int = 0,
+    val notes: List<String> = emptyList(),
+)
+
+@Serializable
+data class UsageTotals(
+    val input_tokens_api: Int = 0,
+    val output_tokens_api: Int = 0,
+    val input_tokens_est: Int = 0,
+    val output_tokens_est: Int = 0,
+    val total_tokens_api: Int = 0,
+    val total_tokens_est: Int = 0,
+    /** Preferred billable total: API when available, else estimate */
+    val total_tokens: Int = 0,
+)
+
+@Serializable
+data class UsageByAgent(
+    val agent_role: String,
+    val calls: Int,
+    val input_tokens_api: Int = 0,
+    val output_tokens_api: Int = 0,
+    val input_tokens_est: Int = 0,
+    val output_tokens_est: Int = 0,
+    val total_tokens: Int = 0,
+    val nodes_written: Int = 0,
+)
+
+@Serializable
+data class UsageByWave(
+    val wave: String,
+    val calls: Int,
+    val input_tokens: Int = 0,
+    val output_tokens: Int = 0,
+    val total_tokens: Int = 0,
+)
+
+@Serializable
+data class UsageByNodeType(
+    val type: String,
+    val nodes: Int,
+    val input_tokens_api: Int = 0,
+    val output_tokens_api: Int = 0,
+    val input_tokens_est: Int = 0,
+    val output_tokens_est: Int = 0,
+    val total_tokens: Int = 0,
+)

@@ -1,0 +1,52 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src');
+const IMPORT_RE = /(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s*['"](\.{1,2}\/[^'"]+)['"]|(?:^|\n)\s*import\s*['"](\.{1,2}\/[^'"]+)['"]/g;
+
+function listModules(dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listModules(full));
+    else if (entry.name.endsWith('.mjs')) out.push(full);
+  }
+  return out;
+}
+
+function edgesOf(file) {
+  const text = fs.readFileSync(file, 'utf8');
+  const targets = [];
+  for (const m of text.matchAll(IMPORT_RE)) {
+    targets.push(path.resolve(path.dirname(file), m[1] ?? m[2]));
+  }
+  return targets;
+}
+
+// Consumers' boundary lint (morpheus-runtime src/ci/boundary-lint.mjs) rejects any
+// relative import cycle in this package, so the package must hold that line itself.
+test('src has no relative import cycle', () => {
+  const graph = new Map(listModules(ROOT).map((f) => [f, edgesOf(f)]));
+  const state = new Map();
+  const cycles = [];
+  const stack = [];
+  function visit(node) {
+    state.set(node, 'open');
+    stack.push(node);
+    for (const next of graph.get(node) ?? []) {
+      if (!graph.has(next)) continue;
+      if (state.get(next) === 'open') {
+        cycles.push(stack.slice(stack.indexOf(next)).concat(next).map((f) => path.relative(ROOT, f)).join(' -> '));
+      } else if (!state.has(next)) {
+        visit(next);
+      }
+    }
+    stack.pop();
+    state.set(node, 'done');
+  }
+  for (const node of graph.keys()) if (!state.has(node)) visit(node);
+  assert.deepEqual(cycles, []);
+});

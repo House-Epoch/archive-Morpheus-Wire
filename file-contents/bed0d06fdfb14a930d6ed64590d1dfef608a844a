@@ -1,0 +1,28 @@
+-- Owner fences only move forward. A cutover or rollback advances the epoch
+-- (E -> E+1 -> E+2); nothing may lower an epoch or store generation, so a stale
+-- writer or dispatcher generation can never become current again.
+CREATE OR REPLACE FUNCTION runtime_private.enforce_domain_write_fence_monotonic()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.epoch < OLD.epoch THEN
+    RAISE EXCEPTION 'domain write fence epoch cannot move backwards (% -> %)', OLD.epoch, NEW.epoch
+      USING ERRCODE = '40001';
+  END IF;
+  IF NEW.store_generation < OLD.store_generation THEN
+    RAISE EXCEPTION 'domain write fence store generation cannot move backwards (% -> %)', OLD.store_generation, NEW.store_generation
+      USING ERRCODE = '40001';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DO $$
+DECLARE s text;
+BEGIN
+  FOREACH s IN ARRAY ARRAY['story_private','spatial_private','media_private','studio_private'] LOOP
+    EXECUTE format('DROP TRIGGER IF EXISTS domain_write_fence_monotonic ON %I.domain_write_fences', s);
+    EXECUTE format('CREATE TRIGGER domain_write_fence_monotonic BEFORE UPDATE ON %I.domain_write_fences
+                    FOR EACH ROW EXECUTE FUNCTION runtime_private.enforce_domain_write_fence_monotonic()', s);
+  END LOOP;
+END $$;
+
+REVOKE ALL ON FUNCTION runtime_private.enforce_domain_write_fence_monotonic() FROM PUBLIC;

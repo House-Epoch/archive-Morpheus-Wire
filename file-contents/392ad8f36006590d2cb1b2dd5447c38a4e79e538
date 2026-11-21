@@ -1,0 +1,185 @@
+// Multi-beat audio alignment for audio-anchored timing (PLAN-022 A-04): one measured track anchors several
+// TimePoints (whole track), or a shot uses a contiguous part of a longer track (partial span, exact slice).
+// The first half uses hand-written word timings (labelled synthetic). The live half speaks two real lines with
+// local Windows SAPI, measures them with local faster-whisper, cuts the spans and slices the track with
+// ffmpeg; it skips with a reason when those tools are missing.
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { compileShotPacket, resolveShotTimeAnchors } from '../src/application/shot-packet/compiler.mjs';
+import { sha256Hex } from '../src/application/references/exif-and-stapling.mjs';
+import { alignTrackToTimePoints } from '../src/application/audio/track-alignment.mjs';
+import { sliceAudioSpan } from '../src/adapters/asr/audio-slice.mjs';
+import { createLocalWhisperAsr } from '../src/adapters/asr/asr.mjs';
+
+const W = 'ent_worker_01';
+const tps = [
+  { tp_id: 'tp_0001', ordinal: 1, duration_seconds: 2, action_summary: 'The worker reaches the gate.', dialogue: [{ speaker_entity_id: W, delivery_mode: 'physically_spoken', text: 'The gate is open.' }] },
+  { tp_id: 'tp_0002', ordinal: 2, duration_seconds: 2, action_summary: 'The worker looks back.', dialogue: [{ speaker_entity_id: W, delivery_mode: 'physically_spoken', text: 'Bring the cart.' }] },
+  { tp_id: 'tp_0003', ordinal: 3, duration_seconds: 2, action_summary: 'The worker waves.', dialogue: [{ speaker_entity_id: W, delivery_mode: 'physically_spoken', text: 'Hurry now.' }] },
+];
+// SYNTHETIC word timings (not measured) for a 6.2 s track with three lines separated by silence.
+const WORDS = [
+  ['The', 0.2, 0.32], ['gate', 0.32, 0.55], ['is', 0.55, 0.7], ['open.', 0.7, 1.1],
+  ['Bring', 2.3, 2.6], ['the', 2.6, 2.7], ['cart.', 2.7, 3.2],
+  ['Hurry', 4.6, 5.0], ['now.', 5.0, 5.5],
+].map(([word, start, end]) => ({ word, start, end }));
+const SILENCES = [{ start: 1.1, end: 2.3 }, { start: 3.2, end: 4.6 }, { start: 5.5, end: 6.2 }];
+
+const ref = (role, assetId, displayLabel, extra = {}) => ({
+  role, assetId, displayLabel, exifOrientation: 1, url: `https://assets.local/${assetId}`,
+  cleanOriginalSha256: sha256Hex(`${assetId}:c`), derivativeSha256: sha256Hex(`${assetId}:d`), ...extra,
+});
+const base = (over = {}) => ({
+  projectId: 'proj_gate', outputWorkspaceId: 'ws_gate', shotId: 'shot_gate', medium: 'film_cut',
+  method: 'reference_guided', timeAnchorMode: 'supplied_audio', timePoints: tps,
+  entityBindings: [{ entityId: W, displayLabel: 'Worker', kind: 'character', referenceRoleUsed: 'character_sheet' }],
+  references: [ref('character_sheet', 'sheet_worker', 'Worker'), ref('style_sheet', 'style_gate', 'Style')],
+  ...over,
+});
+const codeIs = (c) => (e) => e.code === c;
+
+function trackFrom(aligned, extra = {}) {
+  return { asset_id: 'scene_track', sha256: sha256Hex('track'), url: 'https://assets.local/track.wav', duration_seconds: 6.2,
+    spans: aligned.spans, speechSegments: aligned.speechSegments, ...extra };
+}
+
+describe('alignment of one track to several TimePoints (synthetic timings)', () => {
+  it('cuts each boundary inside the measured silence and covers the whole track', () => {
+    const a = alignTrackToTimePoints({ words: WORDS, timePoints: tps, trackDurationSeconds: 6.2, silences: SILENCES });
+    assert.equal(a.status, 'aligned');
+    assert.equal(a.scope, 'whole_track');
+    assert.deepEqual(a.spans, [
+      { tp_id: 'tp_0001', start: 0, end: 1.7 },
+      { tp_id: 'tp_0002', start: 1.7, end: 3.9 },
+      { tp_id: 'tp_0003', start: 3.9, end: 6.2 },
+    ]);
+    assert.equal(a.check.check, 'audio_track_span_alignment');
+    assert.equal(a.check.measuredValue, 1.2);
+  });
+
+  it('never invents a span: unheard line, silent TimePoint and overlapping lines are unresolved', () => {
+    assert.equal(alignTrackToTimePoints({ words: WORDS.slice(0, 4), timePoints: tps, trackDurationSeconds: 6.2 }).reason, 'lines_not_heard');
+    assert.equal(alignTrackToTimePoints({ words: WORDS, timePoints: [...tps, { tp_id: 'tp_0004', dialogue: [] }], trackDurationSeconds: 6.2 }).reason, 'time_point_without_speech');
+    const overlap = WORDS.map((w) => (w.word === 'Bring' ? { ...w, start: 1.0 } : w));
+    assert.equal(alignTrackToTimePoints({ words: overlap, timePoints: tps, trackDurationSeconds: 6.2 }).reason, 'overlapping_lines');
+  });
+});
+
+describe('compile with a whole-track anchor', () => {
+  it('locks each TimePoint to its measured span, sends one audio reference and places every cue in shot time', async () => {
+    const a = alignTrackToTimePoints({ words: WORDS, timePoints: tps, trackDurationSeconds: 6.2, silences: SILENCES });
+    const out = await compileShotPacket(base({ audioTracks: [trackFrom(a)] }));
+    assert.deepEqual(out.intervals.map((iv) => [iv.tp_id, iv.start, iv.end]), [['tp_0001', 0, 1.7], ['tp_0002', 1.7, 3.9], ['tp_0003', 3.9, 6.2]]);
+    assert.equal(out.shotPacket.duration_seconds, 6.2);
+    const audio = out.dispatchManifest.video.references.filter((r) => r.modality === 'audio');
+    assert.equal(audio.length, 1);
+    assert.equal(audio[0].ordinal, '@audio1');
+    assert.equal(audio[0].assetId, 'scene_track');
+    assert.equal(audio[0].scope, 'whole_track');
+    assert.deepEqual([audio[0].startSeconds, audio[0].endSeconds], [0, 6.2]);
+    assert.deepEqual(out.speechCues.map((c) => [c.tp_id, c.start, c.end, c.audioOrdinal]), [
+      ['tp_0001', 0.2, 1.1, '@audio1'], ['tp_0002', 2.3, 3.2, '@audio1'], ['tp_0003', 4.6, 5.5, '@audio1']]);
+    assert.equal(out.speechCueStatus, 'aligned');
+    const prompt = out.dispatchManifest.video.payload.prompt;
+    assert.match(prompt, /Speech cue: Worker says "Bring the cart\." from 2\.3s to 3\.2s, exactly as heard on @audio1/);
+    assert.ok(out.timeAnchorMode === 'supplied_audio' || out.shotPacket.timeAnchorMode === 'supplied_audio');
+  });
+});
+
+describe('compile with a partial span of a longer track', () => {
+  const a = alignTrackToTimePoints({ words: WORDS, timePoints: tps, trackDurationSeconds: 6.2, silences: SILENCES });
+  const shotTps = tps.slice(1);
+
+  it('requires the exact slice derivative and names the cut', async () => {
+    await assert.rejects(compileShotPacket(base({ timePoints: shotTps, audioTracks: [trackFrom(a)] })),
+      (e) => e.code === 'audio_slice_required' && e.detail.start === 1.7 && e.detail.end === 6.2 && e.detail.sourceAssetId === 'scene_track');
+    const wrongCut = { asset_id: 'slice_1', sha256: sha256Hex('s'), url: 'https://assets.local/slice.wav', start: 1.5, end: 6.2 };
+    await assert.rejects(compileShotPacket(base({ timePoints: shotTps, audioTracks: [trackFrom(a, { slice: wrongCut })] })), codeIs('audio_slice_required'));
+  });
+
+  it('with the slice: shot time starts at the cut, cues shift with it, and the reference names its source span', async () => {
+    const slice = { asset_id: 'slice_1', sha256: sha256Hex('s'), url: 'https://assets.local/slice.wav', start: 1.7, end: 6.2 };
+    const out = await compileShotPacket(base({ timePoints: shotTps, audioTracks: [trackFrom(a, { slice })] }));
+    assert.deepEqual(out.intervals.map((iv) => [iv.tp_id, iv.start, iv.end]), [['tp_0002', 0, 2.2], ['tp_0003', 2.2, 4.5]]);
+    const [audio] = out.dispatchManifest.video.references.filter((r) => r.modality === 'audio');
+    assert.equal(audio.assetId, 'slice_1');
+    assert.equal(audio.scope, 'partial_span');
+    assert.deepEqual([audio.sourceAssetId, audio.sourceStartSeconds, audio.sourceEndSeconds], ['scene_track', 1.7, 6.2]);
+    assert.deepEqual(out.speechCues.map((c) => [c.start, c.end]), [[0.6, 1.5], [2.9, 3.8]]);
+  });
+
+  it('refuses gaps, mid-word cuts, shuffled order, double anchors and an estimate-mode shot', async () => {
+    const gap = { ...trackFrom(a), spans: [{ tp_id: 'tp_0001', start: 0, end: 1.6 }, { tp_id: 'tp_0002', start: 1.7, end: 3.9 }, { tp_id: 'tp_0003', start: 3.9, end: 6.2 }] };
+    await assert.rejects(compileShotPacket(base({ audioTracks: [gap] })), codeIs('audio_track_span_gap'));
+    const midWord = { ...trackFrom(a), spans: [{ tp_id: 'tp_0001', start: 0, end: 0.6 }, { tp_id: 'tp_0002', start: 0.6, end: 3.9 }, { tp_id: 'tp_0003', start: 3.9, end: 6.2 }] };
+    await assert.rejects(compileShotPacket(base({ audioTracks: [midWord] })), codeIs('speech_segment_crosses_span'));
+    const shuffled = { ...trackFrom(a), spans: [{ tp_id: 'tp_0002', start: 0, end: 1.7 }, { tp_id: 'tp_0001', start: 1.7, end: 3.9 }, { tp_id: 'tp_0003', start: 3.9, end: 6.2 }] };
+    await assert.rejects(compileShotPacket(base({ audioTracks: [shuffled] })), codeIs('audio_track_order_mismatch'));
+    await assert.rejects(compileShotPacket(base({ audioTracks: [trackFrom(a)], suppliedAudioAnchors: { tp_0001: { audio_anchor_asset_id: 'x', duration_seconds: 1.7 } } })),
+      codeIs('ambiguous_audio_anchor'));
+    await assert.rejects(resolveShotTimeAnchors({ timePoints: tps, timeAnchorMode: 'opus_context', audioTracks: [trackFrom(a)] }), codeIs('audio_track_requires_audio_anchor_mode'));
+  });
+
+  it('an unmeasured track is unresolved, not given invented cues', async () => {
+    const { speechSegments: _s, ...noWords } = trackFrom(a);
+    const out = await compileShotPacket(base({ audioTracks: [noWords] }));
+    assert.equal(out.speechCueStatus, 'unresolved');
+    assert.deepEqual(out.speechCues, []);
+    assert.ok(out.conflictAlerts.some((x) => x.code === 'speech_cue_unmeasured'));
+  });
+});
+
+function sapiAvailable() {
+  if (process.platform !== 'win32') return false;
+  const r = spawnSync('powershell', ['-NoProfile', '-Command', 'Add-Type -AssemblyName System.Speech; "ok"'], { encoding: 'utf8' });
+  return r.status === 0 && r.stdout.includes('ok');
+}
+const asr = createLocalWhisperAsr();
+const liveReason = !sapiAvailable() ? 'Windows SAPI speech not available' : !(await asr.availability()).available ? 'local faster-whisper model not available' : false;
+
+describe('live local: two spoken lines in one track, aligned, sliced and re-heard', { skip: liveReason }, () => {
+  it('measures the boundary in real silence and the slice holds only the second line', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mw-multibeat-'));
+    try {
+      const say = (text, file) => execFileSync('powershell', ['-NoProfile', '-Command',
+        `Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('${file}'); $s.Speak('${text}'); $s.Dispose()`]);
+      const a = path.join(dir, 'a.wav');
+      const b = path.join(dir, 'b.wav');
+      say('The gate is open.', a);
+      say('Bring the cart.', b);
+      const track = path.join(dir, 'track.wav');
+      execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-y', '-loglevel', 'error', '-i', a, '-i', b, '-filter_complex',
+        '[0:a]aresample=16000,apad=pad_dur=1.2[x];[1:a]aresample=16000,apad=pad_dur=0.4[y];[x][y]concat=n=2:v=0:a=1[out]', '-map', '[out]', '-c:a', 'pcm_s16le', track]);
+      const probe = JSON.parse(execFileSync(process.env.FFPROBE_PATH || 'ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', track]).toString());
+      const duration = Math.round(Number(probe.format.duration) * 1000) / 1000;
+      const heard = await asr.transcribe(track);
+      const two = tps.slice(0, 2);
+      const aligned = alignTrackToTimePoints({ words: heard.words, timePoints: two, trackDurationSeconds: duration, silences: heard.silences });
+      assert.equal(aligned.status, 'aligned', JSON.stringify({ aligned, heard: heard.text }));
+      const cut = aligned.spans[0].end;
+      assert.ok(cut > aligned.speechSegments[0].end && cut < aligned.speechSegments[1].start, 'boundary sits in the silence');
+
+      const slicePath = path.join(dir, 'slice.wav');
+      const sliced = await sliceAudioSpan({ inputPath: track, outputPath: slicePath, start: cut, end: duration });
+      assert.ok(Math.abs(sliced.durationSeconds - (duration - cut)) <= 0.005);
+      const reheard = await asr.transcribe(slicePath);
+      assert.match(reheard.text.toLowerCase(), /bring the cart/);
+      assert.doesNotMatch(reheard.text.toLowerCase(), /gate/);
+
+      const out = await compileShotPacket(base({ timePoints: [tps[1]], audioTracks: [{ asset_id: 'live_track', sha256: sha256Hex('live'), duration_seconds: duration,
+        spans: aligned.spans, speechSegments: aligned.speechSegments,
+        slice: { asset_id: 'live_slice', sha256: sliced.sha256, url: 'https://assets.local/live_slice.wav', start: cut, end: duration } }] }));
+      assert.equal(out.speechCues.length, 1);
+      // The cue inside the slice is where ASR hears the line in the slice itself (within 0.3 s).
+      const firstWord = reheard.words[0];
+      assert.ok(Math.abs(out.speechCues[0].start - firstWord.start) <= 0.3, JSON.stringify({ cue: out.speechCues[0], firstWord }));
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+});

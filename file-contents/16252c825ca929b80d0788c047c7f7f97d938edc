@@ -1,0 +1,157 @@
+// Local OCR port for comic page inspection (no network, no paid service).
+//
+// `createWindowsOcr` uses the operating system's built-in Windows.Media.Ocr
+// engine through PowerShell. `createRecordedOcr` replays recorded lines for
+// offline tests. Both return { engine, lines: [{ text, bbox: {x,y,width,height} }] }
+// with pixel boxes on the image as given (callers pass EXIF-1 normalized PNGs).
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
+
+import { inspectComicPage } from '../../application/assembly/comic-correction.mjs';
+
+function makeError(code, message, status = 500) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  return err;
+}
+
+const PS_OCR = String.raw`
+param([string]$ImagePath)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime]
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + '`' + String.raw`1' })[0]
+function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
+$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($ImagePath)) ([Windows.Storage.StorageFile])
+$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if ($null -eq $engine) { throw 'no OCR language installed' }
+$result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+$lines = @()
+foreach ($line in $result.Lines) {
+  $xs = @(); $ys = @(); $x2 = @(); $y2 = @()
+  foreach ($w in $line.Words) { $r = $w.BoundingRect; $xs += $r.X; $ys += $r.Y; $x2 += ($r.X + $r.Width); $y2 += ($r.Y + $r.Height) }
+  $minX = ($xs | Measure-Object -Minimum).Minimum; $minY = ($ys | Measure-Object -Minimum).Minimum
+  $maxX = ($x2 | Measure-Object -Maximum).Maximum; $maxY = ($y2 | Measure-Object -Maximum).Maximum
+  $lines += [pscustomobject]@{ text = $line.Text; bbox = [pscustomobject]@{ x = $minX; y = $minY; width = ($maxX - $minX); height = ($maxY - $minY) } }
+}
+$stream.Dispose()
+[pscustomobject]@{ lines = $lines } | ConvertTo-Json -Depth 5 -Compress
+`;
+
+function runPowershell(args, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const env = {};
+    for (const k of ['SystemRoot', 'SYSTEMROOT', 'windir', 'PATH', 'Path', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'PSModulePath']) {
+      if (process.env[k] !== undefined) env[k] = process.env[k];
+    }
+    const child = spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...args], { stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL', env });
+    let out = '';
+    let err = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { if (err.length < 32 * 1024) err += d; });
+    child.on('error', (e) => reject(makeError('ocr_unavailable', e.message, 503)));
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(makeError('ocr_failed', err.slice(-1500) || `exit ${code}`, 502))));
+  });
+}
+
+export function createWindowsOcr({ timeoutMs = 60_000, upscale = 2 } = {}) {
+  async function recognize(imageBytes) {
+    if (process.platform !== 'win32') throw makeError('ocr_unavailable', 'Windows OCR requires Windows', 503);
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'morpheus-ocr-'));
+    try {
+      const meta = await sharp(imageBytes).metadata();
+      // Upscaling small lettering improves recognition; boxes are mapped back.
+      const png = await sharp(imageBytes).rotate().resize({ width: Math.round(meta.width * upscale) }).png().toBuffer();
+      const imgPath = path.join(dir, 'page.png');
+      const scriptPath = path.join(dir, 'ocr.ps1');
+      await fs.writeFile(imgPath, png);
+      await fs.writeFile(scriptPath, PS_OCR, 'utf8');
+      const raw = await runPowershell(['-File', scriptPath, imgPath], timeoutMs);
+      const parsed = JSON.parse(raw.trim() || '{"lines":[]}');
+      const list = Array.isArray(parsed.lines) ? parsed.lines : parsed.lines ? [parsed.lines] : [];
+      return {
+        engine: 'windows.media.ocr',
+        lines: list.map((l) => ({
+          text: String(l.text ?? ''),
+          bbox: { x: l.bbox.x / upscale, y: l.bbox.y / upscale, width: l.bbox.width / upscale, height: l.bbox.height / upscale },
+        })),
+      };
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }
+  return {
+    engine: 'windows.media.ocr',
+    async availability() {
+      if (process.platform !== 'win32') return { available: false, reason: 'not_windows' };
+      try {
+        const probe = await sharp({ create: { width: 320, height: 80, channels: 3, background: '#ffffff' } })
+          .composite([{ input: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80"><text x="10" y="55" font-family="Arial" font-size="40" fill="#000">HELLO</text></svg>') }])
+          .png().toBuffer();
+        const r = await recognize(probe);
+        return r.lines.some((l) => /hello/i.test(l.text)) ? { available: true } : { available: false, reason: 'ocr_probe_unreadable' };
+      } catch (e) {
+        return { available: false, reason: e.code ?? 'ocr_failed', detail: String(e.message).slice(-300) };
+      }
+    },
+    recognize,
+  };
+}
+
+export function createRecordedOcr(recordings) {
+  return {
+    engine: 'recorded',
+    async availability() { return { available: true }; },
+    async recognize(_bytes, key) {
+      const rec = recordings?.[key];
+      if (!rec) throw makeError('ocr_recording_missing', `No recorded OCR for ${key}`, 404);
+      return { engine: 'recorded', ...rec };
+    },
+  };
+}
+
+function bboxPx(b, w, h) {
+  const n = b.unit === 'normalized';
+  return { x: b.x * (n ? w : 1), y: b.y * (n ? h : 1), width: b.width * (n ? w : 1), height: b.height * (n ? h : 1) };
+}
+
+/**
+ * Assigns OCR lines to authored balloons by the line's centre falling inside
+ * the balloon box, in reading order, and returns observations for
+ * `inspectComicPage`. A balloon with no recognised line has no observation.
+ */
+export function ocrObservationsForBalloons({ lines = [], expectedDialogues = [], imageWidth, imageHeight }) {
+  return expectedDialogues.map((exp, i) => {
+    const box = bboxPx(exp.balloon_bbox, imageWidth, imageHeight);
+    const inside = lines.filter((l) => {
+      const cx = l.bbox.x + l.bbox.width / 2;
+      const cy = l.bbox.y + l.bbox.height / 2;
+      return cx >= box.x && cx <= box.x + box.width && cy >= box.y && cy <= box.y + box.height;
+    }).sort((a, b) => a.bbox.y - b.bbox.y || a.bbox.x - b.bbox.x);
+    return {
+      balloon_id: exp.balloon_id ?? null,
+      reading_order: exp.reading_order ?? i,
+      text: inside.map((l) => l.text).join(' ').trim(),
+      ocr_line_count: inside.length,
+    };
+  }).filter((o) => o.text);
+}
+
+/** OCR -> observations -> inspection, on the actual page bytes. */
+export async function inspectComicPageWithOcr({ imageBytes, expectedDialogues = [], ocr, recordingKey } = {}) {
+  const meta = await sharp(imageBytes).metadata();
+  const result = await ocr.recognize(imageBytes, recordingKey);
+  const ocrObservations = ocrObservationsForBalloons({ lines: result.lines, expectedDialogues, imageWidth: meta.width, imageHeight: meta.height });
+  return { ...inspectComicPage({ expectedDialogues, ocrObservations }), ocrEngine: result.engine, ocrObservations, ocrLines: result.lines };
+}

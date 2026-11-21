@@ -1,0 +1,59 @@
+// T-05: every Runtime host refuses to start when the installed contracts or
+// runtime package disagree with releases/lock.json (fail closed, before
+// binding a port or reading a request).
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+import { startHttpServer, createRuntimeDispatcher } from '../src/hosts/index.mjs';
+import { assertRuntimeReleaseLock } from '../src/hosts/release-guard.mjs';
+import { RUNTIME_ROOT } from './support/portal.mjs';
+
+const LOCK = path.join(RUNTIME_ROOT, 'releases', 'lock.json');
+
+describe('startup release-lock rejection', () => {
+  let dir, tampered;
+  before(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'morpheus-lock-'));
+    const lock = JSON.parse(fs.readFileSync(LOCK, 'utf8'));
+    lock.contracts.namespaceCount += 1;
+    tampered = path.join(dir, 'lock.json');
+    fs.writeFileSync(tampered, JSON.stringify(lock));
+  });
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it('the shipped lock matches the installed contracts and runtime', () => {
+    const result = assertRuntimeReleaseLock();
+    assert.equal(result.valid, true);
+  });
+
+  it('HTTP host rejects a mismatched lock before listening', async () => {
+    await assert.rejects(
+      startHttpServer({ dispatcher: createRuntimeDispatcher(), authenticateRequest: () => null, releaseLockPath: tampered }),
+      (err) => err.code === 'ERR_RELEASE_LOCK_MISMATCH' && err.mismatches.some((m) => m.field === 'contractsModule.namespaceCount'),
+    );
+  });
+
+  it('HTTP host starts with the shipped lock', async () => {
+    const srv = await startHttpServer({ dispatcher: createRuntimeDispatcher(), authenticateRequest: () => null });
+    await srv.close();
+  });
+
+  for (const [name, entry, args] of [['MCP stdio host', 'src/hosts/stdio.mjs', []], ['morpheus CLI', 'src/hosts/cli.mjs', ['capabilities', '--json']]]) {
+    it(`${name} exits non-zero on a mismatched lock without serving`, () => {
+      const run = spawnSync(process.execPath, [path.join(RUNTIME_ROOT, entry), ...args], {
+        env: { ...process.env, MORPHEUS_RELEASE_LOCK_PATH: tampered, MORPHEUS_RUNTIME_URL: 'http://127.0.0.1:9' },
+        input: '{"jsonrpc":"2.0","id":1,"method":"ping"}\n',
+        encoding: 'utf8',
+        timeout: 20_000,
+        windowsHide: true,
+      });
+      assert.notEqual(run.status, 0, run.stdout);
+      assert.match(run.stderr, /release_lock_mismatch/);
+      assert.equal(run.stdout.includes('"result"'), false, 'must not answer any request');
+    });
+  }
+});

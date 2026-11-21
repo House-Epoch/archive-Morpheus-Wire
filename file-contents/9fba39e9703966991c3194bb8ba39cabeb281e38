@@ -1,0 +1,71 @@
+// Reads a SpatialLang `spatiallang.shot_package/1` (with `evidence`) as Media's input.
+//
+// The package digest (sha256 of RFC 8785 JCS over everything but `digest`) covers the evidence, so a
+// tampered subject track is refused here, before it can steer a paid shot. The evidence's
+// `spatialCheckReport` is exactly the ShotPacket compiler's `spatialCheckReport` input.
+import crypto from 'node:crypto';
+import { canonicalizeJcs } from '@morpheus/contracts';
+
+export const SHOT_PACKAGE_CONTRACT = 'spatiallang.shot_package/1';
+export const SHOT_EVIDENCE_CONTRACT = 'spatiallang.shot_evidence/1';
+
+function packageError(code, message, status = 422, detail) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  if (detail !== undefined) err.detail = detail;
+  return err;
+}
+
+export function shotPackageDigest(pkg) {
+  const { digest: _digest, ...body } = pkg;
+  return crypto.createHash('sha256').update(canonicalizeJcs(body)).digest('hex');
+}
+
+/**
+ * Verify a shot package and return what Media consumes.
+ * @param {object} pkg
+ * @param {{ requireEvidence?: boolean }} [options]
+ */
+export function readShotPackage(pkg, { requireEvidence = true } = {}) {
+  if (!pkg || pkg.contract !== SHOT_PACKAGE_CONTRACT) throw packageError('unsupported_shot_package', `Expected ${SHOT_PACKAGE_CONTRACT}`, 400);
+  if (!/^[a-f0-9]{64}$/.test(String(pkg.digest ?? '')) || shotPackageDigest(pkg) !== pkg.digest) {
+    throw packageError('shot_package_digest_mismatch', 'The shot package does not match its digest (edited after export)', 422);
+  }
+  const sceneRequest = pkg.sceneRequest;
+  if (!sceneRequest || sceneRequest.contract !== 'spatial.scene_request/1') throw packageError('invalid_shot_package', 'The package carries no scene request', 400);
+  const timing = pkg.shot?.timing ?? {};
+  const base = {
+    bundleId: pkg.bundleId,
+    worldRevision: pkg.worldRevision,
+    worldDigest: pkg.worldDigest,
+    sceneId: pkg.sceneId,
+    sceneRequest,
+    timing,
+    packageDigest: pkg.digest,
+  };
+  if (!pkg.evidence) {
+    if (requireEvidence) throw packageError('shot_evidence_missing', 'Export the shot with evidence (GET /api/shot?evidence=1) so its subject tracks are measured', 422);
+    return { ...base, evidence: null, spatialCheckReport: null, subjectTracks: [] };
+  }
+  const ev = pkg.evidence;
+  if (ev.contract !== SHOT_EVIDENCE_CONTRACT || ev.operation !== 'scene.evidence' || !ev.spatialCheckReport) {
+    throw packageError('invalid_shot_evidence', `Evidence must be ${SHOT_EVIDENCE_CONTRACT} from scene.evidence`, 422);
+  }
+  const report = ev.spatialCheckReport;
+  const tracks = report.rendered?.subjectTracks ?? [];
+  const frameCount = ev.span?.frameCount;
+  for (const track of tracks) {
+    const samples = track?.samples ?? [];
+    if (!Number.isInteger(frameCount) || samples.length !== frameCount) {
+      throw packageError('invalid_shot_evidence', `Subject track "${track?.subject}" has ${samples.length} samples for ${frameCount} measured frames`, 422);
+    }
+    for (let i = 0; i < samples.length; i += 1) {
+      const s = samples[i];
+      if (!Number.isFinite(s?.t) || !Number.isFinite(s?.x) || s.x < 0 || s.x > 1 || (i > 0 && !(s.t > samples[i - 1].t))) {
+        throw packageError('invalid_shot_evidence', `Subject track "${track?.subject}" sample ${i} is not an ordered in-frame position`, 422);
+      }
+    }
+  }
+  return { ...base, evidence: ev, sceneDigest: ev.sceneDigest, span: ev.span, spatialCheckReport: report, subjectTracks: tracks };
+}

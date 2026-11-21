@@ -1,0 +1,11 @@
+import {readFile} from 'node:fs/promises';
+import {parseEnv} from 'node:util';
+import {spawnSync} from 'node:child_process';
+const env=parseEnv(await readFile('.env','utf8'));
+if(!env.DATABASE_URL)throw new Error('DATABASE_URL missing');
+const result=spawnSync('npx',['supabase','db','push','--db-url',env.DATABASE_URL,'--skip-vault','--yes'],{encoding:'utf8',windowsHide:true,shell:true});
+let output=(result.stdout??'')+(result.stderr??'');
+for(const secret of Object.values(env))if(secret&&secret.length>15)output=output.replaceAll(secret,'[REDACTED]');
+try{const password=decodeURIComponent(new URL(env.DATABASE_URL).password);if(password)output=output.replaceAll(password,'[REDACTED]');}catch{}
+console.log(output);
+process.exit(result.status??1);

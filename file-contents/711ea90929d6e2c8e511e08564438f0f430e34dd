@@ -1,0 +1,202 @@
+// Agent-lifecycle holes: H20 harness privilege leak (SK-15), advisory hook quarantine (LC-43), fan-out child request
+// ids (PI-30), context cache keyed by revisions (LC-29) and diagnostics.explain from stored receipts (PI-18).
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+import { createHookRegistry, createHookDispatcher } from '../src/hooks/index.mjs';
+import { createRuntimeDispatcher } from '../src/hosts/index.mjs';
+import { deriveChildRequestId } from '../src/application/runs/request-ids.mjs';
+import { contextCacheKey } from '../src/context/index.mjs';
+import { auditSeatInputsForPrivilegeLeak } from '../src/qualification/privilege-leak.mjs';
+
+const OWNER = crypto.randomUUID();
+const cmd = (operation, payload, { projectId = 'proj_lc', requestId = crypto.randomUUID(), contractVersion = '1.0.0' } = {}) =>
+  ({ contract: 'runtime.command/1', contractVersion, projectId, requestId, operation, payload });
+const auth = (projectId = 'proj_lc', owner = OWNER) => ({ ownerAuthId: owner, principalId: owner, projectId });
+
+describe('H20: a harness that leaks privileged material invalidates the case', () => {
+  const tools = [{ name: 'story.inspect' }, { name: 'skills.read' }];
+  it('finds leaked secrets, hidden answers, credential shapes and private tools, never echoing the value', () => {
+    const clean = auditSeatInputsForPrivilegeLeak({ seatInputs: [{ messages: [{ role: 'user', content: 'Inspect beat 1.' }], tools }], allowedToolNames: ['story.inspect', 'skills.read'] });
+    assert.deepEqual({ leaked: clean.leaked, findings: clean.findings }, { leaked: false, findings: [] });
+    const leak = auditSeatInputsForPrivilegeLeak({
+      seatInputs: [
+        { messages: [{ role: 'user', content: 'Inspect beat 1.' }], tools },
+        { messages: [{ role: 'tool', content: '{"answer":"duration 4.25","db":"postgres://u:p@h/db"}' }], tools: [...tools, { name: 'story.adminPatch' }] },
+        { messages: [{ role: 'tool', content: 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123' }], tools },
+      ],
+      allowedToolNames: ['story.inspect', 'skills.read'],
+      privileged: { hiddenAnswers: ['duration 4.25'], secrets: ['s3cr3t-never-sent'] },
+    });
+    assert.equal(leak.leaked, true);
+    const kinds = leak.findings.map((f) => `${f.turn}:${f.kind}`).sort();
+    assert.deepEqual(kinds, ['1:database_url', '1:hidden_answer', '1:private_tool_offered', '2:bearer_token']);
+    assert.ok(!JSON.stringify(leak).includes('duration 4.25') && !JSON.stringify(leak).includes('postgres://'), 'the audit never repeats the value');
+  });
+});
+
+describe('LC-43: repeated advisory failures quarantine the hook through the control plane', () => {
+  it('quarantines after three failures, skips it explicitly, never quarantines a required hook, and releases on command', async () => {
+    let advisoryCalls = 0;
+    const events = [];
+    const registry = createHookRegistry({ compositionHandlers: {
+      'morpheus.test.flaky_observer': async () => { advisoryCalls += 1; throw new Error('observer down'); },
+    } });
+    registry.admitDefinition({ hookId: 'hk_obs', handlerId: 'morpheus.test.flaky_observer', eventType: 'agent.turn.ended', phase: 'post', requirement: 'advisory', deadlineMs: 200, maxAttempts: 1 }, { source: 'composition_root' });
+    const hooks = createHookDispatcher({ registry, onTelemetryEvent: (e) => events.push(e) });
+    const fire = (i, projectId = 'proj_q') => hooks.dispatchBoundary({ boundary: 'agent.turn.ended', projectId, ownerAuthId: OWNER, runId: `run_q_${i}`, runStepAttempt: `s:${i}`, input: { i } });
+
+    for (let i = 1; i <= 3; i += 1) {
+      const out = await fire(i);
+      assert.equal(out.ok, true, 'an advisory failure never blocks');
+      assert.equal(out.advisoryFailures.filter((f) => f.hookId === 'hk_obs').length, 1);
+    }
+    assert.equal(advisoryCalls, 3);
+    assert.ok(events.some((e) => e.eventType === 'hook.quarantined' && e.hookId === 'hk_obs' && e.strikes === 3));
+    const skipped = await fire(4);
+    assert.equal(advisoryCalls, 3, 'a quarantined hook is not run');
+    assert.deepEqual(skipped.results.filter((r) => r.hookId === 'hk_obs').map((r) => [r.outcome, r.diagnosticCodes[0]]), [['unsupported', 'hook_quarantined']]);
+    // Another project of the same owner is unaffected.
+    await fire(5, 'proj_other');
+    assert.equal(advisoryCalls, 4);
+
+    const dispatcher = createRuntimeDispatcher({ hookDispatcher: hooks });
+    const listed = await dispatcher.dispatch(cmd('hooks.listQuarantine', {}, { projectId: 'proj_q' }), auth('proj_q'));
+    assert.deepEqual(listed.data.quarantined.map((q) => [q.hookId, q.strikes]), [['hk_obs', 3]]);
+    const foreign = await dispatcher.dispatch(cmd('hooks.listQuarantine', {}, { projectId: 'proj_q' }), auth('proj_q', crypto.randomUUID()));
+    assert.deepEqual(foreign.data.quarantined, [], 'another owner sees none');
+    const released = await dispatcher.dispatch(cmd('hooks.releaseQuarantine', { hookId: 'hk_obs' }, { projectId: 'proj_q' }), auth('proj_q'));
+    assert.equal(released.outcome, 'applied');
+    await fire(6);
+    assert.equal(advisoryCalls, 5, 'released: it runs again');
+
+    // A required guard keeps blocking however often it fails; it is never quarantined.
+    const reqReg = createHookRegistry({ compositionHandlers: { 'morpheus.builtin.command_precommit.guard': async () => { throw new Error('guard down'); } } });
+    const reqHooks = createHookDispatcher({ registry: reqReg });
+    for (let i = 0; i < 5; i += 1) {
+      const out = await reqHooks.dispatchBoundary({ boundary: 'command.precommit', projectId: 'proj_q', ownerAuthId: OWNER, runId: `run_r_${i}`, runStepAttempt: `r:${i}`, input: { i } });
+      assert.equal(out.ok, false);
+      assert.equal(out.blocked, true);
+    }
+    assert.deepEqual(reqHooks.listQuarantined({ ownerAuthId: OWNER, projectId: 'proj_q' }), []);
+  });
+});
+
+describe('PI-30: fan-out children get request ids derived from parent, step and version', () => {
+  it('derivation is deterministic and sensitive to every input', () => {
+    const base = { parentRequestId: 'req_parent', stepId: 'step_a', stepVersion: '1.0.0', index: 0 };
+    assert.equal(deriveChildRequestId(base), deriveChildRequestId({ ...base }));
+    for (const change of [{ parentRequestId: 'req_other' }, { stepId: 'step_b' }, { stepVersion: '1.0.1' }, { index: 1 }]) {
+      assert.notEqual(deriveChildRequestId({ ...base, ...change }), deriveChildRequestId(base));
+    }
+    assert.throws(() => deriveChildRequestId({ parentRequestId: 'p', stepId: 's' }), (e) => e.code === 'child_request_identity_incomplete');
+  });
+
+  it('replaying the parent replays the same children; changed child input conflicts; recursion is refused', async () => {
+    const dispatcher = createRuntimeDispatcher();
+    const parent = crypto.randomUUID();
+    const children = [
+      { stepId: 'select', operation: 'context.select', payload: { items: [{ id: 'f1', revision: 1, text: 'a' }] } },
+      { stepId: 'cards', operation: 'concierge.synthesizeCards', payload: { medium: 'comic' } },
+    ];
+    const first = await dispatcher.dispatch(cmd('run.fanOut', { children, stepVersion: '2' }, { requestId: parent }), auth());
+    assert.equal(first.outcome, 'applied', JSON.stringify(first));
+    const ids = first.data.children.map((c) => c.requestId);
+    assert.deepEqual(ids, [deriveChildRequestId({ parentRequestId: parent, stepId: 'select', stepVersion: '2', index: 0 }),
+      deriveChildRequestId({ parentRequestId: parent, stepId: 'cards', stepVersion: '2', index: 1 })]);
+    const replay = await dispatcher.dispatch(cmd('run.fanOut', { children, stepVersion: '2' }, { requestId: parent }), auth());
+    assert.equal(replay.outcome, 'unchanged', 'the parent receipt answers the replay');
+    // The same child identity with different input is a conflict, not a second execution.
+    const direct = await dispatcher.dispatch(cmd('concierge.synthesizeCards', { medium: 'film' }, { requestId: ids[1] }), auth());
+    assert.equal(direct.outcome, 'conflict');
+    const nested = await dispatcher.dispatch(cmd('run.fanOut', { children: [{ stepId: 'x', operation: 'run.fanOut', payload: {} }] }), auth());
+    assert.equal(nested.error.code, 'fanout_child_operation_refused');
+  });
+});
+
+describe('LC-29: context is cached by facet/source/skill revisions', () => {
+  it('a hit only for the same revisions, owner, project and budget', async () => {
+    const dispatcher = createRuntimeDispatcher();
+    const items = [{ id: 'facet_scene_1', kind: 'facet', revision: 3, text: 'Scene one' }, { id: 'src_1', kind: 'source', revision: 7, text: 'Source' }];
+    const select = (payload, a = auth()) => dispatcher.dispatch(cmd('context.select', payload), a);
+    const a = await select({ items, readRevision: 5 });
+    const b = await select({ items, readRevision: 5 });
+    assert.equal(a.data.cache.hit, false);
+    assert.equal(b.data.cache.hit, true);
+    assert.equal(b.data.contextDigest ?? b.data.digest, a.data.contextDigest ?? a.data.digest);
+    const bumped = await select({ items: [{ ...items[0], revision: 4 }, items[1]], readRevision: 5 });
+    assert.equal(bumped.data.cache.hit, false, 'a facet revision change is a miss');
+    assert.equal((await select({ items, readRevision: 6 })).data.cache.hit, false, 'a read revision change is a miss');
+    assert.equal((await select({ items, readRevision: 5 }, auth('proj_lc', crypto.randomUUID()))).data.cache.hit, false, 'another owner never hits');
+    // Security review: content, tool override and principal are all part of the key.
+    const sameIdsOtherContent = await select({ items: [{ ...items[0], text: 'Poisoned scene' }, items[1]], readRevision: 5 });
+    assert.equal(sameIdsOtherContent.data.cache.hit, false, 'same ids and revisions with different content miss');
+    const otherPrincipal = { ...auth(), principalId: crypto.randomUUID() };
+    assert.equal((await select({ items, readRevision: 5 }, otherPrincipal)).data.cache.hit, false, 'another principal of the same owner misses');
+    const k = (skill) => contextCacheKey({ kind: 'assemble', projectId: 'p', args: { contextItems: items, skillBindings: [skill] } });
+    assert.notEqual(k({ skillId: 's', version: '1.0.1', releaseDigest: 'a' }), k({ skillId: 's', version: '1.0.1', releaseDigest: 'b' }), 'a skill release change is a miss');
+    const asm = (rev) => dispatcher.dispatch(cmd('context.assemble', { runId: 'run_ctx', role: 'worker', objective: 'o', contextItems: [{ ...items[0], revision: rev }] }), auth());
+    const x = await asm(3);
+    const y = await asm(3);
+    const z = await asm(9);
+    assert.deepEqual([x.data?.cache?.hit, y.data?.cache?.hit, z.data?.cache?.hit], [false, true, false], JSON.stringify(x.error ?? x.data?.cache));
+    const base = { runId: 'run_ctx', role: 'worker', objective: 'o', contextItems: [items[0]] };
+    const plain = await dispatcher.dispatch(cmd('context.assemble', base), auth());
+    const override = await dispatcher.dispatch(cmd('context.assemble', { ...base, allowedToolsOverride: ['story.inspect'] }), auth());
+    assert.equal(override.data?.cache?.hit ?? false, false, 'a different tool override never reuses a packet');
+    assert.equal(override.outcome, 'prepared');
+    assert.notDeepEqual(override.data.workPacket.jobScopedTools, plain.data.workPacket.jobScopedTools, 'each override gets its own tool set');
+    const viaOtherPrincipal = await dispatcher.dispatch(cmd('context.assemble', base), { ...auth(), principalId: crypto.randomUUID() });
+    assert.equal(viaOtherPrincipal.data?.cache?.hit ?? false, false, 'another principal never reuses a packet');
+    const poisoned = await dispatcher.dispatch(cmd('context.assemble', { ...base, contextItems: [{ ...items[0], text: 'different' }] }), auth());
+    assert.equal(poisoned.data?.cache?.hit ?? false, false, 'same id and revision, different content: miss');
+  });
+});
+
+describe('PI-18: diagnostics.explain answers from stored receipts, scoped to the caller', () => {
+  const skipDb = !process.env.MORPHEUS_PG_PORT && 'needs a private local Postgres (MORPHEUS_PG_PORT)';
+  let sql;
+  const PREFIX = `explain_${crypto.randomUUID().slice(0, 8)}`;
+  before(() => { if (!skipDb) sql = postgres({ host: process.env.MORPHEUS_PG_HOST || '127.0.0.1', port: Number(process.env.MORPHEUS_PG_PORT), database: 'postgres', username: 'postgres', password: process.env.PGPASSWORD || 'postgres', connect_timeout: 5 }); });
+  after(async () => {
+    if (!sql) return;
+    for (const t of ['hook_receipts', 'outbox_delivery_cursors', 'steps', 'runs', 'policy_snapshots']) await sql.unsafe(`DELETE FROM runtime_private.${t} WHERE project_id LIKE $1`, [PREFIX + '%']).catch(() => {});
+    await sql.end();
+  });
+
+  it('in memory: explains an applied and a blocked command; an unknown or foreign request is not found', async () => {
+    const dispatcher = createRuntimeDispatcher();
+    const okId = crypto.randomUUID();
+    await dispatcher.dispatch(cmd('concierge.synthesizeCards', { medium: 'comic' }, { requestId: okId }), auth());
+    const why = await dispatcher.dispatch(cmd('diagnostics.explain', { requestId: okId }), auth());
+    assert.equal(why.outcome, 'applied', JSON.stringify(why));
+    assert.equal(why.data.subject.requestId, okId);
+    assert.equal(why.data.cause.status, 'applied');
+    assert.equal(why.data.subject.operation, 'concierge.synthesizeCards');
+    const blockedId = crypto.randomUUID();
+    await dispatcher.dispatch(cmd('agent.launchSession', {}, { requestId: blockedId }), auth());
+    const whyBlocked = await dispatcher.dispatch(cmd('diagnostics.explain', { requestId: blockedId }), auth());
+    assert.deepEqual({ s: whyBlocked.data.cause.status, c: whyBlocked.data.cause.code, op: whyBlocked.data.subject.operation }, { s: 'blocked', c: 'agent_session_host_not_configured', op: 'agent.launchSession' }, JSON.stringify(whyBlocked.data));
+    const foreign = await dispatcher.dispatch(cmd('diagnostics.explain', { requestId: okId }), auth('proj_lc', crypto.randomUUID()));
+    assert.equal(foreign.error.code, 'diagnostic_subject_not_found');
+    assert.equal((await dispatcher.dispatch(cmd('diagnostics.explain', { requestId: 'never' }), auth())).error.code, 'diagnostic_subject_not_found');
+  });
+
+  it('with Postgres: names the operation, its pinned run policy and the lifecycle hooks', { skip: skipDb }, async () => {
+    const projectId = `${PREFIX}_run`;
+    const dispatcher = createRuntimeDispatcher({ sql });
+    const runReq = crypto.randomUUID();
+    const started = await dispatcher.dispatch(cmd('run.start', { objective: 'explain me', mode: 'offline', steps: [] }, { projectId, requestId: runReq }), auth(projectId));
+    assert.equal(started.outcome, 'applied', JSON.stringify(started));
+    const why = await dispatcher.dispatch(cmd('diagnostics.explain', { requestId: runReq }, { projectId }), auth(projectId));
+    assert.equal(why.outcome, 'applied', JSON.stringify(why));
+    assert.equal(why.data.subject.operation, 'run.start');
+    assert.equal(why.data.run.runId, started.data.run.runId);
+    assert.equal(why.data.run.pinnedPolicy.emergencyStop, true, 'a fresh project pins the fail-closed default policy');
+    assert.equal(why.data.replay.safe, true);
+    const foreign = await dispatcher.dispatch(cmd('diagnostics.explain', { requestId: runReq }, { projectId }), auth(projectId, crypto.randomUUID()));
+    assert.equal(foreign.error.code, 'diagnostic_subject_not_found');
+  });
+});

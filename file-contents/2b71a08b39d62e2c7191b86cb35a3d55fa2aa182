@@ -1,0 +1,61 @@
+{
+  "name": "@morpheus/runtime",
+  "version": "1.0.0",
+  "lockfileVersion": 3,
+  "requires": true,
+  "packages": {
+    "": {
+      "name": "@morpheus/runtime",
+      "version": "1.0.0",
+      "dependencies": {
+        "@morpheus/contracts": "file:vendor/morpheus-contracts-1.0.0.tgz",
+        "postgres": "^4.1.1"
+      },
+      "bin": {
+        "morpheus": "src/hosts/cli.mjs",
+        "morpheus-callmesh": "src/agent-host/callmesh-operator.mjs",
+        "morpheus-mcp": "src/hosts/stdio.mjs",
+        "morpheus-qualify": "src/qualification/fresh-agent.mjs"
+      },
+      "devDependencies": {
+        "@morpheus/skills": "file:vendor/morpheus-skills-1.1.0.tgz"
+      },
+      "engines": {
+        "node": ">=24 <27"
+      }
+    },
+    "node_modules/@morpheus/contracts": {
+      "version": "1.0.0",
+      "resolved": "file:vendor/morpheus-contracts-1.0.0.tgz",
+      "integrity": "sha512-8Vrv0QJKtMDtu/bXJf2dn3QWiTBq1RioPjVlkaoOj1ESjRBZPD2mjDI+m+3nHfME05uSQf8K0fRtM7iXwZjaMA==",
+      "engines": {
+        "node": ">=24 <27"
+      }
+    },
+    "node_modules/@morpheus/skills": {
+      "version": "1.1.0",
+      "resolved": "file:vendor/morpheus-skills-1.1.0.tgz",
+      "integrity": "sha512-f/UzbCjX4oLBL8z2yLKKP920v3pnIzg62//1/INk2HdJPzsU5mGBABXTPXTdkQ6toFFPYSJkk7+Q/c1utyYVZA==",
+      "dev": true,
+      "dependencies": {
+        "@morpheus/contracts": "file:vendor/morpheus-contracts-1.0.0.tgz"
+      },
+      "engines": {
+        "node": ">=24.0.0"
+      }
+    },
+    "node_modules/postgres": {
+      "version": "4.1.1",
+      "resolved": "https://registry.npmjs.org/postgres/-/postgres-4.1.1.tgz",
+      "integrity": "sha512-1kJDojqNZC+iTHHXh6eif0J98LUtyLAePe/qkW1GK35eh2JixlsAiIKq3FGI+xqI+SUGTNodzf7TScVeIIyUug==",
+      "license": "Unlicense",
+      "engines": {
+        "node": ">=18"
+      },
+      "funding": {
+        "type": "individual",
+        "url": "https://github.com/sponsors/porsager"
+      }
+    }
+  }
+}

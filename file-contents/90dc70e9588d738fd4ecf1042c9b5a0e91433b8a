@@ -1,0 +1,166 @@
+package com.storyatom.db
+
+import org.jetbrains.exposed.sql.Table
+import org.jetbrains.exposed.sql.javatime.timestampWithTimeZone
+import org.jetbrains.exposed.sql.json.jsonb
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import java.time.OffsetDateTime
+
+private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+object JobsTable : Table("jobs") {
+    val id = uuid("id")
+    val title = text("title").nullable()
+    val status = text("status")
+    val phase = text("phase")
+    val progressPct = integer("progress_pct")
+    val errorMessage = text("error_message").nullable()
+    val webhookUrl = text("webhook_url").nullable()
+    val webhookSecret = text("webhook_secret").nullable()
+    val autoApprove = bool("auto_approve")
+    val options = jsonb<JsonObject>("options", json)
+    val showcase = jsonb<JsonObject>("showcase", json).nullable()
+    val usageReport = jsonb<JsonObject>("usage_report", json).nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+    val updatedAt = timestampWithTimeZone("updated_at")
+    val completedAt = timestampWithTimeZone("completed_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+object SourceDocumentsTable : Table("source_documents") {
+    val id = uuid("id")
+    val jobId = uuid("job_id")
+    val filename = text("filename").nullable()
+    val contentType = text("content_type").nullable()
+    val originalText = text("original_text")
+    val byteSize = integer("byte_size").nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object SourceGridLinesTable : Table("source_grid_lines") {
+    val id = long("id").autoIncrement()
+    val jobId = uuid("job_id")
+    val lineNo = integer("line_no")
+    val indent = integer("indent")
+    val text = text("text")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object GraphNodesTable : Table("graph_nodes") {
+    val id = uuid("id")
+    val jobId = uuid("job_id")
+    val nodeKey = text("node_key")
+    val type = text("type")
+    val label = text("label").nullable()
+    val payload = jsonb<JsonObject>("payload", json)
+    val dirty = bool("dirty")
+    val inferred = bool("inferred")
+    val version = integer("version")
+    val inputTokensApi = integer("input_tokens_api").nullable()
+    val outputTokensApi = integer("output_tokens_api").nullable()
+    val inputTokensEst = integer("input_tokens_est").nullable()
+    val outputTokensEst = integer("output_tokens_est").nullable()
+    val agentRole = text("agent_role").nullable()
+    val agentRunId = uuid("agent_run_id").nullable()
+    val usageMeta = jsonb<JsonObject>("usage_meta", json)
+    val createdAt = timestampWithTimeZone("created_at")
+    val updatedAt = timestampWithTimeZone("updated_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object GraphEdgesTable : Table("graph_edges") {
+    val id = uuid("id")
+    val jobId = uuid("job_id")
+    val fromKey = text("from_key")
+    val toKey = text("to_key")
+    val kind = text("kind")
+    val meta = jsonb<JsonObject>("meta", json)
+    val createdAt = timestampWithTimeZone("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object DirtyQueueTable : Table("dirty_queue") {
+    val id = long("id").autoIncrement()
+    val jobId = uuid("job_id")
+    val nodeKey = text("node_key")
+    val reason = text("reason").nullable()
+    val enqueuedAt = timestampWithTimeZone("enqueued_at")
+    val processedAt = timestampWithTimeZone("processed_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+object AgentRunsTable : Table("agent_runs") {
+    val id = uuid("id")
+    val jobId = uuid("job_id")
+    val agentRole = text("agent_role")
+    val wave = text("wave")
+    val model = text("model")
+    val status = text("status")
+    val inputTokens = integer("input_tokens").nullable()
+    val outputTokens = integer("output_tokens").nullable()
+    val inputTokensEst = integer("input_tokens_est").nullable()
+    val outputTokensEst = integer("output_tokens_est").nullable()
+    val calculator = text("calculator").nullable()
+    val nodesWritten = integer("nodes_written").nullable()
+    val requestJson = jsonb<JsonObject>("request_json", json).nullable()
+    val responseJson = jsonb<JsonObject>("response_json", json).nullable()
+    val usageMeta = jsonb<JsonObject>("usage_meta", json)
+    val errorMessage = text("error_message").nullable()
+    val startedAt = timestampWithTimeZone("started_at")
+    val finishedAt = timestampWithTimeZone("finished_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+object WebhookDeliveriesTable : Table("webhook_deliveries") {
+    val id = uuid("id")
+    val jobId = uuid("job_id")
+    val event = text("event")
+    val targetUrl = text("target_url")
+    val payload = jsonb<JsonObject>("payload", json)
+    val responseCode = integer("response_code").nullable()
+    val responseBody = text("response_body").nullable()
+    val attempt = integer("attempt")
+    val deliveredAt = timestampWithTimeZone("delivered_at").nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object EntityApprovalsTable : Table("entity_approvals") {
+    val id = uuid("id")
+    val jobId = uuid("job_id")
+    val status = text("status")
+    val notes = text("notes").nullable()
+    val requestedChanges = jsonb<JsonObject>("requested_changes", json).nullable()
+    val decidedAt = timestampWithTimeZone("decided_at").nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+    override val primaryKey = PrimaryKey(id)
+}
+
+object RepairsTable : Table("repairs") {
+    val id = uuid("id")
+    val jobId = uuid("job_id")
+    val phase = text("phase")
+    val nodeKey = text("node_key").nullable()
+    val fieldPath = text("field_path").nullable()
+    val scope = text("scope")
+    val status = text("status")
+    val validationError = text("validation_error")
+    val errorFingerprint = text("error_fingerprint")
+    val originalJson = jsonb<JsonElement>("original_json", json).nullable()
+    val replacementJson = jsonb<JsonElement>("replacement_json", json).nullable()
+    val attempts = integer("attempts")
+    val agentRunId = uuid("agent_run_id").nullable()
+    val failureError = text("failure_error").nullable()
+    val createdAt = timestampWithTimeZone("created_at")
+    val updatedAt = timestampWithTimeZone("updated_at")
+    val startedAt = timestampWithTimeZone("started_at").nullable()
+    val completedAt = timestampWithTimeZone("completed_at").nullable()
+    val failedAt = timestampWithTimeZone("failed_at").nullable()
+    override val primaryKey = PrimaryKey(id)
+}
+
+/** Helper for now() with timezone */
+fun nowTz(): OffsetDateTime = OffsetDateTime.now()

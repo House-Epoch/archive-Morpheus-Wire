@@ -1,0 +1,179 @@
+package com.storyatom.db
+
+import com.storyatom.domain.ProjectUsageReport
+import com.storyatom.domain.UsageByAgent
+import com.storyatom.domain.UsageByNodeType
+import com.storyatom.domain.UsageByWave
+import com.storyatom.domain.UsageTotals
+import com.storyatom.llm.TokenCalculator
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
+import java.util.UUID
+
+class UsageRepository(
+    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+) {
+    fun saveReport(jobId: UUID, report: ProjectUsageReport) = transaction {
+        val obj = json.encodeToJsonElement(report).jsonObject
+        JobsTable.update({ JobsTable.id eq jobId }) {
+            it[usageReport] = obj
+            it[updatedAt] = nowTz()
+        }
+    }
+
+    fun getReport(jobId: UUID): ProjectUsageReport? = transaction {
+        JobsTable.selectAll().where { JobsTable.id eq jobId }
+            .singleOrNull()
+            ?.get(JobsTable.usageReport)
+            ?.let { json.decodeFromJsonElement(ProjectUsageReport.serializer(), it) }
+    }
+
+    fun buildReport(jobId: UUID, model: String): ProjectUsageReport = transaction {
+        val runs = AgentRunsTable.selectAll()
+            .where { AgentRunsTable.jobId eq jobId }
+            .filter { it[AgentRunsTable.status] == "succeeded" }
+
+        var inApi = 0
+        var outApi = 0
+        var inEst = 0
+        var outEst = 0
+        val byAgent = mutableMapOf<String, MutableAgentAgg>()
+        val byWave = mutableMapOf<String, MutableWaveAgg>()
+
+        for (r in runs) {
+            val role = r[AgentRunsTable.agentRole]
+            val wave = r[AgentRunsTable.wave]
+            val ia = r[AgentRunsTable.inputTokens] ?: 0
+            val oa = r[AgentRunsTable.outputTokens] ?: 0
+            val ie = r[AgentRunsTable.inputTokensEst] ?: 0
+            val oe = r[AgentRunsTable.outputTokensEst] ?: 0
+            val nw = r[AgentRunsTable.nodesWritten] ?: 0
+            inApi += ia
+            outApi += oa
+            inEst += ie
+            outEst += oe
+
+            byAgent.getOrPut(role) { MutableAgentAgg() }.apply {
+                calls += 1
+                inputApi += ia
+                outputApi += oa
+                inputEst += ie
+                outputEst += oe
+                nodes += nw
+            }
+            byWave.getOrPut(wave) { MutableWaveAgg() }.apply {
+                calls += 1
+                input += ia.takeIf { it > 0 } ?: ie
+                output += oa.takeIf { it > 0 } ?: oe
+            }
+        }
+
+        val nodes = GraphNodesTable.selectAll()
+            .where { GraphNodesTable.jobId eq jobId }
+            .toList()
+        val byType = mutableMapOf<String, MutableNodeTypeAgg>()
+        var nodesWithUsage = 0
+        for (n in nodes) {
+            val t = n[GraphNodesTable.type]
+            val ia = n[GraphNodesTable.inputTokensApi] ?: 0
+            val oa = n[GraphNodesTable.outputTokensApi] ?: 0
+            val ie = n[GraphNodesTable.inputTokensEst] ?: 0
+            val oe = n[GraphNodesTable.outputTokensEst] ?: 0
+            if (ia + oa + ie + oe > 0) nodesWithUsage++
+            byType.getOrPut(t) { MutableNodeTypeAgg() }.apply {
+                count += 1
+                inputApi += ia
+                outputApi += oa
+                inputEst += ie
+                outputEst += oe
+            }
+        }
+
+        val totalApi = inApi + outApi
+        val totalEst = inEst + outEst
+        val preferred = if (totalApi > 0) totalApi else totalEst
+
+        ProjectUsageReport(
+            job_id = jobId.toString(),
+            model = model,
+            calculator = TokenCalculator.NAME,
+            totals = UsageTotals(
+                input_tokens_api = inApi,
+                output_tokens_api = outApi,
+                input_tokens_est = inEst,
+                output_tokens_est = outEst,
+                total_tokens_api = totalApi,
+                total_tokens_est = totalEst,
+                total_tokens = preferred,
+            ),
+            by_agent = byAgent.map { (role, a) ->
+                UsageByAgent(
+                    agent_role = role,
+                    calls = a.calls,
+                    input_tokens_api = a.inputApi,
+                    output_tokens_api = a.outputApi,
+                    input_tokens_est = a.inputEst,
+                    output_tokens_est = a.outputEst,
+                    total_tokens = (if (a.inputApi + a.outputApi > 0) a.inputApi + a.outputApi else a.inputEst + a.outputEst),
+                    nodes_written = a.nodes,
+                )
+            }.sortedByDescending { it.total_tokens },
+            by_wave = byWave.map { (wave, w) ->
+                UsageByWave(
+                    wave = wave,
+                    calls = w.calls,
+                    input_tokens = w.input,
+                    output_tokens = w.output,
+                    total_tokens = w.input + w.output,
+                )
+            }.sortedByDescending { it.total_tokens },
+            by_node_type = byType.map { (type, t) ->
+                UsageByNodeType(
+                    type = type,
+                    nodes = t.count,
+                    input_tokens_api = t.inputApi,
+                    output_tokens_api = t.outputApi,
+                    input_tokens_est = t.inputEst,
+                    output_tokens_est = t.outputEst,
+                    total_tokens = t.inputApi + t.outputApi + t.inputEst + t.outputEst,
+                )
+            }.sortedByDescending { it.total_tokens },
+            agent_calls = runs.size,
+            nodes_with_usage = nodesWithUsage,
+            notes = listOf(
+                "API token fields are billing truth when the provider returns usage.",
+                "Estimated tokens use ${TokenCalculator.NAME} (prompt+completion and payload sizing).",
+                "Node shares split the creating agent call evenly across nodes written in that batch.",
+                "Mechanical frames only store estimated payload tokens (no LLM call).",
+            ),
+        )
+    }
+
+    private class MutableAgentAgg {
+        var calls = 0
+        var inputApi = 0
+        var outputApi = 0
+        var inputEst = 0
+        var outputEst = 0
+        var nodes = 0
+    }
+
+    private class MutableWaveAgg {
+        var calls = 0
+        var input = 0
+        var output = 0
+    }
+
+    private class MutableNodeTypeAgg {
+        var count = 0
+        var inputApi = 0
+        var outputApi = 0
+        var inputEst = 0
+        var outputEst = 0
+    }
+}

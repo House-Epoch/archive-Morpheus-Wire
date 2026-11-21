@@ -1,0 +1,149 @@
+// Media consumes SpatialLang through its operation catalog (in-process published package or HTTP /v2/ops)
+// and through shot packages with measured evidence. tests/fixtures/spatial/walk-east.shot-package.json is
+// copied byte for byte from SpatialLang tests/fixtures/shot-package/ (maomao-spatial-cues @ f2aea46), where
+// it is regenerated from the walk-east scene by exportShotPackageWithEvidence: real engine frames.
+//
+// The live tests load SpatialLang's built package (SPATIALLANG_DIR, default the maomao-spatial-cues
+// worktree) and skip with a reason when it is absent; the fixture tests always run.
+import { describe, it, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import {
+  assertSpatialCatalog,
+  createHttpSpatialPort,
+  createInProcessSpatialPort,
+  createSpatialPortFromEnv,
+} from '../src/adapters/spatial/engine-port.mjs';
+import { readShotPackage, shotPackageDigest } from '../src/adapters/spatial/shot-package.mjs';
+import { prepareScene, verifyCaptureResult } from '../src/application/prepare-scene.mjs';
+import { compileScreenDirections } from '../src/application/shot-packet/compiler.mjs';
+import { checkScreenDirectionAgainstPrevis } from '../src/application/review/perceivable.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FIXTURE = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/spatial/walk-east.shot-package.json'), 'utf8'));
+const redigest = (pkg) => ({ ...pkg, digest: shotPackageDigest(pkg) });
+const codeIs = (c) => (e) => e.code === c;
+
+describe('shot package with evidence (fixture from the real engine)', () => {
+  it('verifies the digest and hands Media the measured subject tracks', () => {
+    const read = readShotPackage(FIXTURE);
+    assert.equal(read.subjectTracks[0].subject, 'ren');
+    assert.equal(read.subjectTracks[0].samples.length, FIXTURE.evidence.span.frameCount);
+    assert.equal(read.sceneDigest, FIXTURE.evidence.sceneDigest);
+    const dirs = compileScreenDirections({ movements: [{ subject: '@ren', screen_direction: 'left_to_right' }], spatialCheckReport: read.spatialCheckReport });
+    assert.equal(dirs[0].source, 'previs_subject_track');
+    assert.equal(dirs[0].direction, 'left_to_right');
+  });
+
+  it('refuses a tampered track, a package without evidence, and evidence whose tracks do not match its frames', () => {
+    const tampered = structuredClone(FIXTURE);
+    tampered.evidence.spatialCheckReport.rendered.subjectTracks[0].samples.reverse();
+    assert.throws(() => readShotPackage(tampered), codeIs('shot_package_digest_mismatch'));
+    const { evidence: _e, ...bare } = FIXTURE;
+    assert.throws(() => readShotPackage(redigest(bare)), codeIs('shot_evidence_missing'));
+    const short = structuredClone(FIXTURE);
+    short.evidence.spatialCheckReport.rendered.subjectTracks[0].samples.pop();
+    assert.throws(() => readShotPackage(redigest(short)), codeIs('invalid_shot_evidence'));
+    const outOfFrame = structuredClone(FIXTURE);
+    outOfFrame.evidence.spatialCheckReport.rendered.subjectTracks[0].samples[3].x = 1.7;
+    assert.throws(() => readShotPackage(redigest(outOfFrame)), codeIs('invalid_shot_evidence'));
+  });
+
+  it('the clip direction check takes its expectation from the previs track, not a label', () => {
+    const report = FIXTURE.evidence.spatialCheckReport;
+    const right = checkScreenDirectionAgainstPrevis({ spatialCheckReport: report, subject: 'Ren', track: [{ t: 0, x: 0.25 }, { t: 2, x: 0.7 }] });
+    assert.equal(right.status, 'pass');
+    assert.equal(right.expected, 'left_to_right');
+    assert.equal(right.expectedSource, 'previs_subject_track');
+    const wrong = checkScreenDirectionAgainstPrevis({ spatialCheckReport: report, subject: 'ren', track: [{ t: 0, x: 0.7 }, { t: 2, x: 0.3 }] });
+    assert.equal(wrong.status, 'fail');
+    assert.equal(wrong.issue_type, 'screen_direction_reversed');
+    assert.equal(checkScreenDirectionAgainstPrevis({ spatialCheckReport: report, subject: 'nobody', track: [{ t: 0, x: 0.1 }, { t: 1, x: 0.9 }] }).reason, 'previs_track_missing');
+  });
+
+  it('capture receipts must list every declared artifact with bytes that match their hashes', () => {
+    const bytes = Buffer.from('frame');
+    const sha = crypto.createHash('sha256').update(bytes).digest('hex');
+    const good = { plan: { expectedArtifactCount: 1 }, receipt: { terminalStatus: 'complete' }, artifacts: [{ artifactId: 'a', sha256: sha, byteLength: bytes.length, base64: bytes.toString('base64') }] };
+    assert.equal(verifyCaptureResult(good).artifacts.length, 1);
+    assert.throws(() => verifyCaptureResult({ ...good, artifacts: [] }), codeIs('receipt_incomplete'));
+    assert.throws(() => verifyCaptureResult({ ...good, receipt: { terminalStatus: 'interrupted' }, code: 'capture_interrupted' }), codeIs('capture_interrupted'));
+    assert.throws(() => verifyCaptureResult({ ...good, artifacts: [{ ...good.artifacts[0], base64: Buffer.from('other').toString('base64') }] }), codeIs('capture_artifact_hash_mismatch'));
+  });
+
+  it('the HTTP transport is https or loopback only, and an unavailable engine is a typed error', async () => {
+    assert.throws(() => createHttpSpatialPort({ baseUrl: 'http://spatial.example.com' }), codeIs('invalid_spatial_url'));
+    assert.throws(() => createHttpSpatialPort({ baseUrl: 'https://u:p@spatial.example.com' }), codeIs('invalid_spatial_url'));
+    assert.equal(createSpatialPortFromEnv({ SPATIAL_OPS_URL: 'http://127.0.0.1:9' }).transport, 'http');
+    const missing = createInProcessSpatialPort({ load: async () => { throw new Error('Cannot find package'); } });
+    await assert.rejects(missing.operation('scene.compile', {}), codeIs('spatial_engine_unavailable'));
+    const bogus = createHttpSpatialPort({ baseUrl: 'http://127.0.0.1:1', fetchImpl: async () => new Response(JSON.stringify({ hello: 1 })) });
+    await assert.rejects(bogus.operation('scene.compile', {}), codeIs('spatial_envelope_invalid'));
+  });
+});
+
+const SPATIAL_DIR = process.env.SPATIALLANG_DIR ?? 'D:/Opstead/Worktrees/maomao-spatial-cues';
+const adaptersPath = path.join(SPATIAL_DIR, 'dist/adapters/index.js');
+const live = fs.existsSync(adaptersPath) ? await import(pathToFileURL(adaptersPath).href) : null;
+const skip = live ? false : `SpatialLang build not found at ${adaptersPath}`;
+
+describe('live: SpatialLang operation catalog (in-process package and HTTP /v2/ops)', { skip }, () => {
+  let server;
+  let base;
+  after(async () => { if (server) await new Promise((r) => server.close(r)); });
+
+  async function httpPort() {
+    if (!server) {
+      const ctx = live.createOperationContext();
+      server = http.createServer(async (req, res) => {
+        if (!(await live.handleOperationHttpRequest(req, res, () => ctx))) { res.statusCode = 404; res.end('{}'); }
+      });
+      await new Promise((r) => server.listen(0, '127.0.0.1', r));
+      base = `http://127.0.0.1:${server.address().port}`;
+    }
+    return createHttpSpatialPort({ baseUrl: base });
+  }
+
+  it('in-process: re-measuring the package scene reproduces its subject tracks exactly', async () => {
+    const spatial = createInProcessSpatialPort({ adapters: live });
+    await assertSpatialCatalog(spatial);
+    const out = await prepareScene({ spatial, shotPackage: FIXTURE, remeasure: true, movements: [{ subject: 'ren', screen_direction: 'left_to_right' }] });
+    assert.equal(out.binding.sceneDigest, FIXTURE.evidence.sceneDigest);
+    assert.equal(out.binding.packageDigest, FIXTURE.digest);
+    assert.deepEqual(out.subjectTracks, FIXTURE.evidence.spatialCheckReport.rendered.subjectTracks);
+    assert.equal(out.screenDirections[0].direction, 'left_to_right');
+    await assert.rejects(
+      prepareScene({ spatial, shotPackage: FIXTURE, movements: [{ subject: 'ren', screen_direction: 'right_to_left' }] }),
+      codeIs('previs_screen_direction_mismatch'));
+  });
+
+  it('HTTP /v2/ops gives the same evidence and a verified, hashed previs capture', async () => {
+    const viaHttp = await httpPort();
+    const ids = await assertSpatialCatalog(viaHttp);
+    assert.ok(ids.includes('capture.run'));
+    const capture = { captureId: 'cap_media', bundleRevision: FIXTURE.sceneRequest.bundleRevision, sceneId: FIXTURE.sceneId,
+      passes: ['clean_color', 'camera_pose'], fpsNumerator: 12, fpsDenominator: 1, timestamps: [0, 1], width: 320, height: 180 };
+    const remote = await prepareScene({ spatial: viaHttp, shotPackage: FIXTURE, remeasure: true, capture, includeBytes: true });
+    const local = await prepareScene({ spatial: createInProcessSpatialPort({ adapters: live }), shotPackage: FIXTURE, remeasure: true });
+    assert.equal(remote.transport, 'http');
+    assert.deepEqual(remote.spatialCheckReport, local.spatialCheckReport);
+    assert.equal(remote.previsCapture.artifacts.length, remote.previsCapture.plan.expectedArtifactCount);
+    assert.ok(remote.previsCapture.artifacts.every((a) => /^[a-f0-9]{64}$/.test(a.sha256) && a.base64));
+  });
+
+  it('typed refusals cross the transport unchanged', async () => {
+    const viaHttp = await httpPort();
+    const env = await viaHttp.operation('no.such', {});
+    assert.equal(env.ok, false);
+    assert.equal(env.error.code, 'unknown_operation');
+    const stale = structuredClone(FIXTURE.sceneRequest);
+    stale.scenes[FIXTURE.sceneId] = stale.scenes[FIXTURE.sceneId].replace('duration', 'durationX');
+    await assert.rejects(prepareScene({ spatial: viaHttp, shotPackage: redigest({ ...FIXTURE, sceneRequest: stale }) }),
+      (e) => ['revision_conflict', 'compile_failed', 'invalid_input'].includes(e.code));
+  });
+});

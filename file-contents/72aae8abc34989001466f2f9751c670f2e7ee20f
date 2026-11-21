@@ -1,0 +1,539 @@
+package com.storyatom.contracts
+
+import com.storyatom.domain.GraphEdgeView
+import com.storyatom.domain.GraphNodeView
+import com.storyatom.domain.GraphSnapshot
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+
+@Serializable
+data class GraphIntegrityIssue(
+    val code: String,
+    val message: String,
+    val node_key: String? = null,
+    val edge_index: Int? = null,
+)
+
+@Serializable
+data class CompletedGraphIntegrityCounts(
+    val nodes: Int,
+    val edges: Int,
+    val node_types: Map<String, Int>,
+    val active_frames: Int,
+    val duplicate_node_keys: Int,
+    val dangling_edge_endpoints: Int,
+    val duplicate_logical_edges: Int,
+    val hierarchy_cycles: Int,
+    val errors: Int,
+    val warnings: Int,
+)
+
+@Serializable
+data class CompletedGraphIntegrityReport(
+    val valid: Boolean,
+    val errors: List<GraphIntegrityIssue>,
+    val warnings: List<GraphIntegrityIssue>,
+    val counts: CompletedGraphIntegrityCounts,
+)
+
+/**
+ * Pure, deterministic integrity audit for a completed graph snapshot.
+ *
+ * Only structural hierarchy edges (contains/parent_of) participate in cycle
+ * detection. Relationship cycles such as two cast members referring to each
+ * other are valid and intentionally ignored.
+ */
+object CompletedGraphIntegrityValidator {
+    private const val PARENT_OF = "parent_of"
+    private const val CONTAINS = "contains"
+    private val hierarchyKinds = setOf(PARENT_OF, CONTAINS)
+    private val knownNodeTypes = setOf(
+        "project", "world", "species", "faction", "story", "location", "cast", "prop", "scene", "beat",
+        "frame", "narrative", "principle", "spatial3d", "event",
+    )
+    private val payloadIdPrefixes = mapOf(
+        "project" to "project_",
+        "world" to "world_",
+        "story" to "story_",
+        "location" to "loc_",
+        "cast" to "cast_",
+        "prop" to "prop_",
+        "scene" to "scene_",
+        "beat" to "beat_",
+        "frame" to "frame_",
+        "narrative" to "nar_",
+        "principle" to "principle_",
+        "event" to "evt_",
+    )
+
+    fun validate(snapshot: GraphSnapshot): CompletedGraphIntegrityReport {
+        val errors = mutableListOf<GraphIntegrityIssue>()
+        val warnings = mutableListOf<GraphIntegrityIssue>()
+        val nodes = snapshot.nodes
+        val edges = snapshot.edges
+
+        val keyGroups = nodes.groupBy { it.key }
+        val duplicateNodeKeys = keyGroups.values.sumOf { (it.size - 1).coerceAtLeast(0) }
+        keyGroups.entries
+            .filter { it.value.size > 1 }
+            .sortedBy { it.key }
+            .forEach { (key, group) ->
+                errors += issue(
+                    "DUPLICATE_NODE_KEY",
+                    "Node key '${key.ifBlank { "<blank>" }}' occurs ${group.size} times",
+                    key.ifBlank { null },
+                )
+            }
+
+        nodes.forEach { node ->
+            if (node.key.isBlank()) {
+                errors += issue("BLANK_NODE_KEY", "Node key must not be blank")
+            } else if (node.key != node.key.trim()) {
+                warnings += issue(
+                    "NODE_KEY_WHITESPACE",
+                    "Node key has leading or trailing whitespace",
+                    node.key,
+                )
+            }
+
+            val type = node.type.normalized()
+            if (type.isBlank()) {
+                errors += issue("BLANK_NODE_TYPE", "Node type must not be blank", node.key.safeContext())
+            } else if (type !in knownNodeTypes) {
+                warnings += issue(
+                    "UNKNOWN_NODE_TYPE",
+                    "Unknown node type '$type'",
+                    node.key.safeContext(),
+                )
+            }
+            validatePayloadId(node, type, errors)
+        }
+
+        // Duplicates make a key ambiguous, but it still exists for the purpose
+        // of avoiding a cascade of misleading dangling-edge errors.
+        val nodeByKey = linkedMapOf<String, GraphNodeView>()
+        nodes.filter { it.key.isNotBlank() }.forEach { nodeByKey.putIfAbsent(it.key, it) }
+        val knownKeys = nodeByKey.keys
+
+        var danglingEndpoints = 0
+        edges.forEachIndexed { index, edge ->
+            if (edge.kind.isBlank()) {
+                errors += issue("BLANK_EDGE_KIND", "Edge kind must not be blank", edgeIndex = index)
+            }
+            if (edge.from.isBlank() || edge.from !in knownKeys) {
+                danglingEndpoints++
+                errors += issue(
+                    "DANGLING_EDGE_FROM",
+                    "Edge source '${edge.from.ifBlank { "<blank>" }}' does not resolve",
+                    edgeIndex = index,
+                )
+            }
+            if (edge.to.isBlank() || edge.to !in knownKeys) {
+                danglingEndpoints++
+                errors += issue(
+                    "DANGLING_EDGE_TO",
+                    "Edge target '${edge.to.ifBlank { "<blank>" }}' does not resolve",
+                    edgeIndex = index,
+                )
+            }
+        }
+
+        val logicalEdgeGroups = edges.withIndex().groupBy { (_, edge) -> edge.logicalIdentity() }
+        val duplicateLogicalEdges = logicalEdgeGroups.values.sumOf { (it.size - 1).coerceAtLeast(0) }
+        logicalEdgeGroups.entries
+            .filter { it.value.size > 1 }
+            .sortedWith(compareBy({ it.key.from }, { it.key.to }, { it.key.kind }))
+            .forEach { (identity, duplicates) ->
+                errors += issue(
+                    "DUPLICATE_LOGICAL_EDGE",
+                    "Edge ${identity.from} -[${identity.kind}]-> ${identity.to} occurs ${duplicates.size} times",
+                    edgeIndex = duplicates.first().index,
+                )
+            }
+
+        val edgeIdentities = logicalEdgeGroups.keys
+        val inboundParentCounts = edges.asSequence()
+            .filter { it.kind.normalized() == PARENT_OF }
+            .groupingBy { it.to }
+            .eachCount()
+        validateParentEdges(edges, nodeByKey, errors)
+        validateBeatParents(nodes, nodeByKey, inboundParentCounts, edgeIdentities, errors)
+        validateFrameParents(nodes, nodeByKey, inboundParentCounts, edgeIdentities, errors)
+
+        val activeFrameCount = validateActiveFrameTimeline(nodes, errors, warnings)
+
+        val hierarchyEdges = edges.asSequence()
+            .filter { it.kind.normalized() in hierarchyKinds }
+            .filter { it.from in knownKeys && it.to in knownKeys }
+            .map { it.from to it.to }
+            .distinct()
+            .toList()
+        val cycles = hierarchyCycles(knownKeys, hierarchyEdges)
+        cycles.forEach { cycle ->
+            errors += issue(
+                "HIERARCHY_CYCLE",
+                "Hierarchy cycle contains: ${cycle.joinToString(", ")}",
+                cycle.firstOrNull(),
+            )
+        }
+
+        val sortedErrors = errors.sortedIssues()
+        val sortedWarnings = warnings.sortedIssues()
+        val nodeTypes = nodes.groupingBy {
+            it.type.normalized().ifBlank { "<blank>" }
+        }.eachCount().toSortedMap()
+        val counts = CompletedGraphIntegrityCounts(
+            nodes = nodes.size,
+            edges = edges.size,
+            node_types = nodeTypes,
+            active_frames = activeFrameCount,
+            duplicate_node_keys = duplicateNodeKeys,
+            dangling_edge_endpoints = danglingEndpoints,
+            duplicate_logical_edges = duplicateLogicalEdges,
+            hierarchy_cycles = cycles.size,
+            errors = sortedErrors.size,
+            warnings = sortedWarnings.size,
+        )
+        return CompletedGraphIntegrityReport(
+            valid = sortedErrors.isEmpty(),
+            errors = sortedErrors,
+            warnings = sortedWarnings,
+            counts = counts,
+        )
+    }
+
+    private fun validatePayloadId(
+        node: GraphNodeView,
+        normalizedType: String,
+        errors: MutableList<GraphIntegrityIssue>,
+    ) {
+        val idElement = node.payload["id"] ?: return
+        val primitive = idElement as? JsonPrimitive
+        if (primitive == null || !primitive.isString || primitive.content.isBlank()) {
+            errors += issue(
+                "PAYLOAD_ID_INVALID",
+                "Payload id must be a nonblank string when present",
+                node.key.safeContext(),
+            )
+            return
+        }
+        val payloadId = primitive.content
+        if (payloadId != node.key) {
+            errors += issue(
+                "PAYLOAD_ID_KEY_MISMATCH",
+                "Payload id '$payloadId' does not match node key '${node.key}'",
+                node.key.safeContext(),
+            )
+        }
+        payloadIdPrefixes[normalizedType]?.let { prefix ->
+            if (!payloadId.startsWith(prefix)) {
+                errors += issue(
+                    "PAYLOAD_ID_TYPE_MISMATCH",
+                    "Payload id '$payloadId' does not match node type '$normalizedType'",
+                    node.key.safeContext(),
+                )
+            }
+        }
+    }
+
+    private fun validateParentEdges(
+        edges: List<GraphEdgeView>,
+        nodeByKey: Map<String, GraphNodeView>,
+        errors: MutableList<GraphIntegrityIssue>,
+    ) {
+        edges.forEachIndexed { index, edge ->
+            if (edge.kind.normalized() != PARENT_OF) return@forEachIndexed
+            val fromType = nodeByKey[edge.from]?.type?.normalized() ?: return@forEachIndexed
+            val toType = nodeByKey[edge.to]?.type?.normalized() ?: return@forEachIndexed
+            if (!((fromType == "scene" && toType == "beat") || (fromType == "beat" && toType == "frame"))) {
+                errors += issue(
+                    "INVALID_PARENT_EDGE_TYPES",
+                    "parent_of must connect scene→beat or beat→frame, got $fromType→$toType",
+                    edgeIndex = index,
+                )
+            }
+        }
+    }
+
+    private fun validateBeatParents(
+        nodes: List<GraphNodeView>,
+        nodeByKey: Map<String, GraphNodeView>,
+        inboundParentCounts: Map<String, Int>,
+        edgeIdentities: Set<LogicalEdge>,
+        errors: MutableList<GraphIntegrityIssue>,
+    ) {
+        nodes.filter { it.type.normalized() == "beat" }.forEach { beat ->
+            val parentSceneId = requiredPayloadString(beat, "parent_scene_id", errors)
+            if (parentSceneId != null) {
+                val parent = nodeByKey[parentSceneId]
+                when {
+                    parent == null -> errors += issue(
+                        "BEAT_PARENT_SCENE_MISSING",
+                        "Beat parent_scene_id '$parentSceneId' does not resolve",
+                        beat.key.safeContext(),
+                    )
+                    parent.type.normalized() != "scene" -> errors += issue(
+                        "BEAT_PARENT_SCENE_WRONG_TYPE",
+                        "Beat parent_scene_id '$parentSceneId' resolves to type '${parent.type}'",
+                        beat.key.safeContext(),
+                    )
+                }
+
+                val expectedEdge = LogicalEdge(parentSceneId, beat.key, PARENT_OF)
+                if (expectedEdge !in edgeIdentities) {
+                    errors += issue(
+                        "BEAT_PARENT_EDGE_MISSING",
+                        "Missing parent_of edge $parentSceneId→${beat.key}",
+                        beat.key.safeContext(),
+                    )
+                }
+            }
+            val inboundParents = inboundParentCounts[beat.key] ?: 0
+            if (inboundParents != 1) {
+                errors += issue(
+                    "BEAT_PARENT_EDGE_COUNT",
+                    "Beat must have exactly one inbound parent_of edge; found $inboundParents",
+                    beat.key.safeContext(),
+                )
+            }
+        }
+    }
+
+    private fun validateFrameParents(
+        nodes: List<GraphNodeView>,
+        nodeByKey: Map<String, GraphNodeView>,
+        inboundParentCounts: Map<String, Int>,
+        edgeIdentities: Set<LogicalEdge>,
+        errors: MutableList<GraphIntegrityIssue>,
+    ) {
+        nodes.filter { it.type.normalized() == "frame" }.forEach { frame ->
+            val parentBeatId = requiredPayloadString(frame, "parent_beat_id", errors)
+            val parentSceneId = requiredPayloadString(frame, "parent_scene_id", errors)
+
+            if (parentSceneId != null) {
+                val parentScene = nodeByKey[parentSceneId]
+                when {
+                    parentScene == null -> errors += issue(
+                        "FRAME_PARENT_SCENE_MISSING",
+                        "Frame parent_scene_id '$parentSceneId' does not resolve",
+                        frame.key.safeContext(),
+                    )
+                    parentScene.type.normalized() != "scene" -> errors += issue(
+                        "FRAME_PARENT_SCENE_WRONG_TYPE",
+                        "Frame parent_scene_id '$parentSceneId' resolves to type '${parentScene.type}'",
+                        frame.key.safeContext(),
+                    )
+                }
+            }
+
+            if (parentBeatId != null) {
+                val parentBeat = nodeByKey[parentBeatId]
+                when {
+                    parentBeat == null -> errors += issue(
+                        "FRAME_PARENT_BEAT_MISSING",
+                        "Frame parent_beat_id '$parentBeatId' does not resolve",
+                        frame.key.safeContext(),
+                    )
+                    parentBeat.type.normalized() != "beat" -> errors += issue(
+                        "FRAME_PARENT_BEAT_WRONG_TYPE",
+                        "Frame parent_beat_id '$parentBeatId' resolves to type '${parentBeat.type}'",
+                        frame.key.safeContext(),
+                    )
+                    parentSceneId != null -> {
+                        val beatSceneId = parentBeat.payload.string("parent_scene_id")
+                        if (beatSceneId != null && beatSceneId != parentSceneId) {
+                            errors += issue(
+                                "FRAME_SCENE_PARENT_MISMATCH",
+                                "Frame scene '$parentSceneId' differs from parent beat scene '$beatSceneId'",
+                                frame.key.safeContext(),
+                            )
+                        }
+                    }
+                }
+
+                val expectedEdge = LogicalEdge(parentBeatId, frame.key, PARENT_OF)
+                if (expectedEdge !in edgeIdentities) {
+                    errors += issue(
+                        "FRAME_PARENT_EDGE_MISSING",
+                        "Missing parent_of edge $parentBeatId→${frame.key}",
+                        frame.key.safeContext(),
+                    )
+                }
+            }
+            val inboundParents = inboundParentCounts[frame.key] ?: 0
+            if (inboundParents != 1) {
+                errors += issue(
+                    "FRAME_PARENT_EDGE_COUNT",
+                    "Frame must have exactly one inbound parent_of edge; found $inboundParents",
+                    frame.key.safeContext(),
+                )
+            }
+        }
+    }
+
+    private fun validateActiveFrameTimeline(
+        nodes: List<GraphNodeView>,
+        errors: MutableList<GraphIntegrityIssue>,
+        warnings: MutableList<GraphIntegrityIssue>,
+    ): Int {
+        val frames = nodes.filter { it.type.normalized() == "frame" }
+        if (frames.isEmpty()) {
+            warnings += issue("NO_FRAME_NODES", "Completed graph contains no frame nodes")
+            return 0
+        }
+
+        val activeFrames = mutableListOf<GraphNodeView>()
+        frames.forEach { frame ->
+            val primitive = frame.payload["active"] as? JsonPrimitive
+            val active = primitive?.booleanOrNull
+            if (active == null) {
+                errors += issue(
+                    "FRAME_ACTIVE_INVALID",
+                    "Frame payload active must be a boolean",
+                    frame.key.safeContext(),
+                )
+            } else if (active) {
+                activeFrames += frame
+            }
+        }
+        if (activeFrames.isEmpty()) {
+            warnings += issue("NO_ACTIVE_FRAMES", "Completed graph contains frames but none are active")
+            return 0
+        }
+
+        val orders = mutableListOf<Int>()
+        activeFrames.forEach { frame ->
+            val order = (frame.payload["timeline_order"] as? JsonPrimitive)?.intOrNull
+            if (order == null) {
+                errors += issue(
+                    "ACTIVE_FRAME_TIMELINE_INVALID",
+                    "Active frame timeline_order must be an integer",
+                    frame.key.safeContext(),
+                )
+            } else {
+                orders += order
+                if (order <= 0) {
+                    errors += issue(
+                        "ACTIVE_FRAME_TIMELINE_NON_POSITIVE",
+                        "Active frame timeline_order must be positive; got $order",
+                        frame.key.safeContext(),
+                    )
+                }
+            }
+        }
+
+        orders.groupingBy { it }.eachCount()
+            .filterValues { it > 1 }
+            .toSortedMap()
+            .forEach { (order, count) ->
+                errors += issue(
+                    "ACTIVE_FRAME_TIMELINE_DUPLICATE",
+                    "Active timeline_order $order occurs $count times",
+                )
+            }
+        val expected = (1..activeFrames.size).toList()
+        val actual = orders.sorted()
+        if (actual != expected) {
+            errors += issue(
+                "ACTIVE_FRAME_TIMELINE_NON_CONTIGUOUS",
+                "Active timeline orders must be contiguous 1..${activeFrames.size}; got ${actual.joinToString()}",
+            )
+        }
+        return activeFrames.size
+    }
+
+    private fun requiredPayloadString(
+        node: GraphNodeView,
+        field: String,
+        errors: MutableList<GraphIntegrityIssue>,
+    ): String? {
+        val value = node.payload.string(field)
+        if (value == null) {
+            errors += issue(
+                "PARENT_ID_INVALID",
+                "${node.type} payload $field must be a nonblank string",
+                node.key.safeContext(),
+            )
+        }
+        return value
+    }
+
+    private fun hierarchyCycles(
+        nodes: Set<String>,
+        edges: List<Pair<String, String>>,
+    ): List<List<String>> {
+        val adjacency = nodes.associateWith { mutableSetOf<String>() }.toMutableMap()
+        edges.forEach { (from, to) -> adjacency.getOrPut(from) { mutableSetOf() } += to }
+
+        var nextIndex = 0
+        val indices = mutableMapOf<String, Int>()
+        val lowLinks = mutableMapOf<String, Int>()
+        val stack = ArrayDeque<String>()
+        val onStack = mutableSetOf<String>()
+        val components = mutableListOf<List<String>>()
+
+        fun visit(node: String) {
+            indices[node] = nextIndex
+            lowLinks[node] = nextIndex
+            nextIndex++
+            stack.addLast(node)
+            onStack += node
+
+            adjacency[node].orEmpty().sorted().forEach { target ->
+                if (target !in indices) {
+                    visit(target)
+                    lowLinks[node] = minOf(lowLinks.getValue(node), lowLinks.getValue(target))
+                } else if (target in onStack) {
+                    lowLinks[node] = minOf(lowLinks.getValue(node), indices.getValue(target))
+                }
+            }
+
+            if (lowLinks[node] == indices[node]) {
+                val component = mutableListOf<String>()
+                do {
+                    val member = stack.removeLast()
+                    onStack -= member
+                    component += member
+                } while (member != node)
+                components += component.sorted()
+            }
+        }
+
+        nodes.sorted().forEach { if (it !in indices) visit(it) }
+        val edgeSet = edges.toSet()
+        return components
+            .filter { component ->
+                component.size > 1 || (component.size == 1 && (component[0] to component[0]) in edgeSet)
+            }
+            .sortedBy { it.first() }
+    }
+
+    private data class LogicalEdge(val from: String, val to: String, val kind: String)
+
+    private fun GraphEdgeView.logicalIdentity(): LogicalEdge =
+        LogicalEdge(from = from, to = to, kind = kind.normalized())
+
+    private fun kotlinx.serialization.json.JsonObject.string(field: String): String? {
+        val primitive = this[field] as? JsonPrimitive ?: return null
+        if (!primitive.isString) return null
+        return primitive.content.trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun String.normalized(): String = trim().lowercase()
+
+    private fun String.safeContext(): String? = takeIf { it.isNotBlank() }
+
+    private fun issue(
+        code: String,
+        message: String,
+        nodeKey: String? = null,
+        edgeIndex: Int? = null,
+    ) = GraphIntegrityIssue(code, message, nodeKey, edgeIndex)
+
+    private fun List<GraphIntegrityIssue>.sortedIssues(): List<GraphIntegrityIssue> =
+        sortedWith(
+            compareBy<GraphIntegrityIssue>({ it.code }, { it.node_key ?: "" }, { it.edge_index ?: -1 }, { it.message }),
+        )
+}

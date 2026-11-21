@@ -1,0 +1,44 @@
+/**
+ * Compiled-prompt text hygiene: banned render tokens and raw internal IDs.
+ * Kept free of other validator imports so structural.mjs and prompt-economy.mjs can both
+ * depend on it without an import cycle.
+ */
+export const BANNED_RENDER_TOKEN_RE = /\brender(?:s|ed|ing|ings|er|ers)?\b/i;
+const BANNED_RENDER_TOKEN_GLOBAL_RE = new RegExp(BANNED_RENDER_TOKEN_RE.source, 'gi');
+export const RAW_ENTITY_ID_RE = /\bent_[0-9A-HJKMNP-TV-Z]{26}\b/;
+export const RAW_INTERNAL_ID_RE = /\b(?:scn|tp|shot|card|asset|job|run|proj|usr|patch|flip)_[0-9a-zA-Z_-]{4,}\b/;
+export const RAW_UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+
+/**
+ * Checks compiled prompt text for banned tokens (`render`, `rendering`, `renderer`) and raw internal IDs.
+ * @param {string} promptText
+ * @returns {{ valid: boolean, violations: Array<{ code: string, match: string, detail: string }> }}
+ */
+export function validatePromptTextClean(promptText) {
+  const violations = [];
+  if (typeof promptText !== 'string') {
+    return { valid: false, violations: [{ code: 'invalid_prompt_type', match: '', detail: 'Prompt text must be a string' }] };
+  }
+  for (const renderMatch of promptText.matchAll(BANNED_RENDER_TOKEN_GLOBAL_RE)) {
+    violations.push({
+      code: 'banned_prompt_token',
+      match: renderMatch[0],
+      detail: `Compiled prompt contains banned token "${renderMatch[0]}"`,
+    });
+  }
+  for (const [label, rx] of [
+    ['entity_id', RAW_ENTITY_ID_RE],
+    ['internal_id', RAW_INTERNAL_ID_RE],
+    ['uuid', RAW_UUID_RE],
+  ]) {
+    const idMatch = promptText.match(rx);
+    if (idMatch) {
+      violations.push({
+        code: 'raw_id_leak',
+        match: idMatch[0],
+        detail: `Compiled prompt leaked raw ${label} "${idMatch[0]}"`,
+      });
+    }
+  }
+  return { valid: violations.length === 0, violations };
+}

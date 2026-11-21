@@ -1,0 +1,76 @@
+// Resolves the Opstead portal root and sibling Morpheus repositories for tests,
+// whether the runtime is checked out at <portal>/Repos/morpheus-runtime or in a
+// task worktree such as <portal>/Worktrees/<task>/morpheus-runtime.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export const RUNTIME_ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
+
+function findPortalRoot() {
+  if (process.env.MORPHEUS_PORTAL_ROOT) return path.resolve(process.env.MORPHEUS_PORTAL_ROOT);
+  let dir = path.dirname(RUNTIME_ROOT);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, 'Repos')) && fs.existsSync(path.join(dir, 'domains'))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return path.resolve(RUNTIME_ROOT, '..', '..');
+    dir = parent;
+  }
+}
+
+export const PORTAL_ROOT = findPortalRoot();
+
+/** A sibling repo next to this checkout when present (and holding `probe`), else the portal's Repos copy. */
+export function siblingRepo(name, ...probe) {
+  const beside = path.join(RUNTIME_ROOT, '..', name);
+  if (fs.existsSync(path.join(beside, ...probe))) return beside;
+  return path.join(PORTAL_ROOT, 'Repos', name);
+}
+
+/**
+ * The repository root holding `dir`, as its COMMITTED state. Sibling worktrees are other builders' live checkouts;
+ * a test must not depend on their uncommitted edits (a half-done move there broke this suite once). When the
+ * sibling has uncommitted changes, its HEAD is exported once (`git archive`) into a temp snapshot whose
+ * node_modules is a junction to the sibling's own, and the snapshot is used instead. A clean tree is used as is.
+ */
+const snapshots = new Map();
+export function committedRoot(dir) {
+  let root;
+  try {
+    root = execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  } catch {
+    return null; // not a git checkout: use the folder as it is
+  }
+  root = path.resolve(root);
+  if (snapshots.has(root)) return snapshots.get(root);
+  const dirty = execFileSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=no'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+  if (!dirty) {
+    snapshots.set(root, root);
+    return root;
+  }
+  const sha = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD']).toString().trim();
+  const dest = path.join(os.tmpdir(), 'morpheus-sibling-snapshots', `${path.basename(root)}-${sha.slice(0, 12)}`);
+  if (!fs.existsSync(path.join(dest, '.complete'))) {
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.mkdirSync(dest, { recursive: true });
+    const tar = execFileSync('git', ['-C', root, 'archive', '--format=tar', sha], { maxBuffer: 1 << 30 });
+    execFileSync('tar', ['-x'], { cwd: dest, input: tar, maxBuffer: 1 << 30 });
+    if (fs.existsSync(path.join(root, 'node_modules'))) fs.symlinkSync(path.join(root, 'node_modules'), path.join(dest, 'node_modules'), 'junction');
+    fs.writeFileSync(path.join(dest, '.complete'), sha);
+  }
+  snapshots.set(root, dest);
+  return dest;
+}
+
+export function importFrom(dir, ...segments) {
+  const target = path.resolve(dir, ...segments);
+  const root = committedRoot(dir);
+  if (root) {
+    let real = root;
+    try { real = path.resolve(execFileSync('git', ['-C', dir, 'rev-parse', '--show-toplevel']).toString().trim()); } catch { /* keep */ }
+    if (real !== root) return import(pathToFileURL(path.join(root, path.relative(real, target))).href);
+  }
+  return import(pathToFileURL(target).href);
+}

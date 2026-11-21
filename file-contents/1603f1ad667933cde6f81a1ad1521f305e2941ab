@@ -1,0 +1,113 @@
+package com.storyatom.pipeline
+
+import com.storyatom.domain.BeatNode
+import com.storyatom.domain.FrameNode
+import com.storyatom.domain.FramePlan
+import com.storyatom.domain.GraphNodeView
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromJsonElement
+
+/**
+ * Mechanical previz frame planner (graph-v5 style, image-gen left optional).
+ * For each beat: place 6 deterministic camera angles, burn annotation text from graph fields.
+ */
+object FrameComposer {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private val cameraPresets = listOf(
+        "wide establishing, eye level",
+        "medium two-shot, slight low angle",
+        "close-up primary cast, shallow depth",
+        "over-shoulder reverse",
+        "profile insert / prop focus",
+        "high angle tableau, full staging",
+    )
+
+    fun planForBeats(
+        beats: List<GraphNodeView>,
+        castById: Map<String, GraphNodeView>,
+        propById: Map<String, GraphNodeView>,
+        locationById: Map<String, GraphNodeView>,
+        timelineOffset: Int = 0,
+    ): FramePlan {
+        require(timelineOffset >= 0) { "timelineOffset must be non-negative" }
+        val frames = mutableListOf<FrameNode>()
+        var timeline = timelineOffset
+        val sorted = beats.sortedBy { it.key }
+
+        for (beatView in sorted) {
+            val beat = runCatching {
+                json.decodeFromJsonElement(BeatNode.serializer(), beatView.payload)
+            }.getOrNull() ?: continue
+
+            val annotations = buildAnnotations(beat, castById, propById, locationById)
+            val event = beat.events.firstOrNull()
+            val visible = beat.performances.map { it.cast_id } +
+                listOfNotNull(beat.location_3d.takeIf { it.isNotBlank() })
+            // One beat is one timeline slot. Its six camera treatments are
+            // alternates in that slot; only the selected treatment is active.
+            timeline += 1
+            cameraPresets.forEachIndexed { idx, cam ->
+                frames += FrameNode(
+                    id = "frame_${beat.id}_${idx + 1}",
+                    parent_beat_id = beat.id,
+                    parent_scene_id = beat.parent_scene_id,
+                    grid_cell = idx + 1,
+                    camera_annotation = cam,
+                    timeline_order = timeline,
+                    active = idx == 0, // first camera default selected; alternates in beat rolodex
+                    annotations = annotations,
+                    shot_description = buildShotDescription(beat, cam, castById),
+                    visible_entities = visible.distinct(),
+                    camera_angle = cam.substringAfter(", ", cam),
+                    camera_focus = when {
+                        cam.contains("close-up") -> "primary cast expression"
+                        cam.contains("prop") -> "story prop action"
+                        else -> "scene action and spatial continuity"
+                    },
+                    dialogue_entities = beat.dialogue.map { it.speaker }.distinct(),
+                    time_of_day = beat.time_of_day,
+                )
+            }
+        }
+        return FramePlan(frames = frames)
+    }
+
+    private fun buildAnnotations(
+        beat: BeatNode,
+        castById: Map<String, GraphNodeView>,
+        propById: Map<String, GraphNodeView>,
+        locationById: Map<String, GraphNodeView>,
+    ): List<String> {
+        val out = mutableListOf<String>()
+        for (perf in beat.performances) {
+            val cast = castById[perf.cast_id]
+            val name = cast?.label ?: perf.cast_id
+            val wardrobe = cast?.payload?.get("states")?.toString()?.take(120) ?: ""
+            out += "$name · ${perf.expression.ifBlank { "neutral" }} · ${perf.demeanor}"
+            if (wardrobe.isNotBlank()) out += "wardrobe hint: $wardrobe"
+        }
+        locationById[beat.location_3d]?.let { loc ->
+            out += "location: ${loc.label ?: beat.location_3d}"
+        }
+        // Diegetic text grammar: quoted = on-screen; unquoted = metadata only
+        for (d in beat.dialogue) {
+            out += "dialogue pin: speaker=${d.speaker} excerpt=${d.excerpt}"
+        }
+        out += "initial: ${beat.initial_setting.take(200)}"
+        out += "resolve: ${beat.resolving_action.take(200)}"
+        return out
+    }
+
+    private fun buildShotDescription(
+        beat: BeatNode,
+        camera: String,
+        castById: Map<String, GraphNodeView>,
+    ): String {
+        val names = beat.performances.map { castById[it.cast_id]?.label ?: it.cast_id }
+        val subject = names.ifEmpty { listOf("the environment") }.joinToString(", ")
+        val action = beat.events.firstOrNull()?.description
+            ?: beat.resolving_action.ifBlank { beat.initial_setting }
+        return "$camera: $subject visible as $action. Preserve physical positions and handoff continuity from the neighboring beat."
+    }
+}

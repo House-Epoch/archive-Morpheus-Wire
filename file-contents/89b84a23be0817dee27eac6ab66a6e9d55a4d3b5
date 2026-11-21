@@ -1,0 +1,106 @@
+package com.storyatom.db
+
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.batchInsert
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.transactions.transaction
+import java.util.UUID
+
+data class GridLine(val lineNo: Int, val indent: Int, val text: String)
+
+class SourceRepository {
+    fun saveDocument(
+        jobId: UUID,
+        filename: String?,
+        contentType: String?,
+        text: String,
+        byteSize: Int?,
+    ): UUID = transaction {
+        val id = UUID.randomUUID()
+        SourceDocumentsTable.insert {
+            it[SourceDocumentsTable.id] = id
+            it[SourceDocumentsTable.jobId] = jobId
+            it[SourceDocumentsTable.filename] = filename
+            it[SourceDocumentsTable.contentType] = contentType
+            it[originalText] = text
+            it[SourceDocumentsTable.byteSize] = byteSize
+            it[createdAt] = nowTz()
+        }
+        id
+    }
+
+    fun saveGrid(jobId: UUID, lines: List<GridLine>) = transaction {
+        SourceGridLinesTable.batchInsert(lines) { line ->
+            this[SourceGridLinesTable.jobId] = jobId
+            this[SourceGridLinesTable.lineNo] = line.lineNo
+            this[SourceGridLinesTable.indent] = line.indent
+            this[SourceGridLinesTable.text] = line.text
+        }
+    }
+
+    fun loadGrid(jobId: UUID): List<GridLine> = transaction {
+        SourceGridLinesTable.selectAll()
+            .where { SourceGridLinesTable.jobId eq jobId }
+            .orderBy(SourceGridLinesTable.lineNo to org.jetbrains.exposed.sql.SortOrder.ASC)
+            .map {
+                GridLine(
+                    lineNo = it[SourceGridLinesTable.lineNo],
+                    indent = it[SourceGridLinesTable.indent],
+                    text = it[SourceGridLinesTable.text],
+                )
+            }
+    }
+
+    fun loadFullText(jobId: UUID): String = transaction {
+        SourceDocumentsTable.selectAll()
+            .where { SourceDocumentsTable.jobId eq jobId }
+            .orderBy(SourceDocumentsTable.createdAt to org.jetbrains.exposed.sql.SortOrder.ASC)
+            .joinToString("\n\n---\n\n") { it[SourceDocumentsTable.originalText] }
+    }
+
+    fun lineCount(jobId: UUID): Int = transaction {
+        SourceGridLinesTable.selectAll().where { SourceGridLinesTable.jobId eq jobId }.count().toInt()
+    }
+
+    /**
+     * Full source grid for agents. Grok 4.3 has ~1M context — do not artificially
+     * clip the manuscript. Only apply maxChars if explicitly requested for tests.
+     */
+    fun formatGridForPrompt(jobId: UUID, maxChars: Int = Int.MAX_VALUE): String {
+        val lines = loadGrid(jobId)
+        val sb = StringBuilder(lines.size * 64)
+        for (line in lines) {
+            val prefix = "L${line.lineNo}|i${line.indent}| "
+            val chunk = prefix + line.text + "\n"
+            if (maxChars != Int.MAX_VALUE && sb.length + chunk.length > maxChars) {
+                sb.append("...[truncated at maxChars=$maxChars]...\n")
+                break
+            }
+            sb.append(chunk)
+        }
+        return sb.toString()
+    }
+
+    /** Inclusive line range [startLine, endLineExclusive). */
+    fun formatGridRange(
+        jobId: UUID,
+        startLine: Int,
+        endLineExclusive: Int,
+        maxChars: Int = 500_000,
+    ): String {
+        val lines = loadGrid(jobId).filter { it.lineNo >= startLine && it.lineNo < endLineExclusive }
+        val sb = StringBuilder()
+        sb.append("SOURCE GRID LINES $startLine..${endLineExclusive - 1} (partial range)\n")
+        for (line in lines) {
+            val prefix = "L${line.lineNo}|i${line.indent}| "
+            val chunk = prefix + line.text + "\n"
+            if (sb.length + chunk.length > maxChars) {
+                sb.append("...[truncated]...\n")
+                break
+            }
+            sb.append(chunk)
+        }
+        return sb.toString()
+    }
+}

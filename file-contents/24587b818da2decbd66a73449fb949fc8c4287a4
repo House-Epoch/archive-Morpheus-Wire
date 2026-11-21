@@ -1,0 +1,73 @@
+// V-07: BYO vault master-key rotation by key_version on real Postgres. A keyring
+// { currentVersion, keys: { [version]: key } } decrypts each row with the key of
+// its own version; rotation re-encrypts older rows to the current version without
+// ever returning plaintext; a retired key can no longer open rotated rows.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+import { upsertUserConnection, withDecryptedConnectionSecret, rotateUserConnectionKeys } from '../src/security/byo-vault.mjs';
+
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+};
+const OWNER = crypto.randomUUID();
+const OTHER = crypto.randomUUID();
+const K1 = crypto.randomBytes(32).toString('hex');
+const K2 = crypto.randomBytes(32).toString('hex');
+const SECRET = `hf_${crypto.randomBytes(16).toString('hex')}`;
+
+describe('vault key rotation', () => {
+  let sql;
+  const asStudio = (owner, fn) => sql.begin(async (tx) => {
+    await tx.unsafe('SET LOCAL ROLE role_studio_app');
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+    return fn(tx);
+  });
+  const row = async (owner) => (await sql`SELECT key_version, ciphertext_b64, key_hint_last4 FROM studio_private.user_connections WHERE owner_auth_id = ${owner}::uuid AND provider = 'higgsfield_api_key'`)[0];
+  const open = (owner, masterKey) => asStudio(owner, (tx) => withDecryptedConnectionSecret(tx, { ownerAuthId: owner, provider: 'higgsfield_api_key', masterKey }, ({ secret }) => secret));
+
+  before(async () => {
+    sql = postgres(DB);
+    for (const owner of [OWNER, OTHER]) {
+      await asStudio(owner, (tx) => upsertUserConnection(tx, { ownerAuthId: owner, provider: 'higgsfield_api_key', authMode: 'api_key', plaintextSecret: SECRET, masterKey: K1, keyVersion: 1 }));
+    }
+  });
+  after(async () => {
+    await sql`DELETE FROM studio_private.user_connections WHERE owner_auth_id IN (${OWNER}::uuid, ${OTHER}::uuid)`;
+    await sql.end();
+  });
+
+  it('a keyring opens a v1 row with the v1 key before rotation', async () => {
+    assert.equal(await open(OWNER, { currentVersion: 2, keys: { 1: K1, 2: K2 } }), SECRET);
+  });
+
+  it('rotation re-encrypts only the owner\'s older rows to the current version and returns masked results only', async () => {
+    const before = await row(OWNER);
+    const result = await asStudio(OWNER, (tx) => rotateUserConnectionKeys(tx, { ownerAuthId: OWNER, keyring: { currentVersion: 2, keys: { 1: K1, 2: K2 } } }));
+    assert.deepEqual(result.map((r) => [r.provider, r.keyVersion]), [['higgsfield_api_key', 2]]);
+    assert.equal(JSON.stringify(result).includes(SECRET), false);
+    const after = await row(OWNER);
+    assert.equal(after.key_version, 2);
+    assert.notEqual(after.ciphertext_b64, before.ciphertext_b64);
+    assert.equal(after.key_hint_last4, before.key_hint_last4);
+    assert.equal((await row(OTHER)).key_version, 1, 'another owner is untouched (RLS)');
+  });
+
+  it('after rotation the new key alone opens it, and the retired key fails closed', async () => {
+    assert.equal(await open(OWNER, { currentVersion: 2, keys: { 2: K2 } }), SECRET);
+    await assert.rejects(open(OWNER, { currentVersion: 1, keys: { 1: K1 } }), /vault_key_version_unavailable/);
+    await assert.rejects(open(OWNER, K1));
+  });
+
+  it('rotation is idempotent', async () => {
+    const again = await asStudio(OWNER, (tx) => rotateUserConnectionKeys(tx, { ownerAuthId: OWNER, keyring: { currentVersion: 2, keys: { 1: K1, 2: K2 } } }));
+    assert.deepEqual(again, []);
+  });
+});

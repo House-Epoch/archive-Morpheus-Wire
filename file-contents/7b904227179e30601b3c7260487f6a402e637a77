@@ -1,0 +1,86 @@
+package com.storyatom.extract
+
+import com.storyatom.db.GridLine
+import org.apache.pdfbox.Loader
+import org.apache.pdfbox.text.PDFTextStripper
+import org.apache.poi.xwpf.usermodel.XWPFDocument
+import java.io.ByteArrayInputStream
+import java.nio.charset.Charset
+
+data class ExtractedSource(
+    val text: String,
+    val filename: String?,
+    val contentType: String?,
+    val byteSize: Int,
+)
+
+object SourceExtractor {
+    fun extract(
+        bytes: ByteArray,
+        filename: String?,
+        contentType: String?,
+    ): ExtractedSource {
+        val name = filename?.lowercase().orEmpty()
+        val ct = contentType?.lowercase().orEmpty()
+        val text = when {
+            name.endsWith(".pdf") || ct.contains("application/pdf") -> extractPdf(bytes)
+            name.endsWith(".docx") || ct.contains("wordprocessingml") -> extractDocx(bytes)
+            name.endsWith(".doc") -> {
+                // Binary .doc is limited; best-effort UTF-8 strip
+                String(bytes, Charset.forName("UTF-8")).replace("\u0000", " ")
+            }
+            else -> String(bytes, Charsets.UTF_8)
+        }
+        return ExtractedSource(
+            text = text.trim(),
+            filename = filename,
+            contentType = contentType,
+            byteSize = bytes.size,
+        )
+    }
+
+    private fun extractPdf(bytes: ByteArray): String {
+        Loader.loadPDF(bytes).use { doc ->
+            val stripper = PDFTextStripper().apply {
+                sortByPosition = true
+            }
+            return stripper.getText(doc)
+        }
+    }
+
+    private fun extractDocx(bytes: ByteArray): String {
+        XWPFDocument(ByteArrayInputStream(bytes)).use { doc ->
+            val paragraphs = doc.paragraphs.mapNotNull { p ->
+                p.text?.takeIf { it.isNotBlank() }
+            }
+            val tables = doc.tables.flatMap { table ->
+                table.rows.flatMap { row ->
+                    row.tableCells.mapNotNull { cell -> cell.text?.takeIf { it.isNotBlank() } }
+                }
+            }
+            return (paragraphs + tables).joinToString("\n")
+        }
+    }
+}
+
+/**
+ * Normalize free text into a fixed line/indent grid.
+ * Coordinates: line = 0-based index, indent = leading whitespace count (spaces; tabs=4).
+ * Agents reference dialogue/events by in/out [line, indent] spans — never rewrite dialogue.
+ */
+object SourceGridNormalizer {
+    fun normalize(text: String): List<GridLine> {
+        val normalized = text.replace("\r\n", "\n").replace('\r', '\n')
+        return normalized.lines().mapIndexed { idx, raw ->
+            var indent = 0
+            for (ch in raw) {
+                when (ch) {
+                    ' ' -> indent += 1
+                    '\t' -> indent += 4
+                    else -> break
+                }
+            }
+            GridLine(lineNo = idx, indent = indent, text = raw.trimEnd())
+        }
+    }
+}

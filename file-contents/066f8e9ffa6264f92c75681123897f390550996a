@@ -1,0 +1,118 @@
+/**
+ * Receipt-driven cost calculator for the Two-Step engine (T-08, T45).
+ *
+ * `estimateTwoStep2000TpCost` is a projection from assumed rates. This module prices the
+ * provider usage actually returned (receipts) and re-projects the 2,000-TP bill from the
+ * measured parameters: Step 1 prefix/output, combined-prefix size, uncached input per call
+ * and output tokens per accepted TimePoint (truncated calls are billed but accept nothing).
+ */
+import {
+  OPUS_5_5_RATES_PER_MTOK,
+  computeUsageCostUsd,
+  estimateTwoStep2000TpCost,
+  DEFAULT_POOL_SIZE,
+  RETRYABLE_HTTP_STATUSES,
+} from './two-step-engine.mjs';
+
+export const COST_TARGET_USD_PER_2000_TP = 6.0;
+
+const round = (n, d = 4) => Number(n.toFixed(d));
+
+/** Normalise the 2026-11-17 tp-pool-density spike receipts.json rows to calculator receipts. */
+export function receiptsFromSpikeRun(rows) {
+  return rows.map((row) => {
+    const stage = row.pool === 'step1' ? 'lexicon' : row.pool === 'warmup' ? 'cache_ready' : 'time_graph';
+    const m = /tp_(\d+)-tp_(\d+)/.exec(row.request_name || '');
+    const coreTpCount = m ? Number(m[2]) - Number(m[1]) + 1 : 0;
+    const poolSize = /(\d+)tp/.exec(row.pool || '');
+    return {
+      stage,
+      label: row.request_name,
+      pool: stage === 'time_graph' ? row.pool : null,
+      poolSize: poolSize ? Number(poolSize[1]) : null,
+      coreTpCount,
+      stop_reason: row.stop_reason,
+      usage: row.usage,
+    };
+  });
+}
+
+/**
+ * @param {object} args
+ * @param {Array<{stage:'lexicon'|'cache_ready'|'time_graph', stop_reason?:string, coreTpCount?:number, poolSize?:number, usage:object}>} args.receipts
+ * @param {number} args.sourceTpCount  TimePoints in the source the receipts came from (scales the source-sized prefix)
+ * @param {number} [args.targetTpCount=2000]
+ * @param {number} [args.poolSize]     Step 2 pool size to project with (defaults to the receipts' pool size)
+ */
+export function calculateTwoStepCostFromReceipts({
+  receipts,
+  sourceTpCount,
+  targetTpCount = 2000,
+  poolSize = null,
+  rates = OPUS_5_5_RATES_PER_MTOK,
+  targetUsd = COST_TARGET_USD_PER_2000_TP,
+}) {
+  if (!Array.isArray(receipts) || !receipts.length) throw new TypeError('receipts are required');
+  if (!Number.isFinite(sourceTpCount) || sourceTpCount < 1) throw new RangeError('sourceTpCount must be positive');
+  const byStage = { lexicon: 0, cache_ready: 0, time_graph: 0 };
+  const unpriced = [];
+  let refusedCalls = 0;
+  for (const r of receipts) {
+    // A 429/529 refusal was never processed: no usage, no charge, so it is not an unpriced bill.
+    if (!r.usage && RETRYABLE_HTTP_STATUSES.includes(r.http_status)) { refusedCalls += 1; continue; }
+    if (!r.usage) { unpriced.push(r.label ?? r.stage); continue; }
+    byStage[r.stage] = (byStage[r.stage] ?? 0) + computeUsageCostUsd(r.usage, rates);
+  }
+  const sum = (list, key) => list.reduce((acc, r) => acc + Number(r.usage?.[key] ?? 0), 0);
+  const lexicon = receipts.filter((r) => r.stage === 'lexicon' && r.usage);
+  const warm = receipts.filter((r) => r.stage === 'cache_ready' && r.usage);
+  const step2 = receipts.filter((r) => r.stage === 'time_graph' && r.usage);
+  const truncated = step2.filter((r) => r.stop_reason === 'max_tokens');
+  // Truncated and rejected (undecodable, re-asked or failed) replies are billed but accept nothing.
+  const rejected = step2.filter((r) => r.rejected === true && r.stop_reason !== 'max_tokens');
+  const acceptedCoreTps = step2.filter((r) => r.stop_reason !== 'max_tokens' && r.rejected !== true)
+    .reduce((a, r) => a + Number(r.coreTpCount || 0), 0);
+  const outputTokens = sum(step2, 'output_tokens');
+  const outTokensPerAcceptedTp = acceptedCoreTps ? outputTokens / acceptedCoreTps : null;
+  const scale = targetTpCount / sourceTpCount;
+  const effectivePool = poolSize ?? step2.find((r) => r.poolSize)?.poolSize ?? DEFAULT_POOL_SIZE;
+
+  const params = {
+    poolSize: effectivePool,
+    tpCount: targetTpCount,
+    outTokensPerTp: outTokensPerAcceptedTp ?? 0,
+    bp1Tokens2000: Math.round(sum(lexicon, 'cache_creation_input_tokens') * scale),
+    step1OutTokens2000: Math.round(sum(lexicon, 'output_tokens') * scale),
+    bp2Tokens2000: Math.round(sum(warm, 'cache_creation_input_tokens') * scale),
+    uncachedInputPerCall: step2.length ? Math.round(sum(step2, 'input_tokens') / step2.length) : 0,
+    rates,
+  };
+  const projection = estimateTwoStep2000TpCost(params);
+  // Everything except Step 2 output is fixed by the source and pool shape; solve for the output rate at the target.
+  const fixed = estimateTwoStep2000TpCost({ ...params, outTokensPerTp: 0 }).totalUsd2000Tp;
+  const breakEvenOutTokensPerTp = Math.max(0, ((targetUsd - fixed) * 1_000_000) / (targetTpCount * rates.output));
+  const actualUsd = byStage.lexicon + byStage.cache_ready + byStage.time_graph;
+  const complete = outTokensPerAcceptedTp !== null && lexicon.length > 0;
+  return {
+    evidenceScope: 'measured',
+    actualUsd,
+    byStage,
+    unpricedReceipts: unpriced,
+    step2: {
+      calls: step2.length,
+      truncatedCalls: truncated.length,
+      rejectedCalls: rejected.length,
+      refusedCalls,
+      acceptedCoreTps,
+      outputTokens,
+      outTokensPerAcceptedTp: outTokensPerAcceptedTp === null ? null : round(outTokensPerAcceptedTp, 2),
+      meanCacheReadPerCall: step2.length ? Math.round(sum(step2, 'cache_read_input_tokens') / step2.length) : 0,
+    },
+    projectionInputs: params,
+    projection,
+    targetUsd,
+    breakEvenOutTokensPerTp: round(breakEvenOutTokensPerTp, 1),
+    under6Usd: complete ? projection.totalUsd2000Tp < targetUsd : null,
+    verdict: !complete ? 'insufficient_receipts' : projection.totalUsd2000Tp < targetUsd ? 'under_target' : 'over_target',
+  };
+}

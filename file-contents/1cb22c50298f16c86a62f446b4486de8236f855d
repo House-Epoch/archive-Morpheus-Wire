@@ -1,0 +1,89 @@
+package com.storyatom.domain
+
+/**
+ * Creative freedom for the multi-wave agent pipeline.
+ *
+ * - STRICT: map source → graph; fill only gap details; retain dialogue/cast/events; graph is law.
+ * - BALANCED: may embellish dialogue and fill event/location gaps for a fuller story; graph is soft aid.
+ * - CREATIVE: input is a seed; full freedom on cast, locations, dialogue, props, events.
+ */
+enum class CreativeFreedom {
+    STRICT,
+    BALANCED,
+    CREATIVE;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        /** Fixed sampling temperature for all creative-freedom modes. */
+        const val TEMPERATURE: Double = 0.65
+        fun parse(raw: String?): CreativeFreedom {
+            val t = raw?.trim()?.lowercase().orEmpty()
+            return when (t) {
+                "", "strict", "s", "source", "faithful" -> STRICT
+                "balanced", "b", "balance", "medium" -> BALANCED
+                "creative", "c", "free", "seed" -> CREATIVE
+                else -> STRICT
+            }
+        }
+    }
+}
+
+enum class JobStatus {
+    QUEUED,
+    INGESTING,
+    OUTLINE_WAVE1,
+    OUTLINE_WAVE2,
+    OUTLINE_WAVE3,
+    AWAITING_ENTITY_APPROVAL,
+    BEATS,
+    FRAMES,
+    COMPLETED,
+    FAILED,
+    CANCELLED;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): JobStatus = valueOf(value.uppercase())
+    }
+}
+
+enum class NodeType {
+    PROJECT, WORLD, STORY, LOCATION, CAST, PROP, SCENE, BEAT, FRAME, NARRATIVE, PRINCIPLE, SPATIAL3D;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): NodeType = valueOf(value.uppercase())
+    }
+}
+
+enum class EdgeKind {
+    CONTAINS, PRESENT_IN, LOCATED_IN, USES, PARENT_OF, DERIVED_FROM, NARRATIVE_OF, DIRTY_DEPENDS;
+
+    fun db(): String = name.lowercase()
+
+    companion object {
+        fun fromDb(value: String): EdgeKind = valueOf(value.uppercase())
+    }
+}
+
+/**
+ * Dirty propagation DAG (edit → descendants).
+ * world → cast, props, locations, scenes
+ * story → cast, props, locations, scenes, world (derived)
+ * scene → beats → frames
+ * cast/prop/location → frames containing them
+ */
+object DirtyPropagation {
+    val children: Map<NodeType, Set<NodeType>> = mapOf(
+        NodeType.WORLD to setOf(NodeType.CAST, NodeType.PROP, NodeType.LOCATION, NodeType.SCENE),
+        NodeType.STORY to setOf(NodeType.CAST, NodeType.PROP, NodeType.LOCATION, NodeType.SCENE, NodeType.WORLD),
+        NodeType.SCENE to setOf(NodeType.BEAT),
+        NodeType.BEAT to setOf(NodeType.FRAME),
+        NodeType.CAST to setOf(NodeType.FRAME),
+        NodeType.PROP to setOf(NodeType.FRAME),
+        NodeType.LOCATION to setOf(NodeType.FRAME),
+    )
+}

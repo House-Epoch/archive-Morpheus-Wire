@@ -1,0 +1,99 @@
+package com.storyatom.api
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+@Serializable
+data class HealthResponse(
+    val status: String,
+    val service: String = "story-atom",
+    val model: String,
+)
+
+@Serializable
+data class CreateJobResponse(
+    val job_id: String,
+    val status: String,
+    val message: String,
+)
+
+@Serializable
+data class JobStatusResponse(
+    val job_id: String,
+    val title: String? = null,
+    val status: String,
+    val phase: String,
+    val progress_pct: Int,
+    val error_message: String? = null,
+    val auto_approve: Boolean,
+    val creative_freedom: String = "strict",
+    val webhook_url: String? = null,
+    val showcase: JsonObject? = null,
+    val usage_report: JsonObject? = null,
+)
+
+@Serializable
+data class JobListResponse(
+    val jobs: List<JobStatusResponse>,
+)
+
+@Serializable
+data class RepairResponse(
+    val id: String,
+    val phase: String,
+    val node_key: String? = null,
+    val field_path: String? = null,
+    val scope: String,
+    val status: String,
+    val validation_error: String,
+    val original: JsonElement? = null,
+    val replacement: JsonElement? = null,
+    val attempts: Int,
+    val agent_run_id: String? = null,
+    val failure_error: String? = null,
+    val created_at: String,
+    val updated_at: String,
+)
+
+@Serializable
+data class RepairListResponse(
+    val job_id: String,
+    val repairs: List<RepairResponse>,
+)
+
+@Serializable
+data class ApproveRequest(
+    val approved: Boolean = true,
+    val notes: String? = null,
+    val requested_changes: JsonObject? = null,
+)
+
+@Serializable
+data class ApproveResponse(
+    val job_id: String,
+    val status: String,
+    val message: String,
+)
+
+@Serializable
+data class DirtyRequest(
+    val node_key: String,
+    val reason: String = "user_edit",
+)
+
+@Serializable
+data class ErrorResponse(
+    val error: String,
+    val detail: String? = null,
+)
+
+@Serializable
+data class FormMeta(
+    val title: String? = null,
+    val webhook_url: String? = null,
+    val auto_approve: Boolean? = null,
+    /** strict | balanced | creative */
+    val creative_freedom: String? = null,
+    val text: String? = null,
+)

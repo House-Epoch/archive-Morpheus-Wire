@@ -1,0 +1,87 @@
+package com.storyatom.llm
+
+import com.knuddels.jtokkit.Encodings
+import com.knuddels.jtokkit.api.Encoding
+import com.knuddels.jtokkit.api.EncodingType
+import org.slf4j.LoggerFactory
+
+/**
+ * Local LLM token calculator using jtokkit cl100k_base.
+ * Used to estimate prompt/completion size before/after calls and to size node payloads.
+ * API-reported usage remains the billing source of truth when present.
+ */
+object TokenCalculator {
+    const val NAME: String = "jtokkit:cl100k_base"
+    private val log = LoggerFactory.getLogger(TokenCalculator::class.java)
+
+    private val encoding: Encoding by lazy {
+        try {
+            Encodings.newDefaultEncodingRegistry().getEncoding(EncodingType.CL100K_BASE)
+        } catch (e: Exception) {
+            log.error("Failed to load cl100k_base encoding: {}", e.message)
+            throw e
+        }
+    }
+
+    fun count(text: String?): Int {
+        if (text.isNullOrEmpty()) return 0
+        return try {
+            encoding.countTokens(text)
+        } catch (e: Exception) {
+            // Fallback: ~4 chars/token heuristic
+            log.warn("Token count failed, using char heuristic: {}", e.message)
+            ((text.length + 3) / 4).coerceAtLeast(1)
+        }
+    }
+
+    fun countMessages(system: String, user: String): Int {
+        // Chat format overhead ≈ 4 tokens per message + role priming
+        val overhead = 8
+        return overhead + count(system) + count(user)
+    }
+
+    fun countJsonPayload(jsonText: String): Int = count(jsonText)
+}
+
+data class CallTokenUsage(
+    val model: String,
+    val agentRole: String,
+    val wave: String,
+    val agentRunId: java.util.UUID,
+    /** API-reported prompt tokens (billing), nullable if API omitted usage */
+    val inputTokensApi: Int?,
+    /** API-reported completion tokens */
+    val outputTokensApi: Int?,
+    /** Local calculator estimate of the prompt */
+    val inputTokensEst: Int,
+    /** Local calculator estimate of the completion */
+    val outputTokensEst: Int,
+    val calculator: String = TokenCalculator.NAME,
+) {
+    val inputTokens: Int get() = inputTokensApi ?: inputTokensEst
+    val outputTokens: Int get() = outputTokensApi ?: outputTokensEst
+    val totalTokens: Int get() = inputTokens + outputTokens
+
+    fun logLine(): String =
+        "tokens role=$agentRole wave=$wave model=$model " +
+            "in_api=${inputTokensApi ?: "-"} out_api=${outputTokensApi ?: "-"} " +
+            "in_est=$inputTokensEst out_est=$outputTokensEst " +
+            "in=$inputTokens out=$outputTokens total=$totalTokens calc=$calculator"
+}
+
+/**
+ * How a node's creation cost is attributed from its parent agent call.
+ * Shared = full call cost split evenly across nodes written in that write batch.
+ */
+data class NodeTokenShare(
+    val inputTokensApi: Int,
+    val outputTokensApi: Int,
+    val inputTokensEst: Int,
+    val outputTokensEst: Int,
+    val agentRole: String?,
+    val agentRunId: java.util.UUID?,
+    val calculator: String = TokenCalculator.NAME,
+    val shareIndex: Int = 0,
+    val shareOf: Int = 1,
+    val mechanical: Boolean = false,
+)

@@ -1,0 +1,110 @@
+// Migration 0016: every studio_private key is owner-first, and project-scoped wherever the row belongs to a project.
+//
+// Before 0016 conversation_id, message_id, location_id, attachment_id, the outbox event_id, the inbox (producer, event)
+// and the command receipts were global keys: the first owner to choose an id squatted it for everyone, because another
+// owner's row is invisible under RLS but still occupies the key. Two owners here use the SAME project id and the SAME ids,
+// each through role_studio_app and its own session.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1',
+  port: Number(process.env.MORPHEUS_PG_PORT || 56322),
+  database: process.env.MORPHEUS_PG_DATABASE || 'postgres',
+  username: process.env.MORPHEUS_PG_USER || 'postgres',
+  password: process.env.PGPASSWORD || 'postgres',
+  connect_timeout: 5,
+  onnotice: () => {},
+};
+const PROJECT = `ownkeys16_${crypto.randomUUID().slice(0, 8)}`;
+const A = crypto.randomUUID();
+const B = crypto.randomUUID();
+const EVENT = crypto.randomUUID();
+
+async function as(sql, owner, fn) {
+  return sql.begin(async (tx) => {
+    await tx.unsafe('SET LOCAL ROLE role_studio_app');
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: owner, role: 'authenticated' })}, true)`;
+    return fn(tx);
+  });
+}
+
+describe('studio_private keys are owner-scoped (0016)', () => {
+  let sql;
+  before(() => { sql = postgres(DB); });
+  after(async () => {
+    for (const t of ['conversation_messages', 'conversations', 'project_locations', 'intake_attachments', 'domain_command_receipts',
+      'domain_outbox', 'domain_inbox']) {
+      await sql.unsafe(`DELETE FROM studio_private.${t} WHERE project_id = $1`, [PROJECT]).catch(() => {});
+    }
+    await sql.end();
+  });
+
+  it('every primary, unique and foreign key in studio_private is owner-first, and project-scoped for project rows', async () => {
+    const rows = await sql`
+      SELECT c.relname AS table, k.contype AS type, pg_get_constraintdef(k.oid) AS def
+      FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'studio_private' AND k.contype IN ('p', 'u', 'f')`;
+    assert.ok(rows.length >= 12, `keys found: ${rows.length}`);
+    const notOwnerFirst = rows.filter((r) => !/^(PRIMARY KEY|UNIQUE|FOREIGN KEY) \(owner_auth_id[,)]/.test(r.def));
+    assert.deepEqual(notOwnerFirst.map((r) => `${r.table}: ${r.def}`), [], 'no global key remains');
+    // Only the two owner-level tables are not also project-scoped.
+    const notProject = rows.filter((r) => !/^(PRIMARY KEY|UNIQUE|FOREIGN KEY) \(owner_auth_id, project_id[,)]/.test(r.def));
+    assert.deepEqual(notProject.map((r) => `${r.table}: ${r.def}`).sort(), [
+      'user_connections: PRIMARY KEY (owner_auth_id, connection_id)',
+      'user_connections: UNIQUE (owner_auth_id, provider)',
+      'user_preferences: PRIMARY KEY (owner_auth_id)',
+    ]);
+    for (const fk of rows.filter((r) => r.type === 'f')) {
+      assert.match(fk.def, /REFERENCES studio_private\.[a-z_]+\(owner_auth_id, project_id[,)]/, `${fk.table}: ${fk.def}`);
+    }
+    const pk = Object.fromEntries(rows.filter((r) => r.type === 'p').map((r) => [r.table, r.def]));
+    assert.equal(pk.conversations, 'PRIMARY KEY (owner_auth_id, project_id, conversation_id)');
+    assert.equal(pk.conversation_messages, 'PRIMARY KEY (owner_auth_id, project_id, message_id)');
+    assert.equal(pk.domain_outbox, 'PRIMARY KEY (owner_auth_id, project_id, event_id)');
+    assert.equal(pk.domain_inbox, 'PRIMARY KEY (owner_auth_id, project_id, producer_domain, event_id)');
+    assert.equal(pk.domain_write_fences, 'PRIMARY KEY (owner_auth_id, project_id, boundary_id)');
+    assert.equal(pk.workspace_views, 'PRIMARY KEY (owner_auth_id, project_id)');
+  });
+
+  it('two owners with the same project id hold the same conversation, message, location, attachment, receipt and event ids', async () => {
+    for (const [owner, label] of [[A, 'a'], [B, 'b']]) {
+      await as(sql, owner, async (tx) => {
+        await tx`INSERT INTO studio_private.conversations (conversation_id, project_id, owner_auth_id, title) VALUES ('conv_shared', ${PROJECT}, ${owner}::uuid, ${label})`;
+        await tx`INSERT INTO studio_private.conversation_messages (message_id, conversation_id, project_id, owner_auth_id, role, content)
+          VALUES ('msg_shared', 'conv_shared', ${PROJECT}, ${owner}::uuid, 'user', ${label})`;
+        await tx`INSERT INTO studio_private.project_locations (location_id, project_id, owner_auth_id, surface) VALUES ('loc_shared', ${PROJECT}, ${owner}::uuid, 'room')`;
+        await tx`INSERT INTO studio_private.intake_attachments (attachment_id, project_id, owner_auth_id, filename, mime_type, bucket_id, object_path, sha256)
+          VALUES ('att_shared', ${PROJECT}, ${owner}::uuid, 'a.txt', 'text/plain', 'b', ${label + '/a.txt'}, ${label.repeat(64)})`;
+        await tx`INSERT INTO studio_private.domain_command_receipts (owner_namespace, principal_id, project_id, owner_auth_id, request_id, request_digest_sha256, result_payload, owner_epoch)
+          VALUES ('studio', 'p', ${PROJECT}, ${owner}::uuid, 'req_shared', 'd', ${tx.json({ who: label })}, 1)`;
+        await tx`INSERT INTO studio_private.domain_outbox (event_id, project_id, owner_auth_id, aggregate_id, aggregate_rev, owner_epoch, payload_digest, payload)
+          VALUES (${EVENT}::uuid, ${PROJECT}, ${owner}::uuid, 'agg', 1, 1, 'd', ${tx.json({ who: label })})`;
+        await tx`INSERT INTO studio_private.domain_inbox (producer_domain, event_id, project_id, owner_auth_id, payload_digest, status)
+          VALUES ('media', ${EVENT}::uuid, ${PROJECT}, ${owner}::uuid, 'd', 'applied')`;
+      });
+    }
+    for (const [owner, label] of [[A, 'a'], [B, 'b']]) {
+      const seen = await as(sql, owner, (tx) => tx`SELECT content FROM studio_private.conversation_messages WHERE message_id = 'msg_shared'`);
+      assert.deepEqual(seen.map((r) => r.content), [label], 'each owner reads only its own message');
+    }
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM studio_private.domain_outbox WHERE project_id = ${PROJECT} AND event_id = ${EVENT}::uuid`;
+    assert.equal(n, 2);
+  });
+
+  it('a message cannot point at another owner\'s conversation', async () => {
+    await as(sql, A, (tx) => tx`INSERT INTO studio_private.conversations (conversation_id, project_id, owner_auth_id) VALUES ('conv_only_a', ${PROJECT}, ${A}::uuid)`);
+    await assert.rejects(
+      sql`INSERT INTO studio_private.conversation_messages (message_id, conversation_id, project_id, owner_auth_id, role, content)
+        VALUES ('msg_cross', 'conv_only_a', ${PROJECT}, ${B}::uuid, 'user', 'x')`,
+      (e) => e.code === '23503');
+  });
+
+  it('deleting a conversation removes only that owner\'s messages', async () => {
+    await as(sql, A, (tx) => tx`DELETE FROM studio_private.conversations WHERE conversation_id = 'conv_shared'`);
+    const rows = await sql`SELECT owner_auth_id::text AS o FROM studio_private.conversation_messages WHERE project_id = ${PROJECT} AND message_id = 'msg_shared'`;
+    assert.deepEqual(rows.map((r) => r.o), [B]);
+  });
+});

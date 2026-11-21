@@ -1,0 +1,123 @@
+// AnimationAssetsPort over Meshy (spatial-and-media seams: network acquisition of animation clips lives in
+// morpheus-media/src/adapters/animation-assets/, outside the SpatialLang engine closure).
+//
+// No key in code and no environment discovery: the host injects `resolveCredential()` (its vault /
+// connection store). Every paid request needs a fresh effect permit from `authorizeEffect`; a denied or
+// missing permit sends nothing. Downloads go through the SSRF-hardened output path with Meshy's hosts.
+import { assertPort } from '../../ports/index.mjs';
+import { downloadProviderOutput } from '../higgsfield/output-download.mjs';
+
+export const MESHY_API_BASE = 'https://api.meshy.ai/openapi/v1';
+export const MESHY_OUTPUT_HOSTS = Object.freeze(['.meshy.ai']);
+const CLIP_ID = /^[A-Z][A-Z0-9_]{1,47}$/;
+const TASK_ID = /^[A-Za-z0-9-]{6,128}$/;
+const KINDS = Object.freeze(['rigging', 'animations', 'text-to-motion']);
+
+function animError(code, message, status = 400, detail) {
+  const err = new Error(message);
+  err.code = code;
+  err.status = status;
+  if (detail !== undefined) err.detail = detail;
+  return err;
+}
+
+/** Same rules as SpatialLang's CLI: UPPER_SNAKE id; exactly one of actionId/prompt; prompt <= 400 chars, 2-10 s in 0.5 s steps. */
+export function validateClipRequest(r) {
+  if (!CLIP_ID.test(String(r?.clipId ?? ''))) throw animError('invalid_clip_request', 'clipId must be UPPER_SNAKE_CASE (the pose name scenes use)');
+  const hasAction = r.actionId !== undefined && r.actionId !== null;
+  if (hasAction === Boolean(r.prompt)) throw animError('invalid_clip_request', 'Give exactly one of actionId or prompt');
+  if (hasAction && !Number.isInteger(r.actionId)) throw animError('invalid_clip_request', 'actionId must be an integer');
+  if (r.prompt) {
+    const d = Number(r.durationSeconds);
+    if (String(r.prompt).length > 400 || !(d >= 2 && d <= 10) || (d * 2) % 1 !== 0) {
+      throw animError('invalid_clip_request', 'A prompt is at most 400 characters with a duration of 2 to 10 s in 0.5 s steps');
+    }
+  }
+  if (!TASK_ID.test(String(r.rigTaskId ?? ''))) throw animError('rig_task_required', 'An existing rig task id is required');
+}
+
+function defaultTransport(fetchImpl) {
+  return async ({ method, url, headers, body }) => {
+    const res = await fetchImpl(url, { method, headers, body, redirect: 'error', signal: AbortSignal.timeout(120_000) });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+    return { status: res.status, json };
+  };
+}
+
+export function createMeshyAnimationAssetsAdapter({
+  resolveCredential,
+  authorizeEffect,
+  transport = null,
+  fetchImpl = globalThis.fetch,
+  apiBase = MESHY_API_BASE,
+  outputHosts = MESHY_OUTPUT_HOSTS,
+  outputLookup = undefined,
+  outputRequest = undefined,
+} = {}) {
+  if (typeof resolveCredential !== 'function') throw animError('credential_resolver_required', 'Inject resolveCredential(); the adapter never reads keys from code or environment', 500);
+  if (typeof authorizeEffect !== 'function') throw animError('effect_authorizer_required', 'Inject authorizeEffect() so paid requests need a permit', 500);
+  const send = transport ?? defaultTransport(fetchImpl);
+  const base = String(apiBase).replace(/\/+$/, '');
+  if (!/^https:\/\//.test(base)) throw animError('invalid_api_base', 'Meshy API base must be https', 400);
+
+  async function call(method, route, body) {
+    const key = await resolveCredential({ provider: 'meshy' });
+    if (typeof key !== 'string' || !key.trim()) throw animError('missing_byo_connection', 'No Meshy connection is available for this owner', 412);
+    const res = await send({
+      method,
+      url: `${base}${route}`,
+      headers: { authorization: `Bearer ${key.trim()}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status < 200 || res.status >= 300) {
+      // Never echo the request or headers: only status and the provider's own message.
+      throw animError('meshy_request_failed', `Meshy ${method} ${route.split('?')[0]} answered ${res.status}`, 502, { message: res.json?.message ?? null });
+    }
+    return res.json;
+  }
+
+  return assertPort('AnimationAssetsPort', {
+    provider: 'meshy',
+    capabilities() {
+      return { provider: 'meshy', kinds: [...KINDS], clipRequest: { idPattern: CLIP_ID.source, promptMaxChars: 400, durationSeconds: [2, 10], durationStep: 0.5 } };
+    },
+
+    /** One paid clip request. Returns the provider task id; nothing is sent without a permit. */
+    async requestAnimation(req) {
+      validateClipRequest(req);
+      const operation = req.prompt ? 'text-to-motion' : 'animations';
+      const permit = await authorizeEffect({ provider: 'meshy', operation, clipId: req.clipId });
+      if (!permit || permit.permitted !== true) {
+        return { status: 'rejected', code: permit?.code ?? 'animation_effect_not_permitted', sent: false };
+      }
+      if (req.prompt) {
+        const out = await call('POST', '/text-to-motion', { prompt: req.prompt, mode: 'prime', duration: Number(req.durationSeconds) });
+        return { status: 'submitted', kind: 'text-to-motion', taskId: String(out?.result ?? ''), clipId: req.clipId, permitId: permit.permitId ?? null };
+      }
+      const out = await call('POST', '/animations', { rig_task_id: req.rigTaskId, action_id: req.actionId, post_process: { operation_type: 'change_fps', fps: 24 } });
+      return { status: 'submitted', kind: 'animations', taskId: String(out?.result ?? ''), clipId: req.clipId, permitId: permit.permitId ?? null };
+    },
+
+    /** Read-only status poll; no permit needed and never resubmits. */
+    async pollAnimation({ kind, taskId }) {
+      if (!KINDS.includes(kind)) throw animError('invalid_task_kind', `kind must be one of ${KINDS.join(', ')}`);
+      if (!TASK_ID.test(String(taskId ?? ''))) throw animError('invalid_task_id', 'Invalid task id');
+      const task = await call('GET', `/${kind}/${encodeURIComponent(taskId)}`);
+      const map = { PENDING: 'queued', IN_PROGRESS: 'running', SUCCEEDED: 'completed', FAILED: 'failed', CANCELED: 'canceled' };
+      const status = map[task?.status] ?? 'unknown';
+      const url = task?.result?.animation_glb_url ?? task?.result?.rigged_character_glb_url ?? null;
+      return { status, terminal: ['completed', 'failed', 'canceled'].includes(status), progress: task?.progress ?? null, outputUrl: status === 'completed' ? url : null, expiresAt: task?.expires_at ?? null };
+    },
+
+    /** Download a finished GLB through the hardened path (https, Meshy hosts, public addresses, size cap). */
+    async downloadAsset({ url, maxBytes = 64 * 1024 * 1024 }) {
+      const out = await downloadProviderOutput(url, { hosts: outputHosts, maxBytes,
+        ...(outputLookup ? { lookup: outputLookup } : {}), ...(outputRequest ? { request: outputRequest } : {}) });
+      const glb = out.bytes.length >= 4 && out.bytes.toString('latin1', 0, 4) === 'glTF';
+      if (!glb) throw animError('animation_asset_not_glb', 'Downloaded animation is not a binary glTF', 422);
+      return { bytes: out.bytes, mimeType: 'model/gltf-binary' };
+    },
+  });
+}

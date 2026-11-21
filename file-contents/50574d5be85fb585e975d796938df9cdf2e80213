@@ -1,0 +1,26 @@
+-- 0012: advisory hook quarantine (LC-43) as a control-plane row.
+--
+-- Until now strikes and quarantines lived in the memory of one hook dispatcher, so a restart (or a second process)
+-- forgot that a hook had been quarantined and ran it again. One row per (owner, project, hook, release) holds the
+-- consecutive advisory strikes and, once the threshold is reached, the time it was quarantined. Releasing the hook
+-- deletes the row. Owner-scoped key from the start (see 0011): another owner's row never occupies this owner's key.
+
+CREATE TABLE IF NOT EXISTS runtime_private.hook_quarantine (
+  owner_auth_id   uuid        NOT NULL,
+  project_id      text        NOT NULL,
+  hook_id         text        NOT NULL,
+  handler_release text        NOT NULL,
+  handler_id      text        NOT NULL,
+  strikes         integer     NOT NULL DEFAULT 0 CHECK (strikes >= 0),
+  last_outcome    text,
+  quarantined_at  timestamptz,
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_auth_id, project_id, hook_id, handler_release)
+);
+
+ALTER TABLE runtime_private.hook_quarantine ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_owner_isolation ON runtime_private.hook_quarantine;
+CREATE POLICY tenant_owner_isolation ON runtime_private.hook_quarantine FOR ALL
+  USING (owner_auth_id = NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid)
+  WITH CHECK (owner_auth_id = NULLIF(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb->>'sub', '')::uuid);
+GRANT SELECT, INSERT, UPDATE, DELETE ON runtime_private.hook_quarantine TO role_runtime_app;

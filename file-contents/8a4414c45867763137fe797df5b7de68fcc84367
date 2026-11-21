@@ -1,0 +1,554 @@
+package com.storyatom.pipeline
+
+import com.storyatom.agents.AgentOutcome
+import com.storyatom.agents.AgentPrompts
+import com.storyatom.agents.AgentRunner
+import com.storyatom.agents.GraphWriter
+import com.storyatom.db.EntityApprovalsTable
+import com.storyatom.db.GraphRepository
+import com.storyatom.db.JobRepository
+import com.storyatom.db.SourceRepository
+import com.storyatom.db.UsageRepository
+import com.storyatom.db.nowTz
+import com.storyatom.domain.BeatSchema
+import com.storyatom.domain.CastSchema
+import com.storyatom.domain.JobStatus
+import com.storyatom.domain.LocationSchema
+import com.storyatom.domain.NodeType
+import com.storyatom.domain.PropSchema
+import com.storyatom.domain.SceneNode
+import com.storyatom.domain.SceneSchema
+import com.storyatom.domain.ShowcaseInference
+import com.storyatom.domain.StorySchema
+import com.storyatom.domain.WorldSchema
+import com.storyatom.webhooks.WebhookDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
+import org.jetbrains.exposed.sql.insert
+import org.jetbrains.exposed.sql.selectAll
+import org.jetbrains.exposed.sql.transactions.transaction
+import org.jetbrains.exposed.sql.update
+import org.slf4j.LoggerFactory
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Sectional cascade (trickle-down) with fan-out where independent:
+ *
+ *  1. WORLD                          — sequential root
+ *  2. CAST ∥ PROPS ∥ LOCATIONS       — parallel (all world-aware)
+ *  3. STORY                          — sequential after entities
+ *  4. SCENES                         — sequential against full graph
+ *  5. BEATS                          — parallel, one call per scene
+ *  6. FRAMES                         — parallel, one plan per beat
+ *
+ * Prior graph is injected as context. Full source grid every call.
+ */
+class PipelineOrchestrator(
+    private val jobs: JobRepository,
+    private val sources: SourceRepository,
+    private val graph: GraphRepository,
+    private val writer: GraphWriter,
+    private val agents: AgentRunner,
+    private val webhooks: WebhookDispatcher,
+    private val usageRepo: UsageRepository,
+    private val modelName: String,
+    private val autoApproveDefault: Boolean,
+    private val json: Json = Json { ignoreUnknownKeys = true; encodeDefaults = true },
+) {
+    private val log = LoggerFactory.getLogger(PipelineOrchestrator::class.java)
+    private val approvalWaiters = ConcurrentHashMap<UUID, kotlinx.coroutines.CompletableDeferred<Boolean>>()
+
+    private object Out {
+        const val WORLD = 48_000
+        const val CAST = 48_000
+        const val PROP = 48_000
+        const val LOCATION = 48_000
+        const val STORY = 32_768
+        const val SCENE = 65_536
+        const val BEAT = 32_768
+        const val SHOWCASE = 8_192
+    }
+
+    suspend fun runJob(jobId: UUID) {
+        try {
+            val job = jobs.get(jobId) ?: error("Job not found: $jobId")
+            setPhase(jobId, JobStatus.INGESTING, "ingest", 5)
+            webhooks.emit(jobId, "job.started", mapOf("status" to "ingesting"))
+
+            val lineCount = sources.lineCount(jobId)
+            val grid = sources.formatGridForPrompt(jobId)
+            require(grid.isNotBlank()) { "No source text on job $jobId" }
+            log.info(
+                "Job {} cascade start lines={} gridChars={} order=WORLD→(CAST∥PROPS∥LOC)→STORY→SCENES→BEATS∥→FRAMES∥",
+                jobId, lineCount, grid.length,
+            )
+
+            // ── 1. WORLD (sequential root) ────────────────────────────
+            section(jobId, JobStatus.OUTLINE_WAVE1, "section_world", 12, "section.world")
+            val worldOut = agents.run(
+                jobId, "WORLD", "section_world", AgentPrompts.WORLD, grid,
+                WorldSchema.serializer(),
+                contextBlock = sectionBanner("WORLD", "Root reality. No prior graph yet."),
+                maxTokens = Out.WORLD,
+            )
+            agents.markNodesWritten(worldOut.usage, writer.writeWorld(jobId, worldOut.value, worldOut.usage))
+            log.info(
+                "SECTION WORLD principles={} locs={} tokens={}",
+                worldOut.value.world.principles.size,
+                worldOut.value.locations.size,
+                worldOut.usage.totalTokens,
+            )
+
+            // ── 2. CAST ∥ PROPS ∥ LOCATIONS (parallel, world-aware) ───
+            section(jobId, JobStatus.OUTLINE_WAVE2, "section_entities_parallel", 30, "section.entities")
+            val worldEntityCtx = cascadeContext(
+                jobId,
+                "ENTITIES",
+                "Obey world era/advancements/principles/seed locations. This wave runs CAST, PROPS, LOCATIONS in parallel.",
+                listOf(NodeType.WORLD, NodeType.PRINCIPLE, NodeType.LOCATION),
+            )
+            coroutineScope {
+                val castDef = async {
+                    agents.run(
+                        jobId, "CAST", "section_cast", AgentPrompts.CAST, grid,
+                        CastSchema.serializer(),
+                        contextBlock = worldEntityCtx + "\n## YOUR SECTION: CAST\nIdentify ALL cast + appearance states.",
+                        maxTokens = Out.CAST,
+                    )
+                }
+                val propDef = async {
+                    agents.run(
+                        jobId, "PROP", "section_props", AgentPrompts.PROP, grid,
+                        PropSchema.serializer(),
+                        contextBlock = worldEntityCtx + "\n## YOUR SECTION: PROPS\nIdentify every prop + state deltas.",
+                        maxTokens = Out.PROP,
+                    )
+                }
+                val locDef = async {
+                    agents.run(
+                        jobId, "LOCATION", "section_locations", AgentPrompts.LOCATION, grid,
+                        LocationSchema.serializer(),
+                        contextBlock = worldEntityCtx +
+                            "\n## YOUR SECTION: LOCATIONS\nRefine/expand spatial locations; split rooms/areas; keep loc_* when matching.",
+                        maxTokens = Out.LOCATION,
+                    )
+                }
+                val castOut = castDef.await()
+                val propOut = propDef.await()
+                val locOut = locDef.await()
+                // Writes after all complete (thread-safe enough; no shared graph mutation during LLM)
+                agents.markNodesWritten(castOut.usage, writer.writeCast(jobId, castOut.value, castOut.usage))
+                agents.markNodesWritten(propOut.usage, writer.writeProps(jobId, propOut.value, propOut.usage))
+                agents.markNodesWritten(locOut.usage, writer.writeLocations(jobId, locOut.value, locOut.usage))
+                log.info(
+                    "SECTION ENTITIES∥ cast={} props={} locs={} tokens cast={} prop={} loc={}",
+                    castOut.value.cast.size,
+                    propOut.value.props.size,
+                    locOut.value.locations.size,
+                    castOut.usage.totalTokens,
+                    propOut.usage.totalTokens,
+                    locOut.usage.totalTokens,
+                )
+            }
+
+            // ── 3. STORY (after entities) ─────────────────────────────
+            section(jobId, JobStatus.OUTLINE_WAVE1, "section_story", 48, "section.story")
+            val storyOut = agents.run(
+                jobId, "STORY", "section_story", AgentPrompts.STORY, grid,
+                StorySchema.serializer(),
+                contextBlock = cascadeContext(
+                    jobId,
+                    "STORY",
+                    "Distill spine using known cast/props/locations/world. Map events to those entities when possible.",
+                    listOf(
+                        NodeType.WORLD, NodeType.PRINCIPLE, NodeType.CAST,
+                        NodeType.PROP, NodeType.LOCATION,
+                    ),
+                ),
+                maxTokens = Out.STORY,
+            )
+            agents.markNodesWritten(storyOut.usage, writer.writeStory(jobId, storyOut.value, storyOut.usage))
+            log.info(
+                "SECTION STORY key_events={} narratives={} tokens={}",
+                storyOut.value.key_events.size,
+                storyOut.value.narratives.size,
+                storyOut.usage.totalTokens,
+            )
+
+            // ── 4. SCENES ─────────────────────────────────────────────
+            section(jobId, JobStatus.OUTLINE_WAVE3, "section_scenes", 56, "section.scenes")
+            val sceneCount = runSceneSection(jobId, grid, lineCount)
+            log.info("SECTION SCENES count={}", sceneCount)
+
+            // ── Approval ──────────────────────────────────────────────
+            val auto = jobs.get(jobId)?.autoApprove ?: autoApproveDefault
+            ensureApprovalRow(jobId)
+            if (!auto) {
+                section(jobId, JobStatus.AWAITING_ENTITY_APPROVAL, "entity_approval", 58, "approval.required")
+                webhooks.emit(
+                    jobId, "approval.required",
+                    mapOf(
+                        "message" to "Review cascade graph then POST /v1/jobs/$jobId/approve",
+                        "scenes" to sceneCount.toString(),
+                    ),
+                )
+                val deferred = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                approvalWaiters[jobId] = deferred
+                if (!deferred.await()) error("Job cancelled at entity approval")
+            } else {
+                markApproved(jobId, "auto-approve")
+                webhooks.emit(jobId, "approval.auto", emptyMap())
+            }
+
+            // ── 5. BEATS — parallel per scene ─────────────────────────
+            section(jobId, JobStatus.BEATS, "section_beats", 70, "section.beats")
+            val sceneNodes = graph.nodesByType(jobId, NodeType.SCENE).sortedBy { it.key }
+            val cascadeBase = cascadeContext(
+                jobId,
+                "BEATS",
+                "Expand ONLY the target scene. Use world/cast/prop/location/story as law.",
+                listOf(
+                    NodeType.WORLD, NodeType.PRINCIPLE, NodeType.STORY, NodeType.NARRATIVE,
+                    NodeType.CAST, NodeType.PROP, NodeType.LOCATION,
+                ),
+            )
+            val beatSemaphore = Semaphore(permits = 6)
+            val totalBeats = coroutineScope {
+                sceneNodes.map { scene ->
+                    async {
+                        beatSemaphore.withPermit {
+                            expandSceneToBeats(jobId, scene.key, scene.payload, grid, cascadeBase)
+                        }
+                    }
+                }.awaitAll().sum()
+            }
+            log.info("SECTION BEATS∥ scenes={} total_beats={}", sceneNodes.size, totalBeats)
+
+            // ── 6. FRAMES — parallel per beat ─────────────────────────
+            section(jobId, JobStatus.FRAMES, "section_frames", 88, "section.frames")
+            val beats = graph.nodesByType(jobId, NodeType.BEAT).sortedBy { it.key }
+            val castMap = graph.nodesByType(jobId, NodeType.CAST).associateBy { it.key }
+            val propMap = graph.nodesByType(jobId, NodeType.PROP).associateBy { it.key }
+            val locMap = graph.nodesByType(jobId, NodeType.LOCATION).associateBy { it.key }
+            val frameSemaphore = Semaphore(permits = 16)
+            val frameTotal = coroutineScope {
+                beats.map { beat ->
+                    async {
+                        frameSemaphore.withPermit {
+                            val plan = FrameComposer.planForBeats(listOf(beat), castMap, propMap, locMap)
+                            writer.writeFrames(jobId, plan)
+                        }
+                    }
+                }.awaitAll().sum()
+            }
+            log.info("SECTION FRAMES∥ beats={} frames={}", beats.size, frameTotal)
+
+            // ── Showcase + usage ──────────────────────────────────────
+            val stats = graph.stats(jobId)
+            val compact = graph.snapshot(jobId, "completed", lineCount).copy(
+                nodes = graph.allNodes(jobId).filter { it.type != NodeType.FRAME.db() },
+            )
+            val showcase = runCatching {
+                val out = agents.run(
+                    jobId, "SHOWCASE", "showcase", AgentPrompts.SHOWCASE,
+                    sourceGrid = "(grid omitted; use graph context)",
+                    deserializer = ShowcaseInference.serializer(),
+                    contextBlock = json.encodeToString(compact) + "\nstats=" + json.encodeToString(stats),
+                    maxTokens = Out.SHOWCASE,
+                )
+                agents.markNodesWritten(out.usage, 0)
+                out.value
+            }.getOrElse { ex ->
+                log.warn("Showcase failed: {}", ex.message)
+                heuristicShowcase(jobId, stats.nodes, stats.edges)
+            }
+            jobs.setShowcase(jobId, json.encodeToJsonElement(showcase).jsonObject)
+
+            val usageReport = usageRepo.buildReport(jobId, modelName)
+            val usageJson = json.encodeToJsonElement(usageReport).jsonObject
+            usageRepo.saveReport(jobId, usageReport)
+            jobs.setUsageReport(jobId, usageJson)
+            writer.writeProjectNode(jobId, job.title, usageJson)
+
+            setPhase(jobId, JobStatus.COMPLETED, "done", 100, completed = true)
+            webhooks.emit(
+                jobId, "job.completed",
+                mapOf(
+                    "nodes" to stats.nodes.toString(),
+                    "edges" to stats.edges.toString(),
+                    "scenes" to sceneNodes.size.toString(),
+                    "beats" to beats.size.toString(),
+                    "frames" to frameTotal.toString(),
+                    "title" to showcase.title,
+                    "total_tokens" to usageReport.totals.total_tokens.toString(),
+                ),
+            )
+            log.info(
+                "Job {} done nodes={} scenes={} beats={} frames={} tokens={}",
+                jobId, stats.nodes, sceneNodes.size, beats.size, frameTotal, usageReport.totals.total_tokens,
+            )
+        } catch (e: Exception) {
+            log.error("Job {} failed: {}", jobId, e.message, e)
+            runCatching {
+                val report = usageRepo.buildReport(jobId, modelName)
+                usageRepo.saveReport(jobId, report)
+                jobs.setUsageReport(jobId, json.encodeToJsonElement(report).jsonObject)
+            }
+            jobs.updateStatus(jobId, JobStatus.FAILED, phase = "failed", errorMessage = e.message)
+            webhooks.emit(jobId, "job.failed", mapOf("error" to (e.message ?: "unknown")))
+        } finally {
+            approvalWaiters.remove(jobId)
+        }
+    }
+
+    private suspend fun section(
+        jobId: UUID,
+        status: JobStatus,
+        phase: String,
+        pct: Int,
+        event: String,
+    ) {
+        setPhase(jobId, status, phase, pct)
+        webhooks.emit(jobId, event, mapOf("phase" to phase))
+    }
+
+    private fun sectionBanner(name: String, note: String): String =
+        "## CASCADE SECTION: $name\n$note\nOrder: WORLD → (CAST∥PROPS∥LOCATIONS) → STORY → SCENES → BEATS∥ → FRAMES∥\n"
+
+    /**
+     * Trickle-down graph slice: only prior sections' nodes, full payloads for enforcement.
+     */
+    private fun cascadeContext(
+        jobId: UUID,
+        sectionName: String,
+        instruction: String,
+        types: List<NodeType>,
+        maxPayloadChars: Int = 80_000,
+    ): String {
+        val nodes = types.flatMap { graph.nodesByType(jobId, it) }
+        return buildString {
+            appendLine(sectionBanner(sectionName, instruction))
+            appendLine("## GRAPH CONTEXT (accumulated upstream — obey these nodes)")
+            appendLine("node_count=${nodes.size} types=${types.joinToString { it.db() }}")
+            for (n in nodes) {
+                appendLine("---")
+                appendLine("[${n.type}] key=${n.key} label=${n.label ?: ""}")
+                appendLine(n.payload.toString().take(maxPayloadChars))
+            }
+        }
+    }
+
+    private suspend fun runSceneSection(jobId: UUID, grid: String, lineCount: Int): Int {
+        val storyNode = graph.nodesByType(jobId, NodeType.STORY).firstOrNull()
+        val keyEventCount = storyNode?.payload?.get("key_events")
+            ?.let { runCatching { it.jsonArray.size }.getOrDefault(0) } ?: 0
+        val castCount = graph.nodesByType(jobId, NodeType.CAST).size
+        val locCount = graph.nodesByType(jobId, NodeType.LOCATION).size
+        val minScenes = maxOf(keyEventCount, lineCount / 80, 12)
+
+        val baseCtx = cascadeContext(
+            jobId,
+            "SCENES",
+            "Segment entire source. Use only known cast/loc/prop ids when possible. min_scenes≈$minScenes.",
+            listOf(
+                NodeType.WORLD, NodeType.PRINCIPLE, NodeType.STORY, NodeType.NARRATIVE,
+                NodeType.CAST, NodeType.PROP, NodeType.LOCATION,
+            ),
+        )
+
+        val collected = mutableListOf<SceneNode>()
+        var pass = 0
+        val maxPasses = 8
+
+        while (pass < maxPasses) {
+            val prior = collected.joinToString("\n") { "- ${it.id} #${it.number} ${it.title}" }
+            val ctx = buildString {
+                appendLine(baseCtx)
+                if (collected.isNotEmpty()) {
+                    appendLine("## ALREADY CAPTURED SCENES (${collected.size}) — do not duplicate")
+                    appendLine(prior)
+                    appendLine("Continue AFTER the last scene only. Start numbering at ${collected.size + 1}.")
+                }
+            }
+            val wave = if (pass == 0) "section_scenes" else "section_scenes_continue_$pass"
+            val outcome: AgentOutcome<SceneSchema> = try {
+                agents.run(
+                    jobId, "SCENE", wave,
+                    AgentPrompts.scene(
+                        lineCount = lineCount,
+                        keyEventCount = keyEventCount,
+                        castCount = castCount,
+                        locCount = locCount,
+                        rangeNote = if (pass == 0) "FULL SOURCE" else "CONTINUATION pass $pass after ${collected.size} scenes",
+                        compact = true,
+                    ),
+                    grid,
+                    SceneSchema.serializer(),
+                    ctx,
+                    maxTokens = Out.SCENE,
+                )
+            } catch (e: Exception) {
+                if (collected.isEmpty()) throw e
+                log.warn("Scene pass {} failed after {} scenes: {}", pass, collected.size, e.message)
+                break
+            }
+
+            val batch = outcome.value.scenes
+            if (batch.isEmpty()) break
+            collected += batch
+            agents.markNodesWritten(outcome.usage, batch.size)
+            log.info("SECTION SCENES pass={} +{} total={} tokens={}", pass, batch.size, collected.size, outcome.usage.totalTokens)
+
+            if (pass == 0 && collected.size >= minScenes && lineCount < 2500) break
+            if (pass == 0 && collected.size < minScenes / 2) {
+                pass++; continue
+            }
+            if (pass >= 1) break
+            if (lineCount >= 2500 && collected.size < maxOf(minScenes, 25)) {
+                pass++; continue
+            }
+            break
+        }
+
+        val renumbered = collected.mapIndexed { idx, s ->
+            val num = idx + 1
+            s.copy(id = "scene_${num.toString().padStart(3, '0')}", number = num)
+        }
+        return writer.writeScenes(jobId, SceneSchema(scenes = renumbered), usage = null)
+    }
+
+    private suspend fun expandSceneToBeats(
+        jobId: UUID,
+        sceneKey: String,
+        scenePayload: JsonObject,
+        grid: String,
+        cascadeBase: String,
+    ): Int {
+        val eventPoints = scenePayload["event_points"]
+            ?.let { runCatching { it.jsonArray }.getOrNull() }
+            ?.size ?: 0
+        val minBeats = maxOf(eventPoints, 3)
+
+        // Slice: parent scene + only cast/prop/loc referenced on that scene when possible
+        val sceneCast = scenePayload["cast_present"]?.jsonArray?.mapNotNull {
+            runCatching { it.jsonPrimitive.content }.getOrNull()
+        }.orEmpty()
+        val sceneLocs = scenePayload["locations"]?.jsonArray?.mapNotNull {
+            runCatching { it.jsonPrimitive.content }.getOrNull()
+        }.orEmpty()
+        val sceneProps = scenePayload["props_present"]?.jsonArray?.mapNotNull {
+            runCatching { it.jsonPrimitive.content }.getOrNull()
+        }.orEmpty()
+
+        val sliceNodes = buildString {
+            appendLine("## SCENE SLICE (this call's focus)")
+            appendLine(json.encodeToString(JsonObject.serializer(), scenePayload))
+            if (sceneCast.isNotEmpty() || sceneLocs.isNotEmpty() || sceneProps.isNotEmpty()) {
+                appendLine("## REFERENCED ENTITY KEYS")
+                appendLine("cast=$sceneCast")
+                appendLine("locations=$sceneLocs")
+                appendLine("props=$sceneProps")
+            }
+        }
+
+        suspend fun once(wave: String, extra: String = ""): AgentOutcome<BeatSchema> {
+            val ctx = buildString {
+                appendLine(cascadeBase)
+                appendLine(sliceNodes)
+                appendLine("parent_scene_id=$sceneKey min_beats=$minBeats")
+                if (extra.isNotBlank()) appendLine(extra)
+            }
+            return agents.run(
+                jobId, "BEAT", wave,
+                AgentPrompts.beat(minBeats, sceneKey),
+                grid,
+                BeatSchema.serializer(),
+                ctx,
+                maxTokens = Out.BEAT,
+            )
+        }
+
+        var out = once("section_beats:$sceneKey")
+        if (out.value.beats.size < minBeats) {
+            out = once(
+                "section_beats_retry:$sceneKey",
+                "PRIOR TOO FEW (${out.value.beats.size}). Expand every event_point. min=$minBeats.",
+            )
+        }
+        val written = writer.writeBeats(jobId, out.value, forceSceneId = sceneKey, usage = out.usage)
+        agents.markNodesWritten(out.usage, written)
+        log.info("SECTION BEAT scene={} beats={} tokens={}", sceneKey, written, out.usage.totalTokens)
+        return written
+    }
+
+    fun signalApproval(jobId: UUID, approved: Boolean) {
+        approvalWaiters[jobId]?.complete(approved)
+        if (approved) markApproved(jobId, "user-approve")
+    }
+
+    private fun setPhase(
+        jobId: UUID,
+        status: JobStatus,
+        phase: String,
+        pct: Int,
+        completed: Boolean = false,
+    ) {
+        jobs.updateStatus(jobId, status, phase = phase, progressPct = pct, completed = completed)
+    }
+
+    private fun ensureApprovalRow(jobId: UUID) = transaction {
+        val exists = EntityApprovalsTable.selectAll()
+            .where { EntityApprovalsTable.jobId eq jobId }
+            .count() > 0
+        if (!exists) {
+            EntityApprovalsTable.insert {
+                it[id] = UUID.randomUUID()
+                it[EntityApprovalsTable.jobId] = jobId
+                it[status] = "pending"
+                it[createdAt] = nowTz()
+            }
+        }
+    }
+
+    private fun markApproved(jobId: UUID, notes: String) = transaction {
+        EntityApprovalsTable.update({ EntityApprovalsTable.jobId eq jobId }) {
+            it[status] = "approved"
+            it[EntityApprovalsTable.notes] = notes
+            it[decidedAt] = nowTz()
+        }
+    }
+
+    private fun heuristicShowcase(jobId: UUID, nodeCount: Int, edgeCount: Int): ShowcaseInference {
+        val story = graph.nodesByType(jobId, NodeType.STORY).firstOrNull()
+        val cast = graph.nodesByType(jobId, NodeType.CAST).take(8).map { it.key }
+        val scenes = graph.nodesByType(jobId, NodeType.SCENE).map { it.key }
+        val title = jobs.get(jobId)?.title ?: "Story Graph"
+        return ShowcaseInference(
+            title = title,
+            one_liner = story?.payload?.get("synopsis")?.jsonPrimitive?.contentOrNull?.take(240)
+                ?: "Story graph showcase",
+            hero_nodes = (cast + scenes.take(5)).distinct(),
+            recommended_entry = cast.firstOrNull() ?: "story_main",
+            wiki_outline = listOf(
+                com.storyatom.domain.WikiSection("World", listOf("world_main"), "Era and principles"),
+                com.storyatom.domain.WikiSection("Cast", cast, "Characters"),
+                com.storyatom.domain.WikiSection("Story", listOf("story_main"), "Spine"),
+                com.storyatom.domain.WikiSection("Scenes", scenes, "Scene cards"),
+            ),
+            graph_stats = com.storyatom.domain.GraphStats(nodeCount, edgeCount, graph.stats(jobId).by_type),
+            reasoning = "Heuristic fallback",
+        )
+    }
+}

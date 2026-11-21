@@ -1,0 +1,223 @@
+// F-06.19 shadow replay, F-06.20 candidate preview read model, F-20.11 contamination barrier — on a private local
+// Postgres and the real local Storage HTTP API.
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import postgres from 'postgres';
+
+import { createStorageHttpClient, MORPHEUS_BUCKETS } from '../src/adapters/storage-http.mjs';
+import { createDispatcherCandidate, createShadowReplayEngine, createShadowSink, readCandidatePreview } from '../src/policy/shadow-replay.mjs';
+import { siblingRepo, importFrom } from './support/portal.mjs';
+import { mediaCompilePort, shotCompileInput } from './support/media-shot-input.mjs';
+import { insertPolicySnapshot } from '../src/policy/index.mjs';
+import { createRuntimeDispatcher } from '../src/hosts/index.mjs';
+
+const BASE = process.env.MORPHEUS_LOCAL_SUPABASE_URL;
+const SERVICE = process.env.MORPHEUS_LOCAL_SUPABASE_SERVICE_KEY;
+const skip = !BASE || !SERVICE || !process.env.MORPHEUS_PG_PORT
+  ? 'needs a private local Supabase stack: MORPHEUS_LOCAL_SUPABASE_URL, _SERVICE_KEY and MORPHEUS_PG_PORT' : false;
+const DB = {
+  host: process.env.MORPHEUS_PG_HOST || '127.0.0.1', port: Number(process.env.MORPHEUS_PG_PORT || 0), database: 'postgres',
+  username: 'postgres', password: process.env.PGPASSWORD || 'postgres', connect_timeout: 5,
+};
+const FLAGS = {
+  CANDIDATE_ENGINE_ENABLED: true, DARK_LAUNCH: true, STORY_ATOM_TWO_STEP_ENABLED: false, CALLMESH_ENGINE_ENABLED: false,
+  AGENT_SESSION_EXECUTION_ENABLED: false, CANDIDATE_PREVIEW_ENABLED: true, SHADOW_REPLAY_ENABLED: true, CANDIDATE_EMERGENCY_STOP: false,
+};
+const PREFIX = `shadowrep_${crypto.randomUUID().slice(0, 8)}`;
+const OWNER = crypto.randomUUID();
+
+function countingFetch() {
+  const calls = [];
+  const f = (url, init = {}) => { calls.push({ url: String(url), method: init.method ?? 'GET' }); return fetch(url, init); };
+  f.calls = calls;
+  f.writes = () => calls.filter((c) => c.method !== 'GET' && !c.url.includes('/object/list/') && !c.url.includes('/object/sign/'));
+  return f;
+}
+
+describe('shadow replay, candidate preview and the contamination barrier', { skip }, () => {
+  let sql;
+  const shadowObjects = [];
+  const asMedia = (fn) => sql.begin(async (tx) => {
+    await tx.unsafe('SET LOCAL ROLE role_media_app');
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify({ sub: OWNER, role: 'authenticated' })}, true)`;
+    return fn(tx);
+  });
+  const shadowClient = (fetchImpl = fetch) => createStorageHttpClient({ url: BASE, serviceKey: SERVICE, buckets: ['morpheus-shadow'], fetchImpl });
+  const allBuckets = createStorageHttpClient({ url: BASE, serviceKey: SERVICE });
+
+  async function canonicalHash(projectId) {
+    const rows = await sql`
+      SELECT
+        (SELECT coalesce(string_agg(request_id || ':' || request_digest_sha256 || ':' || result_payload::text, '|' ORDER BY request_id), '') FROM media_private.domain_command_receipts WHERE project_id = ${projectId}) AS receipts,
+        (SELECT coalesce(string_agg(asset_id || ':' || sha256, '|' ORDER BY asset_id), '') FROM media_private.assets WHERE project_id = ${projectId}) AS assets,
+        (SELECT count(*) FROM media_private.domain_outbox WHERE project_id = ${projectId}) AS outbox`;
+    const objects = [];
+    for (const bucket of MORPHEUS_BUCKETS.filter((b) => b !== 'morpheus-shadow')) {
+      for (const prefix of [projectId, `shadow/${projectId}`]) objects.push(...(await allBuckets.list({ bucket, prefix })).map((o) => `${bucket}/${prefix}/${o.name}`));
+    }
+    return crypto.createHash('sha256').update(JSON.stringify({ ...rows[0], objects })).digest('hex');
+  }
+
+  async function seed(projectId, flags = FLAGS) {
+    await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 1, flags, executionMode: 'shadow' });
+    await asMedia(async (tx) => {
+      for (const [requestId, payload] of [['req_a', { kind: 'shot', duration: 4 }], ['req_b', { kind: 'audio', duration: 2 }]]) {
+        await tx`INSERT INTO media_private.domain_command_receipts (owner_namespace, principal_id, project_id, owner_auth_id, request_id, request_digest_sha256, result_payload, owner_epoch)
+                 VALUES ('morpheus-media', ${OWNER}, ${projectId}, ${OWNER}::uuid, ${requestId}, ${'d'.repeat(64)}, ${tx.json(payload)}, 1)`;
+      }
+    });
+  }
+  // A pure candidate: identical for shots, different for audio (so the comparison has both outcomes).
+  const candidate = (r) => (r.result_payload.kind === 'audio' ? { ...r.result_payload, duration: 3 } : r.result_payload);
+
+  before(() => { sql = postgres(DB); });
+  after(async () => {
+    if (shadowObjects.length) await allBuckets.remove({ bucket: 'morpheus-shadow', paths: shadowObjects }).catch(() => {});
+    await sql`DELETE FROM media_private.domain_command_receipts WHERE project_id LIKE ${PREFIX + '%'}`;
+    for (const t of ['hook_receipts', 'outbox_delivery_cursors', 'steps', 'runs']) await sql.unsafe(`DELETE FROM runtime_private.${t} WHERE project_id LIKE $1`, [PREFIX + '%']).catch(() => {});
+    await sql`DELETE FROM runtime_private.policy_snapshots WHERE project_id LIKE ${PREFIX + '%'}`;
+    await sql.end();
+  });
+
+  it('replays committed receipts into morpheus-shadow only; canonical rows and buckets are byte-identical afterwards', async () => {
+    const projectId = `${PREFIX}_ok`;
+    await seed(projectId);
+    const before = await canonicalHash(projectId);
+    const f = countingFetch();
+    const engine = createShadowReplayEngine({ sql, shadowStorage: shadowClient(f), candidate });
+    const res = await engine.replay({ projectId, ownerAuthId: OWNER });
+    assert.equal(res.status, 'replayed', JSON.stringify(res));
+    shadowObjects.push(res.objectPath, `shadow/${projectId}/replay/latest.json`);
+    assert.equal(res.report.receiptCount, 2);
+    assert.equal(res.report.equalCount, 1);
+    assert.ok(f.writes().length > 0 && f.writes().every((c) => c.url.includes('/object/morpheus-shadow/shadow/')), JSON.stringify(f.writes()));
+    const stored = JSON.parse((await allBuckets.getBytes({ bucket: 'morpheus-shadow', objectPath: res.objectPath })).toString());
+    assert.equal(stored.replayId, res.replayId);
+    for (const bucket of ['morpheus-sources', 'morpheus-assets', 'morpheus-deliveries']) {
+      assert.equal(await allBuckets.getBytes({ bucket, objectPath: res.objectPath }), null, `${bucket} holds no replay output`);
+    }
+    assert.equal(await canonicalHash(projectId), before, 'canonical DB rows and canonical buckets unchanged');
+  });
+
+  it('contamination barrier: canonical storage or paths handed to shadow are refused before any write', async () => {
+    const f = countingFetch();
+    const wide = createStorageHttpClient({ url: BASE, serviceKey: SERVICE, fetchImpl: f });
+    assert.throws(() => createShadowReplayEngine({ sql, shadowStorage: wide, candidate }), (e) => e.code === 'shadow_contamination_refused');
+    const assets = createStorageHttpClient({ url: BASE, serviceKey: SERVICE, buckets: ['morpheus-assets'], fetchImpl: f });
+    assert.throws(() => createShadowSink(assets, { projectId: 'p1' }), (e) => e.code === 'shadow_contamination_refused');
+    const sink = createShadowSink(shadowClient(f), { projectId: `${PREFIX}_x` });
+    await assert.rejects(sink.write('../../../morpheus-assets/p1/clean.png', {}), (e) => /contamination|invalid_object_path/.test(e.code));
+    await assert.rejects(sink.write('sub/dir.json', {}), (e) => e.code === 'shadow_contamination_refused');
+    await assert.rejects(shadowClient(f).put({ bucket: 'morpheus-assets', objectPath: 'x.json', bytes: '{}' }), (e) => e.code === 'bucket_not_allowed');
+    assert.throws(() => createShadowSink(shadowClient(f), { projectId: '../escape' }), (e) => e.code === 'shadow_contamination_refused');
+    assert.equal(f.calls.length, 0, 'nothing reached Storage');
+  });
+
+  it('SHADOW_REPLAY_ENABLED=false or an emergency stop denies replay with zero writes; a failing candidate is recorded, not fatal', async () => {
+    for (const [suffix, flags, code] of [['off', { ...FLAGS, SHADOW_REPLAY_ENABLED: false }, 'shadow_disabled'], ['stop', { ...FLAGS, CANDIDATE_EMERGENCY_STOP: true }, 'emergency_stop']]) {
+      const projectId = `${PREFIX}_${suffix}`;
+      await seed(projectId, flags);
+      const f = countingFetch();
+      const res = await createShadowReplayEngine({ sql, shadowStorage: shadowClient(f), candidate }).replay({ projectId, ownerAuthId: OWNER });
+      assert.deepEqual({ s: res.status, c: res.denialCode }, { s: 'denied', c: code });
+      assert.equal(f.calls.length, 0);
+    }
+    const projectId = `${PREFIX}_throw`;
+    await seed(projectId);
+    const res = await createShadowReplayEngine({ sql, shadowStorage: shadowClient(), candidate: () => { throw new Error('candidate crashed'); } }).replay({ projectId, ownerAuthId: OWNER });
+    shadowObjects.push(res.objectPath, `shadow/${projectId}/replay/latest.json`);
+    assert.equal(res.report.equalCount, 0);
+    assert.match(res.report.items[0].error, /candidate crashed/);
+  });
+
+  it('the preview read model needs CANDIDATE_PREVIEW_ENABLED and serves the latest replay read-only, through the dispatcher', async () => {
+    const projectId = `${PREFIX}_preview`;
+    await seed(projectId);
+    const shadow = {
+      replay: (a) => createShadowReplayEngine({ sql, shadowStorage: shadowClient(), candidate }).replay(a),
+      preview: (a) => readCandidatePreview({ sql, shadowStorage: shadowClient(), ...a }),
+    };
+    const dispatcher = createRuntimeDispatcher({ sql, v2Ports: { shadow } });
+    const auth = { ownerAuthId: OWNER, principalId: OWNER, projectId };
+    const cmd = (operation) => ({ contract: 'runtime.command/1', contractVersion: '1.0.0', projectId, requestId: crypto.randomUUID(), operation, payload: {} });
+
+    const none = await dispatcher.dispatch(cmd('preview.candidateComparison'), auth);
+    assert.equal(none.error.code, 'preview_not_available');
+    const replayed = await dispatcher.dispatch(cmd('shadow.replay'), auth);
+    assert.equal(replayed.outcome, 'applied', JSON.stringify(replayed));
+    shadowObjects.push(replayed.data.objectPath, `shadow/${projectId}/replay/latest.json`);
+    const view = await dispatcher.dispatch(cmd('preview.candidateComparison'), auth);
+    assert.equal(view.outcome, 'applied', JSON.stringify(view));
+    assert.equal(view.data.readOnly, true);
+    assert.deepEqual(view.data.summary, { receipts: 2, equal: 1, differing: 1 });
+
+    await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 2, flags: { ...FLAGS, CANDIDATE_PREVIEW_ENABLED: false }, executionMode: 'shadow' });
+    const off = await dispatcher.dispatch(cmd('preview.candidateComparison'), auth);
+    assert.deepEqual({ o: off.outcome, c: off.error.code, d: off.data }, { o: none.outcome, c: none.error.code, d: none.data }, 'disabled looks exactly like absent');
+    const other = await dispatcher.dispatch(cmd('preview.candidateComparison'), { ...auth, ownerAuthId: crypto.randomUUID() });
+    assert.equal(other.error.code, 'preview_not_available', 'another owner sees nothing');
+  });
+  it('real receipts from running media.compileShot are replayed through the candidate composition of the same operation', async () => {
+    const projectId = `${PREFIX}_real`;
+    await insertPolicySnapshot(sql, { projectId, ownerAuthId: OWNER, policyRevision: 1, flags: FLAGS, executionMode: 'shadow' });
+    const media = await importFrom(siblingRepo('morpheus-media', 'src', 'v2'), 'src', 'v2', 'index.mjs');
+    let canonicalCompiles = 0;
+    let candidateCompiles = 0;
+    const auth = { ownerAuthId: OWNER, principalId: OWNER, projectId };
+    const cmd = (operation, payload, requestId = crypto.randomUUID()) => ({ contract: 'runtime.command/1', contractVersion: '1.0.0', projectId, requestId, operation, payload });
+
+    // Candidate composition: the same Media compile operation, no database (no canonical write capability at all).
+    const candidateDispatcher = createRuntimeDispatcher({ v2Ports: { media: mediaCompilePort(media, { onCompile: () => { candidateCompiles += 1; } }) } });
+    const shadow = {
+      replay: (a) => createShadowReplayEngine({ sql, shadowStorage: shadowClient(), candidate: createDispatcherCandidate({ dispatcher: candidateDispatcher }) }).replay(a),
+      preview: (a) => readCandidatePreview({ sql, shadowStorage: shadowClient(), ...a }),
+    };
+    const dispatcher = createRuntimeDispatcher({ sql, v2Ports: { shadow, media: mediaCompilePort(media, { onCompile: () => { canonicalCompiles += 1; } }) } });
+
+    // Actual operations through the runtime: two compiles (replayable) and a run start (not replayable).
+    for (const [shotId, line] of [['shot_a', 'The gate is open.'], ['shot_b', 'Close it behind you.']]) {
+      const res = await dispatcher.dispatch(cmd('media.compileShot', { input: shotCompileInput({ projectId, shotId, line }) }), auth);
+      assert.equal(res.outcome, 'applied', JSON.stringify(res.error));
+      assert.equal(res.data.shotPacket.shotId, shotId);
+    }
+    const run = await dispatcher.dispatch(cmd('run.start', { objective: 'shadow', mode: 'offline', steps: [] }), auth);
+    assert.equal(run.outcome, 'applied', JSON.stringify(run.error));
+    assert.equal(canonicalCompiles, 2);
+    const stored = await sql`SELECT payload FROM runtime_private.hook_receipts WHERE project_id = ${projectId} AND hook_name = 'runtime.command_receipt' ORDER BY created_at`;
+    assert.deepEqual(stored.map((r) => [r.payload.operation, Boolean(r.payload.replayInput)]), [['media.compileShot', true], ['media.compileShot', true], ['run.start', false]]);
+    const receiptsBefore = JSON.stringify(stored.map((r) => r.payload));
+    const canonicalBefore = await canonicalHash(projectId);
+
+    const f = countingFetch();
+    const engineWithCount = createShadowReplayEngine({ sql, shadowStorage: shadowClient(f), candidate: createDispatcherCandidate({ dispatcher: candidateDispatcher }) });
+    const direct = await engineWithCount.replay({ projectId, ownerAuthId: OWNER, domain: 'runtime' });
+    assert.equal(direct.status, 'replayed', JSON.stringify(direct));
+    shadowObjects.push(direct.objectPath, `shadow/${projectId}/replay/latest.json`);
+    assert.equal(candidateCompiles, 2, 'the candidate ran the Media compiler once per committed receipt');
+    assert.deepEqual({ n: direct.report.receiptCount, eq: direct.report.equalCount }, { n: 2, eq: 2 }, JSON.stringify(direct.report.items));
+    assert.ok(direct.report.items.every((i) => i.receiptKey.startsWith('morpheus-runtime:') && i.candidateDigest === i.canonicalDigest && !i.error));
+    assert.ok(f.writes().length > 0 && f.writes().every((c) => c.url.includes('/object/morpheus-shadow/shadow/')), JSON.stringify(f.writes()));
+
+    // Through the public operation as well; the canonical receipts and buckets are untouched by either replay.
+    const viaOp = await dispatcher.dispatch(cmd('shadow.replay', { domain: 'runtime' }), auth);
+    assert.equal(viaOp.outcome, 'applied', JSON.stringify(viaOp));
+    shadowObjects.push(viaOp.data.objectPath);
+    assert.deepEqual([viaOp.data.receiptCount, viaOp.data.equalCount], [2, 2]);
+    assert.equal(candidateCompiles, 4);
+    const after = await sql`SELECT payload FROM runtime_private.hook_receipts WHERE project_id = ${projectId} AND hook_name = 'runtime.command_receipt'
+      AND payload->>'operation' <> 'shadow.replay' ORDER BY created_at`;
+    assert.equal(JSON.stringify(after.map((r) => r.payload)), receiptsBefore, 'the replayed receipts are byte-identical');
+    assert.equal(await canonicalHash(projectId), canonicalBefore);
+
+    // A candidate whose Media compile answers differently is reported as differing, receipt by receipt.
+    const drifting = createRuntimeDispatcher({ v2Ports: { media: { enforcesPreparedMedia: true, compileShot: async (e) => {
+      const out = await mediaCompilePort(media).compileShot({ payload: { input: { ...e.payload.input, resolution: '1080p' } } });
+      return out;
+    } } } });
+    const drift = await createShadowReplayEngine({ sql, shadowStorage: shadowClient(), candidate: createDispatcherCandidate({ dispatcher: drifting }) }).replay({ projectId, ownerAuthId: OWNER, domain: 'runtime' });
+    shadowObjects.push(drift.objectPath);
+    assert.equal(drift.report.receiptCount, 2);
+    assert.ok(drift.report.equalCount < 2, 'a changed candidate is visible in the comparison');
+  });
+});

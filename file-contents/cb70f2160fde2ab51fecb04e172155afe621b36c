@@ -1,0 +1,69 @@
+// Multi-beat audio alignment (PLAN-022 A-04): one measured track -> one span per TimePoint.
+//
+// Input is measured word timings for the track (local ASR, recorded or live) and the authored lines of
+// each TimePoint in order. Each TimePoint's lines are found strictly in order; the boundary between two
+// TimePoints is cut inside the silence between the last word of one and the first word of the next (the
+// measured silence's midpoint when silences are given), never mid-word. Anything that cannot be measured
+// is `unresolved` with a reason; nothing is estimated.
+import { measureSpeechSegments } from '../../adapters/asr/asr.mjs';
+
+const r3 = (n) => Math.round(Number(n) * 1000) / 1000;
+
+/**
+ * @param {{
+ *   words: Array<{ word: string, start: number, end: number }>,
+ *   timePoints: Array<{ tp_id: string, dialogue?: Array<{ text: string }> }>,
+ *   trackDurationSeconds: number,
+ *   silences?: Array<{ start: number, end: number }>,
+ *   from?: number,    // partial span: where the first TimePoint starts in the track (default 0)
+ *   to?: number,      // partial span: where the last TimePoint ends (default track end)
+ * }} input
+ */
+export function alignTrackToTimePoints({ words = [], timePoints = [], trackDurationSeconds, silences = [], from = 0, to = undefined } = {}) {
+  const duration = Number(trackDurationSeconds);
+  const end = to === undefined ? duration : Number(to);
+  if (!Number.isFinite(duration) || duration <= 0 || !(from >= 0) || !(end > from) || end > duration + 1e-6) {
+    return { status: 'unresolved', reason: 'invalid_track_bounds' };
+  }
+  const linesByTp = timePoints.map((tp) => (tp.dialogue ?? []).map((d) => String(d?.text ?? '').trim()).filter(Boolean));
+  const empty = timePoints.filter((_tp, i) => linesByTp[i].length === 0).map((tp) => tp.tp_id);
+  if (empty.length) return { status: 'unresolved', reason: 'time_point_without_speech', timePoints: empty };
+
+  const flat = linesByTp.flat();
+  const { segments, unmatched } = measureSpeechSegments(words, flat);
+  if (unmatched.length) return { status: 'unresolved', reason: 'lines_not_heard', unmatched };
+
+  let k = 0;
+  const perTp = linesByTp.map((lines) => { const segs = segments.slice(k, k + lines.length); k += lines.length; return segs; });
+  if (perTp[0][0].start < from - 1e-6 || perTp.at(-1).at(-1).end > end + 1e-6) {
+    return { status: 'unresolved', reason: 'speech_outside_span' };
+  }
+
+  const spans = [];
+  let cursor = from;
+  for (let i = 0; i < timePoints.length; i += 1) {
+    let cut = end;
+    if (i < timePoints.length - 1) {
+      const lastEnd = perTp[i].at(-1).end;
+      const nextStart = perTp[i + 1][0].start;
+      if (nextStart < lastEnd) return { status: 'unresolved', reason: 'overlapping_lines', between: [timePoints[i].tp_id, timePoints[i + 1].tp_id] };
+      const quiet = silences.find((s) => s.start <= nextStart && s.end >= lastEnd && Number.isFinite(s.end));
+      cut = quiet ? Math.min(nextStart, Math.max(lastEnd, (Math.max(quiet.start, lastEnd) + Math.min(quiet.end, nextStart)) / 2)) : (lastEnd + nextStart) / 2;
+    }
+    spans.push({ tp_id: timePoints[i].tp_id, start: r3(cursor), end: r3(cut) });
+    cursor = cut;
+  }
+  const gaps = perTp.slice(1).map((segs, i) => r3(segs[0].start - perTp[i].at(-1).end));
+  return {
+    status: 'aligned',
+    scope: from <= 1e-6 && Math.abs(end - duration) <= 1e-6 ? 'whole_track' : 'partial_span',
+    spans,
+    speechSegments: segments,
+    check: {
+      check: 'audio_track_span_alignment',
+      result: 'passed',
+      measuredValue: gaps.length ? Math.min(...gaps) : r3(duration),
+      notes: `${spans.length} TimePoint span(s) cut in measured silence; smallest inter-line silence ${gaps.length ? Math.min(...gaps) : 'n/a'}s`,
+    },
+  };
+}
