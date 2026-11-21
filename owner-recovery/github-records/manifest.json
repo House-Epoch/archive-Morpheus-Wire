@@ -1,0 +1,12 @@
+{
+  "parts": [
+    "part-0000.bin",
+    "part-0001.bin",
+    "part-0002.bin",
+    "part-0003.bin",
+    "part-0004.bin",
+    "part-0005.bin"
+  ],
+  "sha256": "97935e90c36676a10769b15ff1d1f3ee7325926b8473d2a9bf1b6616e46a26f2",
+  "owner_wrapped_key": "AQAAANCMnd8BFdERjHoAwE/Cl+sBAAAAMjWuGcUXv06KWqYYd9IpDgAAAAACAAAAAAAQZgAAAAEAACAAAABlRKcNF7EzoBtnARIWypgg5LYTx9lvjQwS7s4G68OXagAAAAAOgAAAAAIAACAAAABbuPolKIW5hEhzrZvaJq+rP+n0jfHcc3eZk/LpuDe1cDAAAAAqG1e2hS8p9WNp99lg+1ttwsM54sBzNhour6HOv+VlDpmhC8cgUT6vrUVvDWtYgDxAAAAAb/2dhb9XkQXEXPlE3dm5DUchM3fwbXB0tCQimhjWBN0uMWMm9a02E789Aus8A4ftPhtVxzFyprEb7GSseF4dvw=="
+}

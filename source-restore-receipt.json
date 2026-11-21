@@ -1,0 +1,33 @@
+{
+  "archive": "2a792e0ef0cf1c933a88035cd9903947963d4389",
+  "restored": [
+    "MW2",
+    "ScreenWire-AI",
+    "archive_story_atom",
+    "cloud-studio",
+    "local-studio",
+    "lucid-graph-screenwire",
+    "morpheus-archive",
+    "morpheus-contracts",
+    "morpheus-media",
+    "morpheus-media-sdk",
+    "morpheus-runtime",
+    "morpheus-scripts",
+    "morpheus-skills",
+    "morpheuswire",
+    "morpheuswire-umbrella-legacy",
+    "screenwire-backend",
+    "screenwire-backend-baseline",
+    "screenwire-cleanup",
+    "screenwire-lucid-graph-pipeline",
+    "standalone-screenwire",
+    "story-atom",
+    "story-atom-local",
+    "storyatom-archive",
+    "storyatom-cloud-sdk",
+    "storyatom-research",
+    "storyatom-umbrella-legacy"
+  ],
+  "refs": 1778,
+  "pins": 199
+}

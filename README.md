@@ -14,3 +14,15 @@ git clone ../restored-story-atom.git ../restored-story-atom
 ```
 
 The bare restoration contains each recorded ref under its original name. The working clone opens the source's original default branch. The archive also retains historical submodule commits. Old submodule URLs may resolve to renamed repositories. To recover a pinned working tree independently of those URLs, create a new clone of this archive and check out the pin's original commit ID there. Repository visibility and collaborators are administered separately on GitHub.
+
+## Owner recovery supplements
+
+The GitHub record index lists captured items by ID. The encrypted GitHub supplement contains the exported issues, pull requests, conversations, reviews, deployment records, workflow run metadata and available artifact ZIPs. These exports support offline inspection. They do not recreate GitHub service identities or settings.
+
+To read a supplement, use Python with the `cryptography` package on the original Windows user profile that created the archive. Its Windows Data Protection key unlocks the encrypted package. Keep that profile and its key backup accessible. To use an independently backed-up package key elsewhere, set `MORPHEUS_ARCHIVE_RECOVERY_KEY` to its URL-safe Base64 Fernet key in that process.
+
+```sh
+python recover_private.py owner-recovery/github-records github-records.tar.gz
+```
+
+The recovery command checks the complete decrypted file against its recorded SHA-256 digest. Inspect the resulting tar archive in a private location.
